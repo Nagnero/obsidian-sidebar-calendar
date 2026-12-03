@@ -268,6 +268,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 	const releaseTouch = (held: TouchDrag | null) => {
 		if (!held) return;
 		held.source.removeClass('is-held');
+		held.source.removeEventListener('touchmove', blockScroll);
 		if (held.source.hasPointerCapture(held.pointerId)) held.source.releasePointerCapture(held.pointerId);
 	};
 
@@ -347,6 +348,9 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		}
 		win.addEventListener('contextmenu', blockContextMenu, { capture: true });
 		doc.addEventListener('touchmove', blockScroll, { capture: true, passive: false });
+		// A re-render detaches the pressed element, and the finger's touch events keep going to it
+		// without reaching the document, so it blocks the scroll itself too.
+		held.source.addEventListener('touchmove', blockScroll, { passive: false });
 	};
 
 	const cancelPress = () => {
