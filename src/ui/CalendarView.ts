@@ -350,7 +350,7 @@ function noKindsMessage(template: TemplateHeadings): string {
 		case 'off':
 			return 'Turn on the core daily notes plugin to add schedule entries.';
 		case 'no-template':
-			return 'Set a template in the core daily notes settings. Its top-level headings (# …) are the kinds you add entries to.';
+			return 'Set a template in the core daily notes settings. Its top-level headings (# …) are the categories you add entries to.';
 		case 'missing':
 			return `Daily notes template not found: ${template.path}`;
 		case 'ok':

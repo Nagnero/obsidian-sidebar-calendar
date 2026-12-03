@@ -29,7 +29,7 @@ export class AddEntryModal extends Modal {
 		const kindIndex = Math.max(0, this.kinds.findIndex((k) => k.name === this.kind));
 		// With no kind remembered yet, or one that is gone, the first is the one shown as chosen.
 		this.kind = this.kinds[kindIndex]?.name ?? this.kind;
-		buttonRow(this.contentEl, 'Kind', this.kinds.map((kind) => ({
+		buttonRow(this.contentEl, 'Category', this.kinds.map((kind) => ({
 			label: kind.name,
 			attr: { 'data-kind': kind.name },
 			color: kindColorCss(kind.color),

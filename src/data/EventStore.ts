@@ -88,7 +88,7 @@ export class EventStore {
 	summary(): string {
 		if (!this.dailyNotes.isAvailable()) return 'turn on the core Daily notes plugin to read schedules';
 		const { kinds } = this.getRules();
-		if (kinds.length === 0) return 'no kinds: add an H1 heading to the daily note template';
+		if (kinds.length === 0) return 'no categories: add an H1 heading to the daily note template';
 		return `${this.getEvents().length} event(s) in ${this.byNote.size} daily note(s) under ${kinds.map((k) => `"# ${k}"`).join(', ')}`;
 	}
 

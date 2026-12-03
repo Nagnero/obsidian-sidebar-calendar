@@ -9,7 +9,7 @@ const SORT_LABELS: Record<ListSort, string> = {
 	start: 'Start date',
 	note: 'Note order',
 	unchecked: 'Unchecked first',
-	kind: 'Kind',
+	kind: 'Category',
 };
 
 const DOUBLE_CLICK_MS = 250;

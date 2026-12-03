@@ -1,6 +1,6 @@
 # Titled bars
 
-With **Bar style** set to **Title** (the default), each bar is a filled, rounded chip in the kind's color with the entry's title inside it: one line, 11 px, `--text-on-accent`, cut with an ellipsis when it does not fit. Bar rows are 18 px with 16 px chips, so day cells are taller, and every week keeps the same height. Each week segment of a multi-day entry shows the title, and a segment cut at a week edge keeps a square end there. A done task's title is struck through; its chip is otherwise the same. **Line** draws the thin 4 px bars without text. Clicking, hovering and right-clicking a chip work as before, `+N` and the dots and rings are unchanged, and a drag that starts on a chip still selects a range.
+With **Bar style** set to **Title** (the default), each bar is a filled, rounded chip in the category's color with the entry's title inside it: one line, 11 px, `--text-on-accent`, cut with an ellipsis when it does not fit. Bar rows are 18 px with 16 px chips, so day cells are taller, and every week keeps the same height. Each week segment of a multi-day entry shows the title, and a segment cut at a week edge keeps a square end there. A done task's title is struck through; its chip is otherwise the same. **Line** draws the thin 4 px bars without text. Clicking, hovering and right-clicking a chip work as before, `+N` and the dots and rings are unchanged, and a drag that starts on a chip still selects a range.
 
 ## Sub-features
 
@@ -27,4 +27,4 @@ Preconditions: baseline fixtures. `D(23).md` has the long `Quarterly planning wo
 
 - Chips cover the middle of a day cell, so a click there opens the chip's note. `click` and `dblclick` on a `.sidebar-calendar__day` press its date number row for that reason.
 - `sidebar` and `theme` change the window, not the vault; `stop` resets them.
-- White text has the least contrast on the `yellow` kind color in the light theme. It stays legible at 11 px; to look at it, pick yellow for `업무` in the color popover and screenshot the sidebar.
+- White text has the least contrast on the `yellow` category color in the light theme. It stays legible at 11 px; to look at it, pick yellow for `업무` in the color popover and screenshot the sidebar.

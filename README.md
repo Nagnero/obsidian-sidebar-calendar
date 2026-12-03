@@ -19,7 +19,7 @@ A monthly calendar in the [Obsidian](https://obsidian.md) sidebar for the schedu
 
 ## Features
 
-- **Multi-day entries at a glance.** An entry that spans several days is one bar from its first day to its last, with its title and a color per kind.
+- **Multi-day entries at a glance.** An entry that spans several days is one bar from its first day to its last, with its title and a color per category.
 - **Events and to-dos.** Events go on the calendar. To-dos stay in the list for their day.
 - **Drag to add and move.** Drag across days to add an entry, drag a bar to move it, drag its end to change its length.
 - **Check off from the list.** Tick tasks in the list under the calendar, from any day an entry covers.
@@ -29,7 +29,7 @@ A monthly calendar in the [Obsidian](https://obsidian.md) sidebar for the schedu
 ## Quick start
 
 1. Turn on the core **Daily notes** plugin and set a template.
-2. Give the template a top-level heading (an H1, starting with a single `#`) for each kind of entry:
+2. Give the template a top-level heading (an H1, starting with a single `#`) for each category of entry:
 
    ```markdown
    # Work
@@ -42,7 +42,7 @@ A monthly calendar in the [Obsidian](https://obsidian.md) sidebar for the schedu
 
 ## Writing entries
 
-Each top-level heading of the template (an H1 like `# Work`) is a **kind**. Under it in a daily note, every top-level task is one entry that starts on the note's date.
+Each top-level heading of the template (an H1 like `# Work`) is a **category**. Under it in a daily note, every top-level task is one entry that starts on the note's date.
 
 ```markdown
 # Work
@@ -66,7 +66,7 @@ Each top-level heading of the template (an H1 like `# Work`) is a **kind**. Unde
 
 ### Add an entry
 
-Drag across days, or double-click one. Pick a kind and **Event** or **To do**, type a title, and press Enter. A daily note that does not exist yet is created from your template. In the template, `{{date}}` and `{{date:FORMAT}}` give that note's own date (the core plugin gives the current date, which is the same for the only note it creates, today's).
+Drag across days, or double-click one. Pick a category and **Event** or **To do**, type a title, and press Enter. A daily note that does not exist yet is created from your template. In the template, `{{date}}` and `{{date:FORMAT}}` give that note's own date (the core plugin gives the current date, which is the same for the only note it creates, today's).
 
 <img src="docs/images/add.png" width="560" alt="Adding an entry">
 
@@ -114,11 +114,11 @@ Settings → **Sidebar Calendar** is grouped the same way as below.
 - **Daily note template**: The template the core **Daily notes** plugin uses, and how many top-level headings it has. **Open template** opens it in a new tab; **Daily notes settings** jumps to the core plugin's settings to choose another one. When the core plugin is off, or no template is set or found, the row says so and offers the matching button (**Core plugins** or **Daily notes settings**).
 - Warnings about the core settings appear under it: a missing folder, notes that do not match the date format, or a format with month or weekday names. See [Troubleshooting](#troubleshooting).
 
-**Entry kinds**
+**Categories**
 
-Each top-level heading of the template is a kind. For each one:
+Each top-level heading of the template is a category. For each one:
 
-- the switch turns it on or off. A kind that is off is not shown on the calendar and is not offered when you add an entry;
+- the switch turns it on or off. A category that is off is not shown on the calendar and is not offered when you add an entry;
 - the colored dot picks its color from the theme's colors, and **+** picks any color.
 
 A heading removed from the template stays in the list with its color, so putting it back restores it. Once the template has been read without it, a trash button deletes it for good. While the template cannot be read (core plugin off, no template set, template not found), nothing is deleted.
@@ -135,7 +135,7 @@ A heading removed from the template stays in the list with its color, so putting
 
 - **Show overdue to-dos** [default: on]: List earlier days' unfinished to-dos on today.
 - **To-do sub-heading** [default: To do]: Tasks under a sub-heading (`##` or deeper) with this name are to-dos. The name is not case-sensitive. The section ends at the next heading of the same or a higher level. Items without a checkbox there are ignored.
-- **To-do sub-heading level** [default: `######`]: The level used when adding a to-do writes the sub-heading into a kind that has none. Moving the last to-do away removes it again. An existing sub-heading is used at any level.
+- **To-do sub-heading level** [default: `######`]: The level used when adding a to-do writes the sub-heading into a category that has none. Moving the last to-do away removes it again. An existing sub-heading is used at any level.
 - **Show items without a checkbox** [default: off]: Also read plain list items (`- …`) outside the to-do sub-heading as entries.
 
 The button at the right of the list header sorts the list and can hide completed entries.
@@ -148,7 +148,7 @@ Check that:
 
 - the line has a checkbox (`- [ ]`), or **Show items without a checkbox** is on;
 - it is a top-level item under a `#` heading of your template;
-- that heading is turned on under **Entry kinds** in the settings.
+- that heading is turned on under **Categories** in the settings.
 
 ### I closed the calendar. How do I get it back?
 
@@ -201,13 +201,13 @@ Touch support is new in 0.2 and has not been tested much on real devices yet; pl
 
 ### The calendar is empty after moving my daily notes or the template
 
-The calendar finds your notes and kinds through the core **Daily notes** settings only, so they must agree with where the files are now. When something does not, a warning at the top of the calendar says what; click its title to fold it.
+The calendar finds your notes and categories through the core **Daily notes** settings only, so they must agree with where the files are now. When something does not, a warning at the top of the calendar says what; click its title to fold it.
 
 1. Check that the core **Daily notes** plugin is on (Settings → **Core plugins**). While it is off, the calendar reads nothing and says so.
 2. Open Settings → **Daily notes** and check **New file location**. It must be the folder that holds your daily notes (sub-folders inside it count too). Folder names are case-sensitive: `daily` does not match a folder named `Daily`. The calendar shows a warning when the folder is missing (and where notes named like daily notes are), or when only its case differs; in that case new entries go into the existing folder rather than a second one. Notes outside that folder are never read. Renaming the folder in Obsidian does not update this option, so the plugin shows a notice when you do. Like the core plugin, the calendar never creates this folder: while it is missing, adding an entry is refused with a notice naming it, so create the folder or fix the option first. Folders a nested format adds inside it (`YYYY/MM/…`) are created as needed, as the core plugin does.
 3. With the option left empty, daily notes go where the core plugin puts them: Obsidian's **Default location for new notes** (Settings → Files and links) when that is a folder that exists, otherwise the vault root. Since other notes share that place, only notes at exactly the path the format gives count there, not ones in its sub-folders; `Meetings/2026-12-03.md` is not a daily note then.
 4. Check **Date format**. Each note's file name must match it exactly, for example `2026-12-03` for `YYYY-MM-DD`. If the format contains day or month names (`ddd`, `MMMM`), the names must be in Obsidian's current language. Like the core plugin, the calendar does not read notes named in a previous format or in another language, but it counts them in a warning and refuses to add an entry to their day (with a notice naming the note), so that day never gets a second note. Set the format back, or rename those notes. Swapping `DD-MM-YYYY` and `MM-DD-YYYY` cannot be detected: old notes are then read as other dates, as in the core plugin.
-5. Check **Template file location**. If you moved or renamed the template, point this option at it again. While the template cannot be found, the calendar keeps using the kinds it last read from it and shows a warning; nothing is deleted.
+5. Check **Template file location**. If you moved or renamed the template, point this option at it again. While the template cannot be found, the calendar keeps using the categories it last read from it and shows a warning; nothing is deleted.
 6. The calendar picks up changes to these settings within a couple of seconds. If it still looks stale, run the command **Reload events**.
 
 ### An entry I added or changed did not appear, or a note was not written

@@ -1,6 +1,6 @@
 # Daily notes
 
-With the core Daily notes plugin on, the calendar marks days that have a daily note with a dot, and puts a hollow ring next to the dot when that note has an unchecked task (`- [ ]`) under an enabled kind. The ring belongs to the note's date, not to every day a multi-day task covers; plain items and done tasks never add one. Clicking such a day opens its note. Clicking a day without a note never creates one, and the day list has no button to open or create a note; a missing note is created only by adding an entry to its day (see [add-entries.md](./add-entries.md)).
+With the core Daily notes plugin on, the calendar marks days that have a daily note with a dot, and puts a hollow ring next to the dot when that note has an unchecked task (`- [ ]`) under an enabled category. The ring belongs to the note's date, not to every day a multi-day task covers; plain items and done tasks never add one. Clicking such a day opens its note. Clicking a day without a note never creates one, and the day list has no button to open or create a note; a missing note is created only by adding an entry to its day (see [add-entries.md](./add-entries.md)).
 
 ## Sub-features
 
