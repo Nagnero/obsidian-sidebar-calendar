@@ -1,4 +1,5 @@
 import type { Weekday } from './date/dayKey';
+import { namesDay } from './data/dailyNotePath';
 import { isListSort, ListSort } from './data/sortEntries';
 import { isSettingsLanguage, SettingsLanguage } from './i18n';
 import { KindColor, NAMED_COLORS, NamedColor, parseKindColor } from './kindColor';
@@ -49,10 +50,13 @@ export interface SidebarCalendarSettings {
 	 * not synced yet) these stand in for it, so the calendar keeps showing entries.
 	 */
 	templateH1s: string[];
-	/** The core Daily notes date format when the calendar last looked; "" before the first look. */
+	/**
+	 * The last core Daily notes date format that named a day and recognized at least one note, or
+	 * "" before one did (see `confirmFormat`).
+	 */
 	dailyNoteFormat: string;
 	/**
-	 * The date format used before `dailyNoteFormat`, or "". Notes still named in it are not read
+	 * The confirmed format before `dailyNoteFormat`, or "". Notes still named in it are not read
 	 * (as in the core plugin), but the calendar warns about them and never makes a second note for
 	 * their dates.
 	 */
@@ -127,8 +131,9 @@ export function sanitizeSettings(raw: unknown): SidebarCalendarSettings {
 		templateH1s: Array.isArray(data.templateH1s)
 			? [...new Set(data.templateH1s.filter((h): h is string => typeof h === 'string' && h.trim() !== '').map(kindName))]
 			: kinds.map((k) => k.name),
-		dailyNoteFormat: typeof data.dailyNoteFormat === 'string' ? data.dailyNoteFormat : d.dailyNoteFormat,
-		previousDailyNoteFormat: typeof data.previousDailyNoteFormat === 'string' ? data.previousDailyNoteFormat : d.previousDailyNoteFormat,
+		// Earlier versions recorded every format they saw, including ones caught while the user typed.
+		dailyNoteFormat: dayFormat(data.dailyNoteFormat),
+		previousDailyNoteFormat: dayFormat(data.previousDailyNoteFormat),
 		viewOpened: data.viewOpened === true,
 	};
 }
@@ -187,4 +192,33 @@ function nextColor(taken: readonly Kind[]): NamedColor {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function dayFormat(value: unknown): string {
+	return typeof value === 'string' && namesDay(value) ? value : '';
+}
+
+/** The formats daily notes were named in, as stored in the settings. */
+export type FormatHistory = Pick<SidebarCalendarSettings, 'dailyNoteFormat' | 'previousDailyNoteFormat'>;
+
+/**
+ * Records `format` as the confirmed daily note format once it names a day and recognizes
+ * `recognized` > 0 notes; the confirmed one before it becomes the previous format. The core
+ * settings box saves the format on every keystroke, so the states on the way to a new format
+ * (`Y`, `YYYY`, `YYYY-MM`) reach the calendar too: they never name a day or recognize no notes, so
+ * they never displace the real previous format. Returns whether `history` changed.
+ */
+export function confirmFormat(history: FormatHistory, format: string, recognized: number): boolean {
+	if (recognized === 0 || !namesDay(format) || format === history.dailyNoteFormat) return false;
+	if (history.dailyNoteFormat !== '') history.previousDailyNoteFormat = history.dailyNoteFormat;
+	history.dailyNoteFormat = format;
+	return true;
+}
+
+/**
+ * The format notes were named in before `format`: the confirmed one while `format` has no notes
+ * yet, else the one confirmed before it.
+ */
+export function previousFormat(history: FormatHistory, format: string): string {
+	return format === history.dailyNoteFormat ? history.previousDailyNoteFormat : history.dailyNoteFormat;
 }

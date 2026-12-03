@@ -8,6 +8,7 @@ import type * as Mock from './helpers/obsidian-mock';
 register('./helpers/obsidian-hooks.ts', import.meta.url);
 const { mockApp, moment, notices, TFile } = (await import('obsidian')) as unknown as typeof Mock;
 const { DailyNotes } = await import('../src/data/DailyNotes');
+const { confirmFormat, previousFormat } = await import('../src/settingsData');
 
 type Setup = Parameters<typeof mockApp>[0];
 
@@ -167,16 +168,25 @@ test('a file in the way of a folder is reported instead of failing obscurely', a
 	await assert.rejects(notes.noteFor('2026-10-15'), /a file has that name/);
 });
 
-test('a new note is filled from the template; without one it is empty and a notice says why', async () => {
+test('a new note is filled from the template', async () => {
 	const ok = setup({ files: { 'T/Daily.md': '# {{title}}\n# Work\n' }, folders: ['Daily'], daily: { folder: 'Daily', template: 'T/Daily' } });
 	const note = await ok.notes.noteFor('2026-10-15');
 	assert.equal(ok.contents.get(note!.path), '# 2026-10-15\n# Work\n');
 	assert.deepEqual(notices, []);
+});
 
+test('like the core plugin, no note is created while the template cannot be found or read, and the error says where to fix it', async () => {
 	const missing = setup({ files: {}, folders: ['Daily'], daily: { folder: 'Daily', template: 'T/Gone' } });
-	const empty = await missing.notes.noteFor('2026-10-15');
-	assert.equal(missing.contents.get(empty!.path), '');
-	assert.match(notices[0] ?? '', /template "T\/Gone" was not found/);
+	await assert.rejects(missing.notes.noteFor('2026-10-15'), /template "T\/Gone" was not found, so no daily note was made for 2026-10-15\. Fix the template in Settings → Daily notes/);
+	assert.deepEqual(missing.log, []);
+
+	const nested = setup({ files: {}, folders: ['Daily'], daily: { folder: 'Daily', format: 'YYYY/YYYY-MM-DD', template: 'T/Gone' } });
+	await assert.rejects(nested.notes.noteFor('2026-10-15'));
+	assert.deepEqual(nested.log, [], 'not even the folders a nested format adds');
+
+	const unsynced = setup({ files: { 'T/Daily.md': '# Work\n' }, folders: ['Daily'], daily: { folder: 'Daily', template: 'T/Daily' }, unreadable: ['T/Daily.md'] });
+	await assert.rejects(unsynced.notes.noteFor('2026-10-15'), /template "T\/Daily\.md" could not be read \(EACCES\), so no daily note was made/);
+	assert.deepEqual(unsynced.log, []);
 });
 
 test('the template is found by a normalized path, and an unreadable one counts as missing', async () => {
@@ -231,12 +241,12 @@ test('like the core plugin, a missing configured folder is never created, even i
 	assert.deepEqual(notes.issues(), [{ kind: 'folder-missing', folder: 'Daily', caseVariant: null, elsewhere: null }]);
 });
 
-test('with the folder option empty, notes go where Obsidian puts new notes, and only the path the format gives counts there', async () => {
+test('with the folder option empty, notes go where Obsidian puts new notes, and only the path the format gives counts there and at the root', async () => {
 	const files = { 'Inbox/2026-10-15.md': '', 'Inbox/Old/2026-10-16.md': '', '2026-10-17.md': '' };
 	const { notes, log } = setup({ files, daily: { folder: '' }, newFileFolder: 'Inbox' });
 	assert.equal(notes.dayOf(file('Inbox/2026-10-15.md')), '2026-10-15');
 	assert.equal(notes.dayOf(file('Inbox/Old/2026-10-16.md')), null, 'a shared folder: no sub-folders');
-	assert.equal(notes.dayOf(file('2026-10-17.md')), null, 'nor the root');
+	assert.equal(notes.dayOf(file('2026-10-17.md')), '2026-10-17', 'the root, where the core plugin lists daily notes from (getFolder)');
 	assert.equal(notes.folder(), '', 'no folder of its own to warn about when renamed');
 	assert.equal((await notes.noteFor('2026-10-20'))?.path, 'Inbox/2026-10-20.md');
 	assert.deepEqual(log, ['create Inbox/2026-10-20.md']);
@@ -297,4 +307,60 @@ test('{{title}} is the formatted date, folders of a nested format included, as t
 	const note = await notes.noteFor('2026-10-15');
 	assert.equal(note?.path, 'Daily/2026/10/2026-10-15.md');
 	assert.equal(contents.get(note?.path ?? ''), '# 2026/10/2026-10-15\n');
+});
+
+test('folder option empty, new notes in a folder: a daily note at the root counts, as core lists it, and gets no second note', async () => {
+	const { notes, log } = setup({ files: { '2026-10-17.md': '# Work\n- old\n', 'Inbox/idea.md': '' }, daily: { folder: '' }, newFileFolder: 'Inbox' });
+	assert.equal(notes.dayOf(file('2026-10-17.md')), '2026-10-17');
+	assert.equal(notes.find('2026-10-17')?.path, '2026-10-17.md');
+	assert.equal((await notes.noteFor('2026-10-17'))?.path, '2026-10-17.md');
+	assert.deepEqual(log, []);
+	// A note in either place is reused, and a stray at the root still holds its day back.
+	const both = setup({ files: { 'Inbox/2026-10-15.md': '', '16.10.2026.md': '' }, daily: { folder: '' }, newFileFolder: 'Inbox' }, 'DD.MM.YYYY');
+	assert.equal((await both.notes.noteFor('2026-10-15'))?.path, 'Inbox/2026-10-15.md');
+	await assert.rejects(both.notes.noteFor('2026-10-16'), /^Error: 16\.10\.2026\.md seems to be the daily note of 2026-10-16/);
+	assert.equal((await both.notes.noteFor('2026-10-17'))?.path, 'Inbox/2026-10-17.md');
+	assert.deepEqual(both.log, ['create Inbox/2026-10-17.md']);
+});
+
+test('a previous format that does not name a day (caught mid-typing) never holds back monthly or yearly notes', async () => {
+	const monthly = setup({ files: { 'Journal/2026-10-14.md': '', 'Journal/Monthly/2026-10.md': '' }, daily: { folder: 'Journal' } }, 'YYYY-MM');
+	assert.equal((await monthly.notes.noteFor('2026-10-01'))?.path, 'Journal/2026-10-01.md');
+	const yearly = setup({ files: { 'Journal/2026.md': '' }, daily: { folder: 'Journal' } }, 'YYYY');
+	assert.equal((await yearly.notes.noteFor('2026-01-01'))?.path, 'Journal/2026-01-01.md');
+});
+
+test('typing a new format into the core settings box, as the 2 s poll sees it, keeps the real previous format', async () => {
+	const files = { 'Journal/14.10.2026.md': '# Work\n', 'Journal/2026.md': '', 'Journal/Monthly/2026-10.md': '' };
+	const history = { dailyNoteFormat: 'DD.MM.YYYY', previousDailyNoteFormat: '' };
+	const mock = mockApp({ files, daily: { folder: 'Journal', format: 'DD.MM.YYYY' } });
+	const notes = new DailyNotes(mock.app as unknown as App, (format) => previousFormat(history, format));
+	const poll = () => confirmFormat(history, notes.format() ?? '', notes.noteCount());
+	assert.equal(poll(), false, 'already confirmed');
+	for (const format of ['Y', 'YY', 'YYYY', 'YYYY-MM', 'YYYY-MM-DD']) {
+		mock.setDaily({ folder: 'Journal', format });
+		poll();
+	}
+	assert.deepEqual(history, { dailyNoteFormat: 'DD.MM.YYYY', previousDailyNoteFormat: '' }, '"YYYY" and "YYYY-MM" recognized notes, but name no day');
+	await assert.rejects(notes.noteFor('2026-10-14'), /Journal\/14\.10\.2026\.md seems to be the daily note of 2026-10-14/);
+	assert.equal((await notes.noteFor('2026-10-01'))?.path, 'Journal/2026-10-01.md', 'the monthly note does not hold the 1st');
+	assert.equal((await notes.noteFor('2026-01-01'))?.path, 'Journal/2026-01-01.md', 'nor the yearly note Jan 1');
+
+	// Once notes exist in the new format it is confirmed, and the old one stays as the previous.
+	notes.invalidate();
+	assert.equal(poll(), true);
+	assert.deepEqual(history, { dailyNoteFormat: 'YYYY-MM-DD', previousDailyNoteFormat: 'DD.MM.YYYY' });
+	await assert.rejects(notes.noteFor('2026-10-14'), /14\.10\.2026/);
+});
+
+test('notes in another language are found for the day being added even when the index does not try that language', async () => {
+	moment.locale('ko');
+	moment.locale('en');
+	const { notes, log } = setup({ files: { 'Daily/2026-10-15 목.md': '', 'Daily/2026-10-16 금.md': '' }, daily: { folder: 'Daily', format: 'YYYY-MM-DD ddd' } });
+	assert.equal(notes.issues().find((i) => i.kind === 'unrecognized-notes'), undefined, 'the index alone tries English only');
+	await assert.rejects(notes.noteFor('2026-10-16'), /2026-10-16 금\.md/);
+	notes.invalidate();
+	const issue = notes.issues().find((i) => i.kind === 'unrecognized-notes');
+	assert.equal(issue?.kind === 'unrecognized-notes' ? issue.count : 0, 2, 'once found, the language is counted in the warning');
+	assert.deepEqual(log, []);
 });

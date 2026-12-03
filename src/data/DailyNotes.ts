@@ -1,6 +1,6 @@
-import { App, moment, normalizePath, Notice, TAbstractFile, TFile, TFolder } from 'obsidian';
+import { App, moment, normalizePath, TAbstractFile, TFile, TFolder } from 'obsidian';
 import { DayKey, parseDayKey } from '../date/dayKey';
-import { basenameDate, dailyNoteDate, dailyNoteName, dailyNotePath, fillDailyTemplate, isLocaleDependent, normalizeVaultPath } from './dailyNotePath';
+import { basenameDate, dailyNoteDate, dailyNoteName, dailyNotePath, fillDailyTemplate, isLocaleDependent, namesDay, normalizeVaultPath } from './dailyNotePath';
 import { templateH1s } from './parseSchedule';
 
 /** What the core Daily notes template offers as kinds. */
@@ -27,8 +27,15 @@ interface DailyNoteOptions {
 	 */
 	folder: string;
 	/**
+	 * Where daily notes are read from. A dedicated folder is the folder itself. With the core option
+	 * empty, the core plugin lists daily notes from the vault root (`getFolder()` is the root there)
+	 * but creates and finds them in the location for new notes, so both count.
+	 */
+	readFolders: readonly string[];
+	/**
 	 * Whether the folder is the core option itself. A dedicated folder counts notes filed into its
-	 * sub-folders too; the shared location for new notes counts only the path the format gives.
+	 * sub-folders too; the root and the shared location for new notes count only the path the
+	 * format gives, as the core plugin parses it.
 	 */
 	dedicated: boolean;
 	format: string;
@@ -48,7 +55,16 @@ interface NoteIndex {
 	byDay: Map<DayKey, TFile[]>;
 	/** Notes in the folder that are not read but name a date in another format or language, by that date. */
 	strays: Map<DayKey, TFile[]>;
+	/** Notes in the folder that are not daily notes but whose name has letters and digits, for `otherLocaleNote`. */
+	worded: TFile[];
 	issues: DailyNotesIssue[];
+}
+
+/** What a note's path says, worked out once per path and options (see `NoteIndex`). */
+interface Verdict {
+	day: DayKey | null;
+	/** See `strayDate`; only worked out for a note that is not a daily note. */
+	stray: DayKey | null | undefined;
 }
 
 /**
@@ -64,13 +80,29 @@ const COMMON_FORMATS = ['YYYY-MM-DD', 'YYYY.MM.DD', 'YYYY_MM_DD', 'YYYYMMDD', 'Y
  */
 export class DailyNotes {
 	private index: NoteIndex | null = null;
+	/**
+	 * Verdicts by path for `verdictsFor` (the index signature). A vault event drops the index but not
+	 * these, so the rebuild after one parses only the paths that are new; a large vault with a
+	 * locale format would otherwise stall every render after any file appears.
+	 */
+	private verdicts = new Map<string, Verdict>();
+	private verdictsFor = '';
+	/** `basenameDate` by path, for finding where daily notes went when the folder is missing. */
+	private basenameDays = new Map<string, DayKey | null>();
 	/** Notes being created, by path, so two adds to a missing note create it once. */
 	private creating = new Map<string, Promise<TFile>>();
-	/** Locales that named a stray note, tried first, so a vault written in one other language is scanned fast. */
+	/**
+	 * Other languages a note in the folder was found named in (by `otherLocaleNote`). The index
+	 * looks for notes named in these and in English only: trying every language moment knows (136 in
+	 * Obsidian) for every note took about a second in a large vault.
+	 */
 	private strayLocales: string[] = [];
 
-	/** `previousFormat` is the date format used before the current one, or "" when none is known. */
-	constructor(private app: App, private previousFormat: () => string = () => '') {}
+	/**
+	 * `previousFormat` gives, for the current format, the date format notes were named in before it,
+	 * or "" when none is known.
+	 */
+	constructor(private app: App, private previousFormat: (format: string) => string = () => '') {}
 
 	/** Options of the core plugin, or null when it is turned off. */
 	private options(): DailyNoteOptions | null {
@@ -80,8 +112,10 @@ export class DailyNotes {
 		const options = plugin.instance?.options ?? {};
 		const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 		const folder = normalizeVaultPath(text(options.folder));
+		const newNotes = folder ? folder : this.newNoteFolder();
 		return {
-			folder: folder || this.newNoteFolder(),
+			folder: newNotes,
+			readFolders: folder ? [folder] : [...new Set(['', newNotes])],
 			dedicated: folder !== '',
 			format: text(options.format) || DEFAULT_FORMAT,
 			template: text(options.template),
@@ -165,9 +199,7 @@ export class DailyNotes {
 	/** The date of a daily note, or null when `file` is not one (or the core plugin is off). */
 	dayOf(file: TFile): DayKey | null {
 		const options = this.options();
-		if (!options || file.extension !== 'md') return null;
-		const date = dailyNoteDate(options.folder, options.format, file.path, parseStrict, options.dedicated);
-		return date === null ? null : parseDayKey(date);
+		return options && file.extension === 'md' ? dayIn(options, file.path) : null;
 	}
 
 	/**
@@ -188,30 +220,70 @@ export class DailyNotes {
 		return options ? this.noteIndex(options).issues : [];
 	}
 
+	/** How many daily notes the current format recognizes; 0 when the core plugin is off. */
+	noteCount(): number {
+		const options = this.options();
+		if (!options) return 0;
+		let count = 0;
+		for (const notes of this.noteIndex(options).byDay.values()) count += notes.length;
+		return count;
+	}
+
+	/**
+	 * The previous date format, when it names a day. A format that does not (`YYYY-MM`, typed on
+	 * the way to `YYYY-MM-DD`) would take monthly and yearly notes for daily notes of the 1st.
+	 */
+	private previous(options: DailyNoteOptions): string {
+		const previous = this.previousFormat(options.format);
+		return previous !== options.format && namesDay(previous) ? previous : '';
+	}
+
+	/**
+	 * Built when first needed after a vault event or a change of the options, from the verdicts
+	 * already worked out for unchanged paths, so it parses only new paths.
+	 */
 	private noteIndex(options: DailyNoteOptions): NoteIndex {
-		const signature = `${this.signature()}\n${this.previousFormat()}`;
+		const previous = this.previous(options);
+		const signature = `${this.signature()}\n${previous}\n${this.strayLocales.join()}`;
 		if (this.index?.signature === signature) return this.index;
+		if (this.verdictsFor !== signature) {
+			this.verdicts = new Map();
+			this.verdictsFor = signature;
+			this.basenameDays = new Map();
+		}
 		const byDay = new Map<DayKey, TFile[]>();
 		const strays = new Map<DayKey, TFile[]>();
+		const worded: TFile[] = [];
 		const unread: TFile[] = [];
-		const files = this.app.vault.getMarkdownFiles().slice().sort((a, b) => a.path.localeCompare(b.path));
+		const verdicts = new Map<string, Verdict>();
+		const files = this.app.vault
+			.getMarkdownFiles()
+			.filter((file) => options.readFolders.some((folder) => dailyNoteName(folder, file.path) !== null))
+			.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 		for (const file of files) {
-			const day = this.dayOf(file);
-			if (day !== null) {
-				byDay.set(day, [...(byDay.get(day) ?? []), file]);
+			let verdict = this.verdicts.get(file.path);
+			if (!verdict) {
+				const day = dayIn(options, file.path);
+				verdict = { day, stray: day === null ? this.strayDate(file.path, options, previous) : undefined };
+			}
+			verdicts.set(file.path, verdict);
+			if (verdict.day !== null) {
+				byDay.set(verdict.day, [...(byDay.get(verdict.day) ?? []), file]);
 				continue;
 			}
-			const stray = this.strayDate(file, options);
-			if (stray === undefined) continue;
+			if (/\p{L}/u.test(file.basename) && /\d/.test(file.basename)) worded.push(file);
+			if (verdict.stray === undefined) continue;
 			unread.push(file);
-			if (stray !== null) strays.set(stray, [...(strays.get(stray) ?? []), file]);
+			if (verdict.stray !== null) strays.set(verdict.stray, [...(strays.get(verdict.stray) ?? []), file]);
 		}
-		const issues = this.findIssues(options, files);
+		// Only the paths still there are kept, so deleted notes do not pile up.
+		this.verdicts = verdicts;
+		const issues = this.findIssues(options);
 		const [example] = unread;
 		if (example) {
 			issues.push({ kind: 'unrecognized-notes', folder: options.folder, format: options.format, count: unread.length, example: example.path });
 		}
-		this.index = { signature, byDay, strays, issues };
+		this.index = { signature, byDay, strays, worded, issues };
 		return this.index;
 	}
 
@@ -221,52 +293,104 @@ export class DailyNotes {
 	 * one of the common formats when they all agree. Null when the name looks like a date but which
 	 * one is unclear (`03-04-2026`), undefined when it does not look like one or is outside the folder.
 	 * These notes are not read, as the core plugin does not read them, but no second note is made
-	 * for their dates.
+	 * for their dates. Other languages are English and those notes were found in before; the rest
+	 * are tried for one day only, when a note for it is about to be created (`otherLocaleNote`).
 	 */
-	private strayDate(file: TFile, options: DailyNoteOptions): DayKey | null | undefined {
-		const name = file.extension === 'md' ? dailyNoteName(options.folder, file.path) : null;
-		const previous = this.previousFormat();
-		// Cheap checks first, since this runs for every note in the folder (the whole vault for the
-		// root): a date has a year and a month or day, so at least four digits, and at the root only
-		// a format with folders reaches into sub-folders.
-		if (name === null || (name.match(/\d/g)?.length ?? 0) < 4) return undefined;
-		if (!options.dedicated && name.includes('/') && !`${options.format}${previous}`.includes('/')) return undefined;
-		const dateIn = (format: string, locale: string | null) =>
-			dailyNoteDate(options.folder, format, file.path, (text, fmt) => parseIn(text, fmt, locale), options.dedicated);
-		const formats = [...(isLocaleDependent(options.format) ? [options.format] : []), ...(previous && previous !== options.format ? [previous] : [])];
-		for (const format of formats) {
-			const current = format === options.format ? null : dateIn(format, null);
-			if (current !== null) return parseDayKey(current);
-			if (!isLocaleDependent(format)) continue;
-			for (const locale of this.otherLocales()) {
-				const date = dateIn(format, locale);
-				if (date === null) continue;
-				this.strayLocales = [locale, ...this.strayLocales.filter((l) => l !== locale)];
-				return parseDayKey(date);
+	private strayDate(path: string, options: DailyNoteOptions, previous: string): DayKey | null | undefined {
+		for (const folder of options.readFolders) {
+			const name = dailyNoteName(folder, path);
+			// Cheap checks first, since this runs for every note in the folder (the whole vault for the
+			// root): a date has a year and a month or day, so at least four digits, and at the root only
+			// a format with folders reaches into sub-folders.
+			if (name === null || (name.match(/\d/g)?.length ?? 0) < 4) continue;
+			if (!options.dedicated && name.includes('/') && !`${options.format}${previous}`.includes('/')) continue;
+			const dateIn = (format: string, locale: string | null) =>
+				dailyNoteDate(folder, format, path, (text, fmt) => parseIn(text, fmt, locale), options.dedicated);
+			// A name without letters reads the same in every language.
+			const locales = /\p{L}/u.test(name) ? this.scanLocales() : [];
+			const formats = [...(isLocaleDependent(options.format) ? [options.format] : []), ...(previous ? [previous] : [])];
+			for (const format of formats) {
+				const current = format === options.format ? null : dateIn(format, null);
+				if (current !== null) return parseDayKey(current);
+				if (!isLocaleDependent(format)) continue;
+				for (const locale of locales) {
+					const date = dateIn(format, locale);
+					if (date !== null) return parseDayKey(date);
+				}
+			}
+			const dates = new Set(COMMON_FORMATS.map((format) => dateIn(format, null)).filter((date) => date !== null));
+			if (dates.size > 0) return dates.size === 1 ? parseDayKey([...dates][0] ?? '') : null;
+		}
+		return undefined;
+	}
+
+	/** The other languages the index tries: English, and those notes were found named in. */
+	private scanLocales(): string[] {
+		const current = moment.locale();
+		const loaded = moment.locales();
+		return [...new Set(['en', ...this.strayLocales])].filter((locale) => locale !== current && loaded.includes(locale));
+	}
+
+	/**
+	 * A note in the folder named for `day` in a language the app no longer uses, in the current or
+	 * the previous format. Every loaded language is tried, which is cheap for one day: the day is
+	 * formatted in each and the names compared, with no parsing per note. A language found this way
+	 * is then tried by the index too, so the warning counts its notes.
+	 */
+	private otherLocaleNote(day: DayKey, options: DailyNoteOptions, index: NoteIndex): TFile | null {
+		const formats = [options.format, this.previous(options)].filter((format) => format && isLocaleDependent(format));
+		if (formats.length === 0 || index.worded.length === 0) return null;
+		const current = moment.locale();
+		const date = moment(day, 'YYYY-MM-DD');
+		const names = new Map<string, { locale: string; format: string }>();
+		for (const locale of moment.locales()) {
+			if (locale === current) continue;
+			for (const format of formats) {
+				const whole = format.replace(/^\/+|\/+$/g, '');
+				for (const part of [whole, whole.split('/').pop() ?? '']) {
+					const name = date.clone().locale(locale).format(part).normalize('NFC');
+					if (!names.has(name)) names.set(name, { locale, format });
+				}
 			}
 		}
-		const dates = new Set(COMMON_FORMATS.map((format) => dateIn(format, null)).filter((date) => date !== null));
-		if (dates.size === 0) return undefined;
-		return dates.size === 1 ? parseDayKey([...dates][0] ?? '') : null;
-	}
-
-	/** Every loaded moment locale but the current one, those that named a stray note first. */
-	private otherLocales(): string[] {
-		const current = moment.locale();
-		return [...new Set([...this.strayLocales, 'en', ...moment.locales()])].filter((locale) => locale !== current);
-	}
-
-	private findIssues(options: DailyNoteOptions, files: readonly TFile[]): DailyNotesIssue[] {
-		const issues: DailyNotesIssue[] = [];
-		if (options.dedicated && !(this.lookup(options.folder, false) instanceof TFolder)) {
-			const variant = this.lookup(options.folder, true);
-			issues.push({
-				kind: 'folder-missing',
-				folder: options.folder,
-				caseVariant: variant instanceof TFolder ? variant.path : null,
-				elsewhere: mostCommonFolder(files.filter((f) => basenameDate(options.format, f.path, parseStrict) !== null)),
-			});
+		for (const file of index.worded) {
+			for (const folder of options.readFolders) {
+				const name = dailyNoteName(folder, file.path);
+				if (name === null) continue;
+				const hit = names.get(name) ?? names.get(name.split('/').pop() ?? '');
+				if (!hit) continue;
+				const found = dailyNoteDate(folder, hit.format, file.path, (text, fmt) => parseIn(text, fmt, hit.locale), options.dedicated);
+				if (found !== day) continue;
+				if (!this.strayLocales.includes(hit.locale)) this.strayLocales.push(hit.locale);
+				return file;
+			}
 		}
+		return null;
+	}
+
+	/** The configured folder when it does not exist, with where daily notes seem to be instead. */
+	private folderMissing(options: DailyNoteOptions): Extract<DailyNotesIssue, { kind: 'folder-missing' }> | null {
+		if (!options.dedicated || this.lookup(options.folder, false) instanceof TFolder) return null;
+		const variant = this.lookup(options.folder, true);
+		const named: TFile[] = [];
+		const days = new Map<string, DayKey | null>();
+		for (const file of this.app.vault.getMarkdownFiles()) {
+			let day = this.basenameDays.get(file.path);
+			if (day === undefined) {
+				const date = basenameDate(options.format, file.path, parseStrict);
+				day = date === null ? null : parseDayKey(date);
+			}
+			days.set(file.path, day);
+			if (day !== null) named.push(file);
+		}
+		this.basenameDays = days;
+		return { kind: 'folder-missing', folder: options.folder, caseVariant: variant instanceof TFolder ? variant.path : null, elsewhere: mostCommonFolder(named) };
+	}
+
+	private findIssues(options: DailyNoteOptions): DailyNotesIssue[] {
+		const issues: DailyNotesIssue[] = [];
+		const missing = this.folderMissing(options);
+		if (missing) issues.push(missing);
 		if (isLocaleDependent(options.format)) issues.push({ kind: 'locale-format', format: options.format });
 		return issues;
 	}
@@ -297,28 +421,29 @@ export class DailyNotes {
 	 * settings do not match: one named in the previous format or another language (see
 	 * `strayDate`). Like the core plugin, it never creates the configured folder: a missing one
 	 * (often renamed without updating the setting) throws too. The folders a nested format adds
-	 * inside it are created, as the core plugin creates them.
+	 * inside it are created, as the core plugin creates them. Like the core plugin, it creates no
+	 * note when the template cannot be found or read.
+	 *
+	 * The index it consults is kept current by `invalidate` on vault events; the folder and the
+	 * target path are looked up directly, so they are never stale.
 	 */
 	async noteFor(day: DayKey): Promise<TFile | null> {
 		const options = this.options();
 		if (!options) return null;
-		// Worked out afresh, so a folder or note that changed since the last look is not missed.
-		this.invalidate();
 		const path = this.pathFor(day, options);
 		const found = this.find(day) ?? this.lookup(path, true);
 		if (found instanceof TFile) return found;
 		const pending = this.creating.get(path);
 		if (pending) return pending;
 		const index = this.noteIndex(options);
-		const stray = index.strays.get(day)?.[0];
+		const stray = index.strays.get(day)?.[0] ?? this.otherLocaleNote(day, options, index);
 		if (stray) {
 			throw new Error(`${stray.path} seems to be the daily note of ${day}, but its name does not match the date format "${options.format}" in the language Obsidian uses now, so no second note was made. Rename it, or set the format back in Settings → Daily notes.`);
 		}
-		for (const issue of index.issues) {
-			if (issue.kind === 'folder-missing' && issue.caseVariant === null) {
-				const elsewhere = issue.elsewhere === null ? '' : ` Notes named like daily notes are in "${issue.elsewhere || '/'}".`;
-				throw new Error(`the daily notes folder "${issue.folder}" does not exist, so no note was made.${elsewhere} Fix the folder in Settings → Daily notes, or create "${issue.folder}".`);
-			}
+		const missing = this.folderMissing(options);
+		if (missing && missing.caseVariant === null) {
+			const elsewhere = missing.elsewhere === null ? '' : ` Notes named like daily notes are in "${missing.elsewhere || '/'}".`;
+			throw new Error(`the daily notes folder "${missing.folder}" does not exist, so no note was made.${elsewhere} Fix the folder in Settings → Daily notes, or create "${missing.folder}".`);
 		}
 		const created = this.create(day, path, options).finally(() => this.creating.delete(path));
 		this.creating.set(path, created);
@@ -326,10 +451,11 @@ export class DailyNotes {
 	}
 
 	private async create(day: DayKey, path: string, options: DailyNoteOptions): Promise<TFile> {
+		// Read before any folder is made, so a missing template leaves the vault as it was.
+		const content = await this.templateContent(day, options);
 		const slash = path.lastIndexOf('/');
 		const folder = await this.ensureFolder(slash < 0 ? '' : path.slice(0, slash));
 		const target = folder ? `${folder}/${path.slice(slash + 1)}` : path;
-		const content = await this.templateContent(day, options, target);
 		try {
 			return await this.app.vault.create(target, content);
 		} catch (err) {
@@ -364,16 +490,23 @@ export class DailyNotes {
 		return current;
 	}
 
-	/** The template filled in for `day`; empty, with a notice, when the template cannot be read. */
-	private async templateContent(day: DayKey, options: DailyNoteOptions, target: string): Promise<string> {
+	/**
+	 * The template filled in for `day`. Throws when the template is set but cannot be found or read
+	 * (moved, renamed, or not downloaded by a sync service yet), as the core plugin then shows a
+	 * notice and creates nothing (`getDailyNote`, checked in Obsidian 1.15.1): a note made without
+	 * it would lack the template's sections for good, and another device that has the template
+	 * would create the same note again.
+	 */
+	private async templateContent(day: DayKey, options: DailyNoteOptions): Promise<string> {
 		let template = '';
 		if (options.template) {
 			const file = this.templateFile(options.template);
+			const fix = `so no daily note was made for ${day}. Fix the template in Settings → Daily notes.`;
+			if (!file) throw new Error(`the daily notes template "${options.template}" was not found, ${fix}`);
 			try {
-				if (!file) throw new Error('not found');
 				template = await this.app.vault.read(file);
-			} catch {
-				new Notice(`Daily notes template "${options.template}" was not found, so ${target} was created without it. Check Settings → Daily notes.`);
+			} catch (err) {
+				throw new Error(`the daily notes template "${file.path}" could not be read (${errorText(err)}), ${fix}`);
 			}
 		}
 		// `{{date}}` and `{{date:FORMAT}}` give the note's own date. The core plugin gives the current
@@ -389,6 +522,18 @@ export class DailyNotes {
 			(format) => moment().format(format ?? 'HH:mm'),
 		);
 	}
+}
+
+/**
+ * The date of the note at `path` if it is a daily note under `options`: in the folder itself, or
+ * with the core option empty, at the vault root or in the location for new notes.
+ */
+function dayIn(options: DailyNoteOptions, path: string): DayKey | null {
+	for (const folder of options.readFolders) {
+		const date = dailyNoteDate(folder, options.format, path, parseStrict, options.dedicated);
+		if (date !== null) return parseDayKey(date);
+	}
+	return null;
 }
 
 /** Strict parse in the app's language, as the core plugin and `obsidian-daily-notes-interface` do. */

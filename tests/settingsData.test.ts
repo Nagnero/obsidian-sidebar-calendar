@@ -226,3 +226,11 @@ test('the remembered date formats are kept only as strings', () => {
 	assert.equal(settings.dailyNoteFormat, 'YYYY.MM.DD');
 	assert.equal(settings.previousDailyNoteFormat, '');
 });
+
+test('a remembered format that names no day, recorded mid-typing by an earlier version, is dropped', () => {
+	const settings = sanitizeSettings({ dailyNoteFormat: 'YYYY-MM-DD', previousDailyNoteFormat: 'YYYY-MM' });
+	assert.equal(settings.dailyNoteFormat, 'YYYY-MM-DD');
+	assert.equal(settings.previousDailyNoteFormat, '');
+	assert.equal(sanitizeSettings({ dailyNoteFormat: 'YYYY' }).dailyNoteFormat, '');
+	assert.equal(sanitizeSettings({ dailyNoteFormat: 'dddd, MMMM Do YYYY' }).dailyNoteFormat, 'dddd, MMMM Do YYYY');
+});

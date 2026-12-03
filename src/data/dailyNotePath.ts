@@ -57,6 +57,9 @@ export function dailyNoteDate(
 	const name = dailyNoteName(folder, path);
 	if (name === null) return null;
 	const fullFormat = format.replace(/^\/+|\/+$/g, '');
+	// A strict parse matches a `/` only against one in the format; skipping the parse keeps the
+	// vault root, where every note is looked at, fast.
+	if (!subfolders && name.includes('/') && !fullFormat.includes('/')) return null;
 	const whole = parse(name, fullFormat);
 	if (whole !== null || !subfolders) return whole;
 	const lastFormat = fullFormat.split('/').pop() ?? '';
@@ -82,6 +85,17 @@ export function basenameDate(format: string, path: string, parse: ParseDate): st
  */
 export function isLocaleDependent(format: string): boolean {
 	return /MMM|dd|Do|Mo|Qo|wo|Wo|DDDo|[Aa]/.test(withoutLiterals(format));
+}
+
+/**
+ * Whether `format` names a single day: a year with a month and day, a day of the year, or a
+ * timestamp. Formats on the way to one, as the core settings box saves them while the user types
+ * (`YYYY`, `YYYY-MM`), name a year or a month and never count as a previous daily note format.
+ */
+export function namesDay(format: string): boolean {
+	const tokens = withoutLiterals(format);
+	if (/[Xx]/.test(tokens)) return true;
+	return /[YgG]/.test(tokens) && (/DDD/.test(tokens) || (/M/.test(tokens) && /D/.test(tokens)));
 }
 
 function withoutLiterals(format: string): string {

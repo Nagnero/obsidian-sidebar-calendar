@@ -2,7 +2,7 @@ import { EditorView } from '@codemirror/view';
 import { debounce, Menu, Notice, Plugin, TAbstractFile, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
 import { VIEW_TYPE_SIDEBAR_CALENDAR } from './constants';
 import { sanitizeSettings, SidebarCalendarSettings, SidebarCalendarSettingTab } from './settings';
-import { activeKinds, Kind, kindsTemplate, reconcileKinds } from './settingsData';
+import { activeKinds, confirmFormat, Kind, kindsTemplate, previousFormat, reconcileKinds } from './settingsData';
 import { DayKey, todayKey } from './date/dayKey';
 import { DailyNotes, errorText, TemplateHeadings } from './data/DailyNotes';
 import { assertEditable, createEditQueue } from './data/editQueue';
@@ -38,7 +38,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 
 	async onload() {
 		await this.loadSettings();
-		this.dailyNotes = new DailyNotes(this.app, () => this.settings.previousDailyNoteFormat);
+		this.dailyNotes = new DailyNotes(this.app, (format) => previousFormat(this.settings, format));
 		this.eventStore = new EventStore(this.app, this.dailyNotes, () => this.scheduleRules());
 
 		this.registerView(VIEW_TYPE_SIDEBAR_CALENDAR, (leaf) => new CalendarView(leaf, this));
@@ -324,17 +324,14 @@ export default class SidebarCalendarPlugin extends Plugin {
 	}
 
 	/**
-	 * Notes the core Daily notes date format, and the one before it when it changed, so notes still
-	 * named in the old format are warned about and never get a second note for their day.
+	 * Notes the core Daily notes date format once notes are named in it, and the one before it, so
+	 * notes still named in the old format are warned about and never get a second note for their
+	 * day (see `confirmFormat`). Also rebuilds the daily note index here, off the render path.
 	 */
 	private async rememberFormat(): Promise<void> {
 		const format = this.dailyNotes.format();
-		const { settings } = this;
-		if (format === null || format === settings.dailyNoteFormat) return;
-		if (settings.dailyNoteFormat !== '') settings.previousDailyNoteFormat = settings.dailyNoteFormat;
-		settings.dailyNoteFormat = format;
-		this.dailyNotes.invalidate();
-		await this.saveData(settings);
+		if (format === null || !confirmFormat(this.settings, format, this.dailyNotes.noteCount())) return;
+		await this.saveData(this.settings);
 	}
 
 	/**
