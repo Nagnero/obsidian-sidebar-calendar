@@ -130,7 +130,6 @@ export default class SidebarCalendarPlugin extends Plugin {
 		this.registerEvent(this.app.vault.on('create', vaultChanged));
 		this.registerEvent(this.app.vault.on('delete', vaultChanged));
 		this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
-			// A renamed folder moves its notes without a per-file event.
 			vaultChanged(file);
 			this.noticeMovedSetting(file, oldPath);
 		}));
