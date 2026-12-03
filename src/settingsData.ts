@@ -1,4 +1,5 @@
 import type { Weekday } from './date/dayKey';
+import { namesDay } from './data/dailyNotePath';
 import { isListSort, ListSort } from './data/sortEntries';
 import { isSettingsLanguage, SettingsLanguage } from './i18n';
 import { KindColor, NAMED_COLORS, NamedColor, parseKindColor } from './kindColor';
@@ -44,6 +45,24 @@ export interface SidebarCalendarSettings {
 	plainItems: boolean;
 	/** On today, list the open to-dos of earlier days. */
 	showOverdue: boolean;
+	/**
+	 * The template's H1s when it was last read. While the template cannot be found (moved, renamed,
+	 * not synced yet) these stand in for it, so the calendar keeps showing entries.
+	 */
+	templateH1s: string[];
+	/**
+	 * The last core Daily notes date format that named a day and recognized at least one note, or
+	 * "" before one did (see `confirmFormat`).
+	 */
+	dailyNoteFormat: string;
+	/**
+	 * The confirmed format before `dailyNoteFormat`, or "". Notes still named in it are not read
+	 * (as in the core plugin), but the calendar warns about them and never makes a second note for
+	 * their dates.
+	 */
+	previousDailyNoteFormat: string;
+	/** The calendar has been opened once; later it opens only when the user asks. */
+	viewOpened: boolean;
 }
 
 export const DEFAULT_SETTINGS: SidebarCalendarSettings = {
@@ -60,6 +79,10 @@ export const DEFAULT_SETTINGS: SidebarCalendarSettings = {
 	hiddenSubheading: 'To do',
 	plainItems: false,
 	showOverdue: true,
+	templateH1s: [],
+	dailyNoteFormat: '',
+	previousDailyNoteFormat: '',
+	viewOpened: false,
 };
 
 export const MIN_LANES = 1;
@@ -80,7 +103,7 @@ export function sanitizeSettings(raw: unknown): SidebarCalendarSettings {
 
 	const kinds: Kind[] = [];
 	for (const k of Array.isArray(data.kinds) ? data.kinds : []) {
-		const name = isRecord(k) && typeof k.name === 'string' ? k.name.trim() : '';
+		const name = isRecord(k) && typeof k.name === 'string' ? kindName(k.name) : '';
 		if (!isRecord(k) || name === '' || kinds.some((kind) => kind.name === name)) continue;
 		kinds.push({
 			name,
@@ -103,6 +126,15 @@ export function sanitizeSettings(raw: unknown): SidebarCalendarSettings {
 		hiddenSubheading: sanitizeSubheading(data.hiddenSubheading),
 		plainItems: typeof data.plainItems === 'boolean' ? data.plainItems : d.plainItems,
 		showOverdue: typeof data.showOverdue === 'boolean' ? data.showOverdue : d.showOverdue,
+		// Settings from before `templateH1s` existed hold the kinds in template order, so they stand in
+		// for it; otherwise a template missing at the first start after the update would leave none.
+		templateH1s: Array.isArray(data.templateH1s)
+			? [...new Set(data.templateH1s.filter((h): h is string => typeof h === 'string' && h.trim() !== '').map(kindName))]
+			: kinds.map((k) => k.name),
+		// Earlier versions recorded every format they saw, including ones caught while the user typed.
+		dailyNoteFormat: dayFormat(data.dailyNoteFormat),
+		previousDailyNoteFormat: dayFormat(data.previousDailyNoteFormat),
+		viewOpened: data.viewOpened === true,
 	};
 }
 
@@ -130,6 +162,23 @@ export function activeKinds(kinds: readonly Kind[], templateH1s: readonly string
 	return templateH1s.flatMap((name) => kinds.filter((k) => k.name === name && k.enabled).slice(0, 1));
 }
 
+/**
+ * The template as kinds are read from it. While the template cannot be found, the H1s it had when
+ * last read stand in for its own, so the calendar keeps showing entries and the settings tab does
+ * not take every kind for a deleted one. A template that is off or unset has none.
+ */
+export function kindsTemplate<T extends { status: string; h1s: readonly string[] }>(template: T, lastH1s: readonly string[]): T {
+	return template.status === 'missing' ? { ...template, h1s: [...lastH1s] } : template;
+}
+
+/**
+ * A heading as a kind name: trimmed and composed (NFC), so a name a Mac wrote decomposed is the
+ * same kind as the one typed elsewhere.
+ */
+export function kindName(heading: string): string {
+	return heading.trim().normalize('NFC');
+}
+
 /** A sub-heading name as typed, without surrounding spaces or leading `#`s; empty gives the default. */
 export function sanitizeSubheading(raw: unknown): string {
 	const name = typeof raw === 'string' ? raw.trim().replace(/^#+/, '').trim() : '';
@@ -143,4 +192,33 @@ function nextColor(taken: readonly Kind[]): NamedColor {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function dayFormat(value: unknown): string {
+	return typeof value === 'string' && namesDay(value) ? value : '';
+}
+
+/** The formats daily notes were named in, as stored in the settings. */
+export type FormatHistory = Pick<SidebarCalendarSettings, 'dailyNoteFormat' | 'previousDailyNoteFormat'>;
+
+/**
+ * Records `format` as the confirmed daily note format once it names a day and recognizes
+ * `recognized` > 0 notes; the confirmed one before it becomes the previous format. The core
+ * settings box saves the format on every keystroke, so the states on the way to a new format
+ * (`Y`, `YYYY`, `YYYY-MM`) reach the calendar too: they never name a day or recognize no notes, so
+ * they never displace the real previous format. Returns whether `history` changed.
+ */
+export function confirmFormat(history: FormatHistory, format: string, recognized: number): boolean {
+	if (recognized === 0 || !namesDay(format) || format === history.dailyNoteFormat) return false;
+	if (history.dailyNoteFormat !== '') history.previousDailyNoteFormat = history.dailyNoteFormat;
+	history.dailyNoteFormat = format;
+	return true;
+}
+
+/**
+ * The format notes were named in before `format`: the confirmed one while `format` has no notes
+ * yet, else the one confirmed before it.
+ */
+export function previousFormat(history: FormatHistory, format: string): string {
+	return format === history.dailyNoteFormat ? history.previousDailyNoteFormat : history.dailyNoteFormat;
 }

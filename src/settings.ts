@@ -1,6 +1,6 @@
 import { App, PluginSettingTab, Setting } from 'obsidian';
 import type { TemplateHeadings } from './data/DailyNotes';
-import { Around, isSettingsLanguage, LANGUAGE_NAMES, SETTINGS_LANGUAGES, SETTINGS_STRINGS, SettingsStrings } from './i18n';
+import { Around, dailyNotesWarnings, isSettingsLanguage, LANGUAGE_NAMES, SETTINGS_LANGUAGES, SETTINGS_STRINGS, SettingsStrings, WARNING_STRINGS } from './i18n';
 import { DEFAULT_SETTINGS, isBarStyle, Kind, MAX_LANES, MIN_LANES, sanitizeSubheading } from './settingsData';
 import type SidebarCalendarPlugin from './main';
 import { renderKindColorControl } from './ui/kindColorControl';
@@ -50,6 +50,14 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 			.setDesc(templateStatus(template, t))
 			.setClass('sidebar-calendar-template-status');
 
+		const warnings = dailyNotesWarnings(template, plugin.dailyNotes.issues(), WARNING_STRINGS[settings.settingsLanguage], {
+			template: false,
+			localeFormat: true,
+		});
+		for (const warning of warnings) {
+			containerEl.createDiv({ cls: 'setting-item-description mod-warning sidebar-calendar-settings-warning', text: warning });
+		}
+
 		new Setting(containerEl)
 			.setName(t.kinds)
 			.setDesc(t.kindsDesc)
@@ -61,13 +69,16 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 		if (inTemplate.length === 0) {
 			containerEl.createDiv({ cls: 'setting-item-description', text: t.noKinds });
 		}
+		// Only a template that was read can say a kind is gone; one that is off, unset or missing for
+		// now (moved, not synced yet) must not lead anyone to delete kinds and lose their colors.
+		const canDelete = template.status === 'ok';
 		for (const kind of stale) {
 			new Setting(containerEl)
 				.setName(kind.name)
 				.setDesc(t.staleKind)
 				.setClass('sidebar-calendar-kind-setting')
 				.then((setting) => setting.settingEl.setAttr('data-kind', kind.name))
-				.addExtraButton((button) =>
+				.then((setting) => canDelete && setting.addExtraButton((button) =>
 					button
 						.setIcon('trash-2')
 						.setTooltip(t.deleteKind)
@@ -76,7 +87,7 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 							await plugin.saveSettings();
 							this.render();
 						}),
-				);
+				));
 		}
 
 		new Setting(containerEl).setName(t.calendar).setHeading();

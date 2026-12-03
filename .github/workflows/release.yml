@@ -21,22 +21,37 @@ jobs:
                   node-version: 24
                   cache: 'npm'
 
-            - name: Build plugin
+            # Obsidian looks up a release by the exact manifest version (no "v" prefix), and
+            # versions.json must say which app version that release needs.
+            - name: Check tag matches manifest version
+              run: |
+                  tag="${GITHUB_REF#refs/tags/}"
+                  version="$(node -p "require('./manifest.json').version")"
+                  if [ "$tag" != "$version" ]; then
+                      echo "::error::Tag '$tag' does not match manifest.json version '$version'."
+                      exit 1
+                  fi
+                  min="$(node -p "require('./manifest.json').minAppVersion")"
+                  listed="$(node -p "require('./versions.json')['$version'] ?? ''")"
+                  if [ "$listed" != "$min" ]; then
+                      echo "::error::versions.json maps '$version' to '$listed', but manifest.json minAppVersion is '$min'."
+                      exit 1
+                  fi
+
+            - name: Build, lint and test
               run: |
                   npm ci
                   npm run build
-
-            - name: Check for optional styles
-              id: styles
-              run: |
-                  [ -f styles.css ] && echo "exists=true" >> "$GITHUB_OUTPUT" || echo "exists=false" >> "$GITHUB_OUTPUT"
+                  npm run lint
+                  npm test
 
             - name: Attest build provenance
               uses: actions/attest@v4
               with:
                   subject-path: |
                       main.js
-                      ${{ steps.styles.outputs.exists == 'true' && 'styles.css' || '' }}
+                      manifest.json
+                      styles.css
 
             - name: Create release
               env:
@@ -47,4 +62,4 @@ jobs:
                   gh release create "$tag" \
                     --title="$tag" \
                     --draft \
-                    main.js manifest.json ${{ steps.styles.outputs.exists == 'true' && 'styles.css' || '' }}
+                    main.js manifest.json styles.css

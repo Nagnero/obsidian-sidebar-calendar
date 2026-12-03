@@ -65,9 +65,12 @@
 }
 
 .sidebar-calendar__week {
-	/* Explicit rows so day cells (grid-row: 1 / -1) span all of them. Row 1 holds the
-	   date numbers; event bar rows will be added to this template. */
-	grid-template-rows: auto;
+	/* Explicit rows so day cells (grid-row: 1 / -1) span all of them: the date numbers, one row
+	   per bar lane, then the "+N" row. The view sets the lane count. */
+	grid-template-rows:
+		auto
+		repeat(var(--sidebar-calendar-lanes, 3), var(--sidebar-calendar-lane-height))
+		var(--sidebar-calendar-more-height);
 	border-top: 1px solid var(--background-modifier-border);
 }
 
@@ -92,8 +95,35 @@
 	box-shadow: inset 0 0 0 2px var(--sidebar-calendar-drag-color);
 }
 
-.is-drag-source {
+.sidebar-calendar .is-drag-source {
 	opacity: 0.35;
+}
+
+/* A touch hold that has become a drag, before the finger moves. */
+.sidebar-calendar .is-held {
+	box-shadow: 0 0 0 2px var(--sidebar-calendar-bar-color, var(--interactive-accent));
+}
+
+/* A finger held on a day, bar or row must not start text selection, the iOS callout, or a
+   drag of the element itself; a still hold becomes the calendar's own drag or menu. */
+.sidebar-calendar__weeks,
+.sidebar-calendar__event-item {
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+}
+
+/* The end handle drags at once on touch, so it never pans the page; it is wider for a finger. */
+.sidebar-calendar__bar-handle {
+	touch-action: none;
+}
+
+@media (pointer: coarse) {
+	.sidebar-calendar__bar-handle {
+		top: -6px;
+		bottom: -6px;
+		width: 14px;
+	}
 }
 
 body.sidebar-calendar-is-moving,
@@ -594,4 +624,17 @@ body.sidebar-calendar-is-moving * {
 
 .sidebar-calendar-color .sidebar-calendar-color__dot[aria-pressed="true"] {
 	box-shadow: 0 0 0 2px var(--background-primary), 0 0 0 4px var(--text-normal);
+}
+
+.sidebar-calendar__warning {
+	flex: none;
+}
+
+.sidebar-calendar__warning > .callout-title {
+	cursor: pointer;
+	list-style: none;
+}
+
+.sidebar-calendar__warning > .callout-title::-webkit-details-marker {
+	display: none;
 }

@@ -97,16 +97,12 @@ function renderWeek(
 
 	// Every week reserves all bar rows and the "+N" row so week heights never depend on events.
 	const weekEl = parent.createDiv({ cls: 'sidebar-calendar__week' });
-	weekEl.style.gridTemplateRows = [
-		'auto',
-		`repeat(${model.maxLanes}, var(--sidebar-calendar-lane-height))`,
-		'var(--sidebar-calendar-more-height)',
-	].join(' ');
+	weekEl.setCssProps({ '--sidebar-calendar-lanes': String(model.maxLanes) });
 
 	week.forEach((day, i) => {
 		const { month } = yearMonth(day);
 		const cell = weekEl.createDiv({ cls: 'sidebar-calendar__day', attr: { 'data-date': day } });
-		cell.style.gridColumn = String(i + 1);
+		cell.setCssStyles({ gridColumn: String(i + 1) });
 		if (month !== model.month) cell.addClass('is-other-month');
 		if (day === model.today) cell.addClass('is-today');
 		if (day === model.selectedDay) cell.addClass('is-selected');
@@ -114,7 +110,7 @@ function renderWeek(
 
 		// The number is its own grid item so row 1 gets its height; the cell behind it spans all rows.
 		const number = weekEl.createDiv({ cls: 'sidebar-calendar__day-number-slot' });
-		number.style.gridColumn = String(i + 1);
+		number.setCssStyles({ gridColumn: String(i + 1) });
 		if (month !== model.month) number.addClass('is-other-month');
 		if (day === model.today) number.addClass('is-today');
 		number.createSpan({ cls: 'sidebar-calendar__day-number', text: String(Number(day.slice(8))) });
@@ -132,15 +128,14 @@ function renderWeek(
 		if (bar.event.task === 'done') barEl.addClass('is-done');
 		if (model.barStyle === 'title') barEl.createSpan({ cls: 'sidebar-calendar__bar-title', text: bar.event.title });
 		const color = model.colorFor(bar.event);
-		if (color) barEl.style.setProperty('--sidebar-calendar-bar-color', color);
-		barEl.style.gridColumn = `${bar.startCol + 1} / ${bar.endCol + 2}`;
-		barEl.style.gridRow = String(bar.lane + 2);
+		if (color) barEl.setCssProps({ '--sidebar-calendar-bar-color': color });
+		barEl.setCssStyles({ gridColumn: `${bar.startCol + 1} / ${bar.endCol + 2}`, gridRow: String(bar.lane + 2) });
 		setTooltip(barEl, `${bar.event.title}\n${formatRange(bar.event.start, bar.event.end, model.locale)}`, {
 			placement: 'top',
 		});
 		barEl.addEventListener('click', (evt) => handlers.onOpenEvent(bar.event, evt));
 		barEl.addEventListener('contextmenu', (evt) => handlers.onEventMenu(bar.event, evt));
-		barEl.addEventListener('pointerdown', (evt) => drag.startMove(bar.event, evt));
+		barEl.addEventListener('pointerdown', (evt) => drag.startMove(bar.event, evt, (at) => handlers.onEventMenu(bar.event, at)));
 		if (!bar.continuesAfter) {
 			const handle = barEl.createDiv({ cls: 'sidebar-calendar__bar-handle' });
 			handle.addEventListener('pointerdown', (evt) => drag.startResize(bar.event, evt));
@@ -150,8 +145,7 @@ function renderWeek(
 	layout.hiddenCounts.forEach((count, col) => {
 		if (count === 0) return;
 		const more = weekEl.createDiv({ cls: 'sidebar-calendar__more', text: `+${count}` });
-		more.style.gridColumn = String(col + 1);
-		more.style.gridRow = String(model.maxLanes + 2);
+		more.setCssStyles({ gridColumn: String(col + 1), gridRow: String(model.maxLanes + 2) });
 	});
 }
 

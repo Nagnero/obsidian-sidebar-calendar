@@ -1,12 +1,13 @@
 import { addDays, DayKey, diffDays } from '../date/dayKey';
 import type { CalendarEvent } from '../types';
+import { createLongPress, LongPress, TOUCH_SLOP_PX } from './longPress';
 
 const DAY_SELECTOR = '.sidebar-calendar__day';
 /** A press must travel this far before it becomes a move, so a click never flashes the preview. */
 const MOVE_THRESHOLD_PX = 4;
 
 export interface DayDragHandlers {
-	/** A range of days was dragged across, or one day double-clicked. */
+	/** A range of days was dragged across, or one day double-clicked (or held, on touch). */
 	onSelect: (start: DayKey, end: DayKey) => void;
 	/** An entry's end handle was dragged to another day. `end` is never before the entry's start. */
 	onResize: (event: CalendarEvent, end: DayKey) => void;
@@ -27,8 +28,14 @@ export interface DayDrag {
 	 */
 	attach: (weeksEl: HTMLElement) => void;
 	startResize: (event: CalendarEvent, evt: PointerEvent) => void;
-	/** Starts moving an entry from a press on its bar or its row in the day list. */
-	startMove: (event: CalendarEvent, evt: PointerEvent) => void;
+	/**
+	 * Starts moving an entry from a press on its bar or its row in the day list. On touch the press
+	 * must be held first, and a hold released without moving calls `onMenu` instead, because a
+	 * long press is the only way to reach the entry's menu where `contextmenu` never fires (iOS).
+	 */
+	startMove: (event: CalendarEvent, evt: PointerEvent, onMenu?: (evt: MouseEvent) => void) => void;
+	/** Drops any drag or pending touch hold without acting, and removes its window listeners. */
+	cancel: () => void;
 }
 
 /** A press on a day that may become a range, or a press on an entry's end handle. */
@@ -50,6 +57,16 @@ type Drag =
 	  };
 
 /**
+ * A drag driven by a finger or pen: only `pointerId` moves it, `source` holds pointer capture and
+ * shows it is held, and `onHold` is what releasing it where it started does.
+ */
+interface TouchDrag {
+	pointerId: number;
+	source: HTMLElement;
+	onHold: ((evt: PointerEvent) => void) | null;
+}
+
+/**
  * Drags over the month grid's days, across weeks too. Pressing on a day and releasing on another
  * selects that range; double-clicking a day selects just that day; a press and release on the
  * same day is left alone so the day's own click handler runs. `startResize`, called from a bar's
@@ -57,12 +74,20 @@ type Drag =
  * or a day-list row, drags the whole entry; a release off the grid or on its own place does
  * nothing, so the press stays a click. Escape cancels any of them. One instance lives as long as
  * the view, so a drag survives the re-render that shows another month.
+ *
+ * Touch keeps taps and swipes for the browser: a day or entry becomes draggable only after a
+ * still hold, and then the page stops scrolling under the finger until it lifts. Holding a day and
+ * lifting selects that day; holding an entry and lifting opens its menu. End handles drag at once.
+ * The mouse path is unchanged.
  */
 export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 	let weeksEl: HTMLElement | null = null;
-	let doc = document;
-	let win = window;
+	let doc = activeDocument;
+	let win = activeWindow;
 	let drag: Drag | null = null;
+	let touch: TouchDrag | null = null;
+	/** A touch waiting to be held long enough, with the listeners that drop it. */
+	let press: { hold: LongPress; pointerId: number; stop: () => void } | null = null;
 
 	/** Where the pointer was last seen during a drag, to find the day under it after a re-render. */
 	let pointer: { clientX: number; clientY: number } | null = null;
@@ -70,7 +95,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 	// Cells span every row of their week, so the cell is under the pointer even over a bar.
 	const dayAt = (at: { clientX: number; clientY: number }): DayKey | null => {
 		const cell = doc.elementsFromPoint(at.clientX, at.clientY).find((el) => el.matches(DAY_SELECTOR));
-		return cell instanceof HTMLElement && weeksEl?.contains(cell) ? (cell.dataset.date ?? null) : null;
+		return cell?.instanceOf(HTMLElement) && weeksEl?.contains(cell) ? (cell.dataset.date ?? null) : null;
 	};
 
 	const range = (d: Drag): [DayKey, DayKey] | null => {
@@ -109,7 +134,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 
 	const showPreview = (d: Extract<Drag, { kind: 'move' }>) => {
 		const card = doc.body.createDiv({ cls: 'sidebar-calendar__drag-preview' });
-		if (d.color) card.style.setProperty('--sidebar-calendar-bar-color', d.color);
+		if (d.color) card.setCssProps({ '--sidebar-calendar-bar-color': d.color });
 		card.createDiv({ cls: 'sidebar-calendar__drag-preview-title', text: d.event.title });
 		card.createDiv({ cls: 'sidebar-calendar__drag-preview-range' });
 		d.preview = card;
@@ -118,8 +143,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 
 	const updatePreview = (d: Extract<Drag, { kind: 'move' }>, evt: { clientX: number; clientY: number }) => {
 		if (!d.preview) return;
-		d.preview.style.left = `${evt.clientX}px`;
-		d.preview.style.top = `${evt.clientY}px`;
+		d.preview.setCssStyles({ left: `${evt.clientX}px`, top: `${evt.clientY}px` });
 		const target = range(d);
 		d.preview.toggleClass('is-off-grid', target === null);
 		d.preview.find('.sidebar-calendar__drag-preview-range')?.setText(target ? handlers.describe(...target) : '');
@@ -140,7 +164,8 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		const day = dayAt(evt);
 		if (drag.kind === 'move') {
 			if (!drag.preview) {
-				if (Math.hypot(evt.clientX - drag.from.x, evt.clientY - drag.from.y) < MOVE_THRESHOLD_PX) return;
+				const threshold = touch ? TOUCH_SLOP_PX : MOVE_THRESHOLD_PX;
+				if (Math.hypot(evt.clientX - drag.from.x, evt.clientY - drag.from.y) < threshold) return;
 				showPreview(drag);
 				drag.current = day;
 				highlight();
@@ -157,6 +182,12 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		highlight();
 	};
 
+	/** Another finger on the screen must not steer a touch drag. */
+	const onPointerMove = (evt: PointerEvent) => {
+		if (touch && evt.pointerId !== touch.pointerId) return;
+		onMove(evt);
+	};
+
 	// The click that ends a drag must not also select a day or open a bar's note.
 	const swallowNextClick = () => {
 		const swallow = (click: MouseEvent) => click.stopPropagation();
@@ -164,23 +195,59 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		win.setTimeout(() => win.removeEventListener('click', swallow, { capture: true }), 0);
 	};
 
-	const finish = (evt: PointerEvent | KeyboardEvent) => {
-		if (evt instanceof KeyboardEvent && evt.key !== 'Escape') return;
-		// The release point decides the day, even if no move event reported it.
-		if (evt.type === 'pointerup' && evt instanceof PointerEvent) onMove(evt);
-		const done = drag;
-		drag = null;
-		pointer = null;
-		highlight();
-		if (done) hidePreview(done);
-		win.removeEventListener('pointermove', onMove);
+	/** While a finger holds or drags, the page must not scroll or pan under it. */
+	const blockScroll = (evt: TouchEvent) => {
+		if (evt.cancelable) evt.preventDefault();
+	};
+
+	/** Android's own long-press menu would fire mid-hold; the hold opens ours on release instead. */
+	const blockContextMenu = (evt: MouseEvent) => {
+		evt.preventDefault();
+		evt.stopPropagation();
+	};
+
+	const removeWindowListeners = () => {
+		win.removeEventListener('pointermove', onPointerMove);
 		win.removeEventListener('pointerup', finish);
 		win.removeEventListener('pointercancel', finish);
 		win.removeEventListener('keydown', finish, { capture: true });
+		win.removeEventListener('contextmenu', blockContextMenu, { capture: true });
+		doc.removeEventListener('touchmove', blockScroll, { capture: true });
+	};
+
+	const releaseTouch = (held: TouchDrag | null) => {
+		if (!held) return;
+		held.source.removeClass('is-held');
+		if (held.source.hasPointerCapture(held.pointerId)) held.source.releasePointerCapture(held.pointerId);
+	};
+
+	/** Ends the drag. A pointer release may act on it; Escape, a cancelled pointer or null never do. */
+	const finish = (evt: PointerEvent | KeyboardEvent | null) => {
+		// `type`, not `instanceof`: events from a popout window come from that window's constructors.
+		const key = evt?.type === 'keydown' ? (evt as KeyboardEvent) : null;
+		const up = evt?.type === 'pointerup' ? (evt as PointerEvent) : null;
+		if (key && key.key !== 'Escape') return;
+		if (touch && evt && !key && (evt as PointerEvent).pointerId !== touch.pointerId) return;
+		// The release point decides the day, even if no move event reported it.
+		if (up) onMove(up);
+		const done = drag;
+		const held = touch;
+		drag = null;
+		touch = null;
+		pointer = null;
+		highlight();
+		if (done) hidePreview(done);
+		releaseTouch(held);
+		removeWindowListeners();
 		if (!done) return;
-		const act = evt instanceof KeyboardEvent ? null : action(done, evt);
-		if (evt instanceof KeyboardEvent) {
-			evt.stopPropagation();
+		let act = up ? action(done, up) : null;
+		const onHold = held?.onHold;
+		// A hold lifted where it started: the menu of an entry that was not dragged, or that one day.
+		if (!act && up && onHold && (done.kind === 'move' ? done.preview === null : done.kind === 'select' && done.anchor === done.current)) {
+			act = () => onHold(up);
+		}
+		if (key) {
+			key.stopPropagation();
 			// The button is still down on a cancelled resize or move; its release must not open the note.
 			if (done.kind === 'resize' || (done.kind === 'move' && done.preview)) {
 				win.addEventListener('pointerup', swallowNextClick, { capture: true, once: true });
@@ -208,20 +275,75 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		}
 	};
 
-	const start = (next: Drag) => {
+	const start = (next: Drag, held: TouchDrag | null = null) => {
+		cancelPress();
 		drag = next;
+		touch = held;
 		handlers.onBegin();
 		highlight();
-		win.addEventListener('pointermove', onMove);
+		win.addEventListener('pointermove', onPointerMove);
 		win.addEventListener('pointerup', finish);
 		win.addEventListener('pointercancel', finish);
 		win.addEventListener('keydown', finish, { capture: true });
+		if (!held) return;
+		held.source.addClass('is-held');
+		// Keeps the finger's events coming here even when it leaves the bar or the bar is re-rendered.
+		try {
+			held.source.setPointerCapture(held.pointerId);
+		} catch {
+			// The finger already lifted; its pointerup ends the drag.
+		}
+		win.addEventListener('contextmenu', blockContextMenu, { capture: true });
+		doc.addEventListener('touchmove', blockScroll, { capture: true, passive: false });
+	};
+
+	const cancelPress = () => {
+		press?.hold.cancel();
+		press?.stop();
+		press = null;
+	};
+
+	/**
+	 * Starts `begin`'s drag once the touch in `evt` has been held still. Lifting or swiping before
+	 * then leaves the gesture to the browser, so a tap stays a click and a swipe still scrolls.
+	 */
+	const holdThen = (evt: PointerEvent, source: HTMLElement, onHold: TouchDrag['onHold'], begin: () => Drag) => {
+		cancelPress();
+		const { pointerId } = evt;
+		const hold = createLongPress(
+			{ x: evt.clientX, y: evt.clientY },
+			{ set: (fn, ms) => win.setTimeout(fn, ms), clear: (id) => win.clearTimeout(id) },
+			() => start(begin(), { pointerId, source, onHold }),
+		);
+		const onPressMove = (e: PointerEvent) => {
+			if (e.pointerId === pointerId && !hold.move({ x: e.clientX, y: e.clientY })) cancelPress();
+		};
+		const onPressEnd = (e: PointerEvent) => {
+			if (e.pointerId === pointerId) cancelPress();
+		};
+		win.addEventListener('pointermove', onPressMove);
+		win.addEventListener('pointerup', onPressEnd);
+		win.addEventListener('pointercancel', onPressEnd);
+		win.addEventListener('contextmenu', blockContextMenu, { capture: true });
+		press = {
+			hold,
+			pointerId,
+			stop: () => {
+				win.removeEventListener('pointermove', onPressMove);
+				win.removeEventListener('pointerup', onPressEnd);
+				win.removeEventListener('pointercancel', onPressEnd);
+				if (!touch) win.removeEventListener('contextmenu', blockContextMenu, { capture: true });
+			},
+		};
 	};
 
 	const listen = (el: HTMLElement) => {
 		el.addEventListener('pointerdown', (evt) => {
 			const day = evt.button === 0 ? dayAt(evt) : null;
-			if (day !== null) start({ kind: 'select', anchor: day, current: day });
+			if (day === null) return;
+			const begin = (): Drag => ({ kind: 'select', anchor: day, current: day });
+			if (evt.pointerType === 'mouse') start(begin());
+			else holdThen(evt, el, () => handlers.onSelect(day, day), begin);
 		});
 
 		// Not `dblclick`: the first click re-renders the grid, so `dblclick` would target a detached
@@ -242,8 +364,11 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 	return {
 		attach: (el) => {
 			weeksEl = el;
-			doc = el.ownerDocument;
-			win = doc.defaultView ?? window;
+			// A drag carried across a re-render keeps its listeners on the window it started in.
+			if (!drag && !press) {
+				doc = el.ownerDocument;
+				win = doc.defaultView ?? activeWindow;
+			}
 			listen(el);
 			highlight();
 			// The grid under a still pointer changed, so read the day under it again.
@@ -254,15 +379,27 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 			// Keeps the grid's own pointerdown from starting a range select as well.
 			evt.stopPropagation();
 			evt.preventDefault();
-			start({ kind: 'resize', event, current: event.end });
+			// The handle that was pressed; it keeps the finger's events while the end is dragged.
+			const source = evt.currentTarget as HTMLElement;
+			const held = evt.pointerType === 'mouse' ? null : { pointerId: evt.pointerId, source, onHold: null };
+			start({ kind: 'resize', event, current: event.end }, held);
 		},
-		startMove: (event, evt) => {
+		startMove: (event, evt, onMenu) => {
 			if (evt.button !== 0) return;
 			// Keeps the grid's own pointerdown from starting a range select as well.
 			evt.stopPropagation();
+			// The bar or row that was pressed, which carries the entry's color.
+			const source = evt.currentTarget as HTMLElement;
 			const day = dayAt(evt);
-			const color = evt.currentTarget instanceof HTMLElement ? evt.currentTarget.style.getPropertyValue('--sidebar-calendar-bar-color') : '';
-			start({ kind: 'move', event, anchor: day ?? event.start, current: day, from: { x: evt.clientX, y: evt.clientY }, color, preview: null });
+			const color = source.style.getPropertyValue('--sidebar-calendar-bar-color');
+			const from = { x: evt.clientX, y: evt.clientY };
+			const begin = (): Drag => ({ kind: 'move', event, anchor: day ?? event.start, current: day, from, color, preview: null });
+			if (evt.pointerType === 'mouse') start(begin());
+			else holdThen(evt, source, onMenu ?? null, begin);
+		},
+		cancel: () => {
+			cancelPress();
+			if (drag) finish(null);
 		},
 	};
 }
