@@ -158,3 +158,30 @@ test('a fence inside frontmatter does not open a code block', () => {
 	assert.equal(editBlocker(text), null);
 	assert.deepEqual(titles(text), ['a']);
 });
+
+test('fences follow CommonMark: ```inline``` is not a fence, ~~~ is, and a fence closes only on as many of the same mark', () => {
+	assert.equal(editBlocker('# Work\n- [ ] a\n```npm test``` failed again\n'), null);
+	assert.deepEqual(titles('# Work\n```npm test``` failed\n- [ ] a\n'), ['a']);
+	assert.deepEqual(titles('# Work\n~~~\n- [ ] hidden\n~~~\n- [ ] a\n'), ['a']);
+	assert.deepEqual(titles('# Work\n   ```js\n- [ ] hidden\n   ```\n- [ ] a\n'), ['a'], 'up to three spaces');
+	assert.equal(editBlocker('# Work\n````\n```\n- [ ] hidden\n'), 'unclosed-code-block', 'a shorter fence does not close');
+	assert.equal(editBlocker('# Work\n```\n~~~\n- [ ] hidden\n'), 'unclosed-code-block', 'nor does the other mark');
+	assert.equal(editBlocker('# Work\n```\ncode\n``` not a close\n'), 'unclosed-code-block', 'nor a fence with text after it');
+	assert.deepEqual(titles('# Work\n````\n```\n````\n- [ ] a\n'), ['a'], 'a longer or equal fence does');
+});
+
+test('an indented # line inside a list item belongs to the item and does not end the kind section', () => {
+	const text = '# Work\n- [ ] A\n  # see notes\n- [ ] B\n';
+	assert.deepEqual(titles(text), ['A', 'B']);
+	assert.equal(count(append(text), '# Work'), 1);
+	// Moving A takes the line with it.
+	assert.equal(takeEntry(text, DAY, RULES, 1, DAY)?.text, '# Work\n- [ ] B\n');
+	// Outside a list the indent is still a heading, and at column 0 it always is.
+	assert.deepEqual(titles('# Work\n- [ ] A\n\nText\n  # Life\n- [ ] B\n'), ['A', 'B']);
+	assert.deepEqual(titles('# Work\n- [ ] A\n# Other\n- [ ] B\n'), ['A']);
+	assert.deepEqual(templateH1s('# Work\n- item\n  # not a kind\n'), ['Work']);
+});
+
+test('template headings are composed (NFC), so a template a Mac wrote gives the same kinds', () => {
+	assert.deepEqual(templateH1s(`# ${'업무'.normalize('NFD')}\n`), ['업무']);
+});

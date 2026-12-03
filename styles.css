@@ -614,3 +614,16 @@ body.sidebar-calendar-is-moving * {
 .sidebar-calendar-color .sidebar-calendar-color__dot[aria-pressed="true"] {
 	box-shadow: 0 0 0 2px var(--background-primary), 0 0 0 4px var(--text-normal);
 }
+
+.sidebar-calendar__warning {
+	flex: none;
+}
+
+.sidebar-calendar__warning > .callout-title {
+	cursor: pointer;
+	list-style: none;
+}
+
+.sidebar-calendar__warning > .callout-title::-webkit-details-marker {
+	display: none;
+}

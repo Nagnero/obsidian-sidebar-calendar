@@ -146,6 +146,8 @@ export interface WarningStrings {
 	notesElsewhere: (folder: string) => string;
 	templateMissing: (path: string) => string;
 	localeFormat: (format: string) => string;
+	unrecognizedNotes: (count: number, folder: string, format: string, example: string) => string;
+	coreOff: string;
 }
 
 /** A folder as the warnings show it; "" is the vault root. */
@@ -163,6 +165,9 @@ export const WARNING_STRINGS: Record<SettingsLanguage, WarningStrings> = {
 			`The daily notes template "${path}" was not found. The calendar keeps the headings the template last had. If you moved or renamed it, update the template in Settings → Daily notes.`,
 		localeFormat: (format) =>
 			`The date format "${format}" has month or weekday names. Like the core Daily notes plugin, the calendar only recognizes notes named in the language Obsidian runs in now, so notes created in another language are not shown. Use a format of numbers only if you use Obsidian in several languages.`,
+		unrecognizedNotes: (count, folder, format, example) =>
+			`${count === 1 ? '1 note' : `${count} notes`} in ${shown(folder)} (such as "${example}") ${count === 1 ? 'is' : 'are'} named like a date, but not in the date format "${format}" as Obsidian writes it in its current language, so the calendar does not show ${count === 1 ? 'it' : 'them'}, like the core Daily notes plugin. If the format or Obsidian's language changed, set it back in Settings → Daily notes, or rename the notes. Entries are not added to those days, so no second note is made for them.`,
+		coreOff: 'The core Daily notes plugin is turned off, so the calendar cannot read daily notes. Turn it on in Settings → Core plugins → Daily notes.',
 	},
 	ko: {
 		heading: '일일 노트 설정',
@@ -175,6 +180,9 @@ export const WARNING_STRINGS: Record<SettingsLanguage, WarningStrings> = {
 			`일일 노트 템플릿 "${path}"을(를) 찾을 수 없습니다. Calendar는 템플릿에 마지막으로 있던 제목을 그대로 사용합니다. 템플릿을 옮기거나 이름을 바꿨다면 설정 → 일일 노트에서 템플릿 위치를 고쳐 주십시오.`,
 		localeFormat: (format) =>
 			`날짜 형식 "${format}"에 월 또는 요일 이름이 들어 있습니다. 코어 플러그인 일일 노트와 마찬가지로, 지금 Obsidian의 언어로 된 이름의 노트만 인식하므로 다른 언어로 만든 노트는 표시되지 않습니다. 여러 언어로 Obsidian을 쓴다면 숫자만으로 된 형식을 사용해 주십시오.`,
+		unrecognizedNotes: (count, folder, format, example) =>
+			`${shown(folder)}에 날짜 이름의 노트가 ${count}개(예: "${example}") 있지만, 지금 Obsidian 언어로 쓴 날짜 형식 "${format}"과(와) 맞지 않아 코어 플러그인 일일 노트와 마찬가지로 Calendar에 표시하지 않습니다. 날짜 형식이나 Obsidian 언어를 바꿨다면 설정 → 일일 노트에서 되돌리거나 노트 이름을 바꿔 주십시오. 그 날짜에는 두 번째 노트가 생기지 않도록 일정을 추가하지 않습니다.`,
+		coreOff: "코어 플러그인 '일일 노트'가 꺼져 있어서 Calendar가 일일 노트를 읽지 못합니다. 설정 → 코어 플러그인에서 '일일 노트'를 켜 주십시오.",
 	},
 };
 
@@ -193,8 +201,9 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 
 /**
  * The warnings to show for the template's state and the daily notes `issues`. The calendar shows
- * what stops it from working (folder, template); the settings tab shows the template in its own
- * row, and also the format caveat, which only matters to someone choosing a format.
+ * what stops it from working (core plugin off, folder, template, notes it cannot read); the
+ * settings tab shows the core plugin and the template in its own row, and also the format caveat,
+ * which only matters to someone choosing a format.
  */
 export function dailyNotesWarnings(
 	template: TemplateHeadings,
@@ -203,6 +212,7 @@ export function dailyNotesWarnings(
 	show: { template: boolean; localeFormat: boolean },
 ): string[] {
 	const warnings: string[] = [];
+	if (show.template && template.status === 'off') warnings.push(t.coreOff);
 	for (const issue of issues) {
 		if (issue.kind === 'folder-missing') {
 			if (issue.caseVariant !== null) {
@@ -211,6 +221,8 @@ export function dailyNotesWarnings(
 				const elsewhere = issue.elsewhere === null ? '' : ` ${t.notesElsewhere(issue.elsewhere)}`;
 				warnings.push(t.folderMissing(issue.folder) + elsewhere);
 			}
+		} else if (issue.kind === 'unrecognized-notes') {
+			warnings.push(t.unrecognizedNotes(issue.count, issue.folder, issue.format, issue.example));
 		} else if (show.localeFormat) {
 			warnings.push(t.localeFormat(issue.format));
 		}

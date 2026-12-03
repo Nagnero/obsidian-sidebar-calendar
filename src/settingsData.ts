@@ -49,6 +49,14 @@ export interface SidebarCalendarSettings {
 	 * not synced yet) these stand in for it, so the calendar keeps showing entries.
 	 */
 	templateH1s: string[];
+	/** The core Daily notes date format when the calendar last looked; "" before the first look. */
+	dailyNoteFormat: string;
+	/**
+	 * The date format used before `dailyNoteFormat`, or "". Notes still named in it are not read
+	 * (as in the core plugin), but the calendar warns about them and never makes a second note for
+	 * their dates.
+	 */
+	previousDailyNoteFormat: string;
 	/** The calendar has been opened once; later it opens only when the user asks. */
 	viewOpened: boolean;
 }
@@ -68,6 +76,8 @@ export const DEFAULT_SETTINGS: SidebarCalendarSettings = {
 	plainItems: false,
 	showOverdue: true,
 	templateH1s: [],
+	dailyNoteFormat: '',
+	previousDailyNoteFormat: '',
 	viewOpened: false,
 };
 
@@ -89,7 +99,7 @@ export function sanitizeSettings(raw: unknown): SidebarCalendarSettings {
 
 	const kinds: Kind[] = [];
 	for (const k of Array.isArray(data.kinds) ? data.kinds : []) {
-		const name = isRecord(k) && typeof k.name === 'string' ? k.name.trim() : '';
+		const name = isRecord(k) && typeof k.name === 'string' ? kindName(k.name) : '';
 		if (!isRecord(k) || name === '' || kinds.some((kind) => kind.name === name)) continue;
 		kinds.push({
 			name,
@@ -112,9 +122,13 @@ export function sanitizeSettings(raw: unknown): SidebarCalendarSettings {
 		hiddenSubheading: sanitizeSubheading(data.hiddenSubheading),
 		plainItems: typeof data.plainItems === 'boolean' ? data.plainItems : d.plainItems,
 		showOverdue: typeof data.showOverdue === 'boolean' ? data.showOverdue : d.showOverdue,
+		// Settings from before `templateH1s` existed hold the kinds in template order, so they stand in
+		// for it; otherwise a template missing at the first start after the update would leave none.
 		templateH1s: Array.isArray(data.templateH1s)
-			? [...new Set(data.templateH1s.filter((h): h is string => typeof h === 'string' && h.trim() !== '').map((h) => h.trim()))]
-			: [],
+			? [...new Set(data.templateH1s.filter((h): h is string => typeof h === 'string' && h.trim() !== '').map(kindName))]
+			: kinds.map((k) => k.name),
+		dailyNoteFormat: typeof data.dailyNoteFormat === 'string' ? data.dailyNoteFormat : d.dailyNoteFormat,
+		previousDailyNoteFormat: typeof data.previousDailyNoteFormat === 'string' ? data.previousDailyNoteFormat : d.previousDailyNoteFormat,
 		viewOpened: data.viewOpened === true,
 	};
 }
@@ -150,6 +164,14 @@ export function activeKinds(kinds: readonly Kind[], templateH1s: readonly string
  */
 export function kindsTemplate<T extends { status: string; h1s: readonly string[] }>(template: T, lastH1s: readonly string[]): T {
 	return template.status === 'missing' ? { ...template, h1s: [...lastH1s] } : template;
+}
+
+/**
+ * A heading as a kind name: trimmed and composed (NFC), so a name a Mac wrote decomposed is the
+ * same kind as the one typed elsewhere.
+ */
+export function kindName(heading: string): string {
+	return heading.trim().normalize('NFC');
 }
 
 /** A sub-heading name as typed, without surrounding spaces or leading `#`s; empty gives the default. */

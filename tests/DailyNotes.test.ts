@@ -6,20 +6,22 @@ import type * as Mock from './helpers/obsidian-mock';
 
 // `obsidian` exists only inside the app; map it to the test double before loading the code under test.
 register('./helpers/obsidian-hooks.ts', import.meta.url);
-const { mockApp, notices, TFile } = (await import('obsidian')) as unknown as typeof Mock;
+const { mockApp, moment, notices, TFile } = (await import('obsidian')) as unknown as typeof Mock;
 const { DailyNotes } = await import('../src/data/DailyNotes');
 
 type Setup = Parameters<typeof mockApp>[0];
 
-function setup(opts: Setup) {
+/** `previousFormat` is the date format the plugin saw before the current one. */
+function setup(opts: Setup, previousFormat = '') {
 	const mock = mockApp(opts);
-	return { ...mock, notes: new DailyNotes(mock.app as unknown as App) };
+	return { ...mock, notes: new DailyNotes(mock.app as unknown as App, () => previousFormat) };
 }
 
 const file = (path: string) => new TFile(path) as unknown as import('obsidian').TFile;
 
 beforeEach(() => {
 	notices.length = 0;
+	moment.locale('en');
 });
 
 test('a folder typed with backslashes, double slashes, ./ or a no-break space is read and written alike', async () => {
@@ -192,4 +194,86 @@ test('with the core plugin off nothing is a daily note and nothing is created', 
 	assert.equal(await notes.noteFor('2026-10-15'), null);
 	assert.deepEqual(log, []);
 	assert.deepEqual(notes.issues(), []);
+});
+
+test('with the vault root as the folder, only the path the format gives counts, where the core plugin creates it', async () => {
+	const { notes, vault } = setup({ files: { 'Meetings/2026-10-15.md': '# Attendees\n', '2026-10-16.md': '' }, daily: { folder: '' } });
+	assert.equal(notes.dayOf(file('Meetings/2026-10-15.md')), null);
+	assert.equal(notes.dayOf(file('2026-10-16.md')), '2026-10-16');
+	assert.equal(notes.find('2026-10-15'), null);
+	assert.equal((await notes.noteFor('2026-10-15'))?.path, '2026-10-15.md');
+	assert.equal(vault.getAbstractFileByPath('Meetings/2026-10-15.md') !== null, true);
+	assert.deepEqual(notes.issues(), [], 'date-named notes in other folders are not warned about either');
+
+	const nested = setup({ files: { '2026/10/2026-10-15.md': '' }, daily: { folder: '', format: 'YYYY/MM/YYYY-MM-DD' } });
+	assert.equal(nested.notes.dayOf(file('2026/10/2026-10-15.md')), '2026-10-15', 'a format with folders still reads its own structure');
+	assert.equal(nested.notes.dayOf(file('Old/2026-10-14.md')), null);
+});
+
+test('a renamed folder whose setting is not updated yet: an add creates nothing, says where to fix it, and the warning stays', async () => {
+	const { notes, vault, log } = setup({ files: { 'Journal/2026-10-15.md': '# Work\n', 'Journal/2026-10-16.md': '' }, daily: { folder: 'Daily' } });
+	await assert.rejects(notes.noteFor('2026-10-15'), /folder "Daily" does not exist.*in "Journal".*Settings → Daily notes/);
+	await assert.rejects(notes.noteFor('2026-10-20'), /Settings → Daily notes/, 'a day without a note too: it would recreate the old folder');
+	assert.deepEqual(log, []);
+	assert.equal(vault.getAbstractFileByPath('Daily'), null);
+	assert.deepEqual(notes.issues(), [{ kind: 'folder-missing', folder: 'Daily', caseVariant: null, elsewhere: 'Journal' }]);
+	assert.deepEqual(notes.issues(), [{ kind: 'folder-missing', folder: 'Daily', caseVariant: null, elsewhere: 'Journal' }], 'not a one-time warning');
+
+	// Each add looks again: once the folder exists (the user made it), adds go there.
+	await vault.createFolder('Daily');
+	assert.equal((await notes.noteFor('2026-10-20'))?.path, 'Daily/2026-10-20.md');
+});
+
+test('a vault with no daily notes yet gets the configured folder created on the first add', async () => {
+	const { notes, log } = setup({ files: { 'Ideas.md': '' }, daily: { folder: 'Daily' } });
+	assert.equal((await notes.noteFor('2026-10-15'))?.path, 'Daily/2026-10-15.md');
+	assert.deepEqual(log, ['mkdir Daily', 'create Daily/2026-10-15.md']);
+});
+
+test('a note named in another app language is not read, but its day gets no second note, and the notes are counted in a warning', async () => {
+	moment.locale('ko');
+	const kst = setup({ files: { 'Daily/2026-10-15 Thu.md': '' }, folders: ['Daily'], daily: { folder: 'Daily', format: 'YYYY-MM-DD ddd' } });
+	await assert.rejects(kst.notes.noteFor('2026-10-15'), /Daily\/2026-10-15 Thu\.md seems to be the daily note of 2026-10-15/, 'English names on a Korean app');
+	moment.locale('en');
+
+	const { notes, log } = setup({
+		files: { 'Daily/2026-10-15 목.md': '# Work\n', 'Daily/2026-10-16 금.md': '', 'Daily/Ideas.md': '' },
+		daily: { folder: 'Daily', format: 'YYYY-MM-DD ddd' },
+	});
+	assert.equal(notes.dayOf(file('Daily/2026-10-15 목.md')), null, 'recognition stays current-locale only');
+	await assert.rejects(notes.noteFor('2026-10-15'), /Daily\/2026-10-15 목\.md seems to be the daily note of 2026-10-15.*"YYYY-MM-DD ddd"/);
+	assert.deepEqual(log, []);
+	assert.equal((await notes.noteFor('2026-10-17'))?.path, 'Daily/2026-10-17 Sat.md', 'a day without such a note is added as usual');
+	assert.deepEqual(notes.issues(), [
+		{ kind: 'locale-format', format: 'YYYY-MM-DD ddd' },
+		{ kind: 'unrecognized-notes', folder: 'Daily', format: 'YYYY-MM-DD ddd', count: 2, example: 'Daily/2026-10-15 목.md' },
+	]);
+});
+
+test('after a date format change, notes in the previous format get no second note and are counted in a warning', async () => {
+	const files = { 'Daily/2026-10-15.md': '# Work\n- [ ] a\n', 'Daily/2026/2026-10-16.md': '' };
+	const { notes, log } = setup({ files, daily: { folder: 'Daily', format: 'YYYY.MM.DD' } }, 'YYYY-MM-DD');
+	assert.equal(notes.dayOf(file('Daily/2026-10-15.md')), null);
+	await assert.rejects(notes.noteFor('2026-10-15'), /Daily\/2026-10-15\.md seems to be the daily note of 2026-10-15.*"YYYY\.MM\.DD".*Settings → Daily notes/);
+	await assert.rejects(notes.noteFor('2026-10-16'), /Daily\/2026\/2026-10-16\.md/, 'in a sub-folder too');
+	assert.equal((await notes.noteFor('2026-10-20'))?.path, 'Daily/2026.10.20.md');
+	assert.deepEqual(log, ['create Daily/2026.10.20.md']);
+	assert.deepEqual(notes.issues(), [{ kind: 'unrecognized-notes', folder: 'Daily', format: 'YYYY.MM.DD', count: 2, example: 'Daily/2026-10-15.md' }]);
+});
+
+test('without a known previous format, a common date name still keeps its day from a second note, unless it names two dates', async () => {
+	const { notes } = setup({ files: { 'Daily/2026-10-15.md': '', 'Daily/03-04-2026.md': '', 'Daily/Plan 2026.md': '' }, daily: { folder: 'Daily', format: 'YYYY.MM.DD' } });
+	await assert.rejects(notes.noteFor('2026-10-15'), /Daily\/2026-10-15\.md/);
+	// 03-04-2026 is 3 April or 4 March: it is counted, but neither day is held back.
+	assert.equal((await notes.noteFor('2026-03-04'))?.path, 'Daily/2026.03.04.md');
+	assert.equal((await notes.noteFor('2026-04-03'))?.path, 'Daily/2026.04.03.md');
+	const issue = notes.issues().find((i) => i.kind === 'unrecognized-notes');
+	assert.equal(issue?.kind === 'unrecognized-notes' ? issue.count : 0, 2, '"Plan 2026" is not a date');
+});
+
+test('{{title}} is the formatted date, folders of a nested format included, as the core plugin fills it', async () => {
+	const { notes, contents } = setup({ files: { 'T.md': '# {{title}}\n' }, daily: { folder: 'Daily', format: 'YYYY/MM/YYYY-MM-DD', template: 'T' } });
+	const note = await notes.noteFor('2026-10-15');
+	assert.equal(note?.path, 'Daily/2026/10/2026-10-15.md');
+	assert.equal(contents.get(note?.path ?? ''), '# 2026/10/2026-10-15\n');
 });

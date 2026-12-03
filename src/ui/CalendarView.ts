@@ -1,4 +1,4 @@
-import { ItemView, Keymap, Menu, moment, Notice, TFile, WorkspaceLeaf } from 'obsidian';
+import { ItemView, Keymap, Menu, moment, Notice, setIcon, TFile, WorkspaceLeaf } from 'obsidian';
 import { VIEW_TYPE_SIDEBAR_CALENDAR } from '../constants';
 import { addDays, DayKey, todayKey, yearMonth } from '../date/dayKey';
 import { monthWindow, startOfWeek, WeekWindow, windowMonth, windowWeeks } from '../date/weekWindow';
@@ -40,6 +40,8 @@ export class CalendarView extends ItemView {
 	private resizeObserver: ResizeObserver | null = null;
 	/** Lives across renders, so an entry being dragged can be carried into another month. */
 	private drag: DayDrag;
+	/** Whether the warnings callout is expanded; kept across renders, which rebuild it. */
+	private warningsOpen = true;
 
 	constructor(leaf: WorkspaceLeaf, plugin: SidebarCalendarPlugin) {
 		super(leaf);
@@ -200,31 +202,42 @@ export class CalendarView extends ItemView {
 	}
 
 	/**
-	 * Says what in the core Daily notes settings keeps the calendar from reading notes (a folder or
-	 * template that is not where the settings say), since otherwise it would just look empty.
+	 * Says what in the core Daily notes settings keeps the calendar from reading notes (the plugin
+	 * off, a folder or template that is not where the settings say, notes named in another format),
+	 * since otherwise it would just look empty. It can be folded to its title, and it does not count
+	 * toward the one-week view: the month stays whole while the user works out the warning.
 	 */
 	private renderWarnings(root: HTMLElement): void {
 		const { plugin } = this;
 		const t = WARNING_STRINGS[plugin.settings.settingsLanguage];
 		const warnings = dailyNotesWarnings(plugin.template, plugin.dailyNotes.issues(), t, { template: true, localeFormat: false });
 		if (warnings.length === 0) return;
-		const callout = root.createDiv({ cls: 'callout sidebar-calendar__warning', attr: { 'data-callout': 'warning' } });
-		callout.createDiv({ cls: 'callout-title' }).createDiv({ cls: 'callout-title-inner', text: t.heading });
+		const callout = root.createEl('details', { cls: 'callout sidebar-calendar__warning', attr: { 'data-callout': 'warning' } });
+		callout.open = this.warningsOpen;
+		const title = callout.createEl('summary', { cls: 'callout-title' });
+		title.createDiv({ cls: 'callout-title-inner', text: warnings.length === 1 ? t.heading : `${t.heading} (${warnings.length})` });
+		const fold = title.createDiv({ cls: 'callout-fold' });
+		setIcon(fold, 'chevron-down');
+		fold.toggleClass('is-collapsed', !callout.open);
+		callout.addEventListener('toggle', () => {
+			this.warningsOpen = callout.open;
+			fold.toggleClass('is-collapsed', !callout.open);
+		});
 		const content = callout.createDiv({ cls: 'callout-content' });
 		for (const warning of warnings) content.createEl('p', { text: warning });
 	}
 
 	/**
 	 * Shows only the window's top row when all of its rows would leave the day list too little room.
-	 * The decision uses the window's full height, so showing one row never flips it back.
+	 * The decision uses the window's full height, so showing one row never flips it back. A warning
+	 * above the month is left out, so it scrolls with the view rather than hiding most of the month.
 	 */
 	private fitToPane(): void {
 		const weeks = this.weeksEl;
 		const month = weeks?.parentElement;
 		const row = weeks?.querySelector<HTMLElement>('.sidebar-calendar__week');
 		if (!weeks || !month || !row) return;
-		const warning = this.contentEl.querySelector<HTMLElement>('.sidebar-calendar__warning')?.offsetHeight ?? 0;
-		const fullHeight = warning + month.offsetHeight - weeks.offsetHeight + row.offsetHeight * this.window.rows;
+		const fullHeight = month.offsetHeight - weeks.offsetHeight + row.offsetHeight * this.window.rows;
 		const compact = this.contentEl.clientHeight < fullHeight + MIN_LIST_HEIGHT;
 		this.contentEl.toggleClass('is-compact', compact);
 		if (compact === this.compact) return;

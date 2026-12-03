@@ -5,6 +5,10 @@
  * file system (Windows, macOS) that also refuses a name differing only in case.
  */
 import moment from 'moment';
+import 'moment/locale/ko';
+
+// Loading a locale makes it the current one; tests run as an English app unless they say otherwise.
+moment.locale('en');
 
 export { moment };
 

@@ -95,3 +95,13 @@ test('a note the metadata cache has not read yet is read anyway, and one without
 	await store.reload();
 	assert.deepEqual(titles(store), ['Report:open']);
 });
+
+test('reload reads a note whose heading the cache reports decomposed (NFD), or reports no heading for after a BOM', async () => {
+	const { store, release } = fakeVault({
+		'2026-10-20.md': `# ${'업무'.normalize('NFD')}\n- [ ] Dentist\n`,
+		'2026-10-21.md': '﻿# 업무\n- [ ] Bom\n',
+	});
+	release();
+	await store.reload();
+	assert.deepEqual(titles(store), ['Dentist:open', 'Bom:open']);
+});

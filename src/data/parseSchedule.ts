@@ -49,8 +49,12 @@ interface Section {
 
 // Up to three spaces may indent a heading, and an empty `#` is a heading, as in CommonMark.
 const HEADING_RE = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
-const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
+// A backtick fence's info string has no backtick, so ```npm test``` is inline code, as in CommonMark.
+const FENCE_OPEN_RE = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/;
+const FENCE_CLOSE_RE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 const ITEM_RE = /^[-*+][ \t]+(.*)$/;
+/** Any list item, at any depth: its indented lines belong to it. */
+const ANY_ITEM_RE = /^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
 const CONTINUATION_RE = /^[ \t]+\S/;
 const TASK_RE = /^\[([^\]])\](?:[ \t]+(.*))?$/;
 const BOX_RE = /^([-*+][ \t]+)\[[^\]]\]/;
@@ -106,7 +110,7 @@ export function parseSchedule(text: string, day: DayKey, rules: ScheduleRules): 
  */
 export function templateH1s(text: string): string[] {
 	const names = h1Sections(classify(splitLines(text).lines).classes)
-		.map((section) => section.h1)
+		.map((section) => section.h1.normalize('NFC'))
 		.filter((name) => name !== '' && !TEMPLATE_VARIABLE_RE.test(name));
 	return [...new Set(names)];
 }
@@ -290,7 +294,7 @@ function frontmatterEnd(lines: readonly string[]): number {
 }
 
 /** Kind names match exactly, except that composed and decomposed Hangul or accents are the same. */
-function sameName(a: string, b: string): boolean {
+export function sameName(a: string, b: string): boolean {
 	return a.normalize('NFC') === b.normalize('NFC');
 }
 
@@ -301,30 +305,38 @@ function sameSubheading(text: string, name: string): boolean {
 
 /**
  * Each line's kind, and whether a code fence is still open at the end. Frontmatter needs its
- * closing `---`: without one, Obsidian shows the lines as text, so they are read as text.
+ * closing `---`: without one, Obsidian shows the lines as text, so they are read as text. Fences
+ * follow CommonMark: a fence closes on a line of only the same character, at least as many. An
+ * indented `# …` among a list item's indented lines belongs to that item, as Obsidian renders it,
+ * so it is text there and a heading only outside a list.
  */
 function classify(rawLines: readonly string[]): { classes: LineKind[]; fenceOpen: boolean } {
 	const lines = rawLines.map(withoutBom);
 	const kinds: LineKind[] = [];
 	let fence: string | null = null;
+	let inItem = false;
 	const frontmatter = frontmatterEnd(lines);
 	lines.forEach((line, i) => {
 		if (i <= frontmatter) {
 			kinds.push({ kind: 'code' });
 			return;
 		}
-		const fenceMatch = FENCE_RE.exec(line);
 		if (fence !== null) {
 			kinds.push({ kind: 'code' });
-			if (fenceMatch?.[1]?.startsWith(fence)) fence = null;
+			const close = FENCE_CLOSE_RE.exec(line)?.[1];
+			if (close !== undefined && close[0] === fence[0] && close.length >= fence.length) fence = null;
 			return;
 		}
-		if (fenceMatch) {
-			fence = fenceMatch[1] ?? null;
+		const open = FENCE_OPEN_RE.exec(line)?.[1];
+		if (open !== undefined) {
+			fence = open;
 			kinds.push({ kind: 'code' });
 			return;
 		}
-		const heading = HEADING_RE.exec(line);
+		const indented = /^[ \t]/.test(line);
+		if (ANY_ITEM_RE.test(line)) inItem = true;
+		else if (line.trim() !== '' && !indented) inItem = false;
+		const heading = inItem && indented ? null : HEADING_RE.exec(line);
 		kinds.push(
 			heading ? { kind: 'heading', level: heading[1]?.length ?? 1, text: (heading[2] ?? '').trim() } : { kind: 'text' },
 		);

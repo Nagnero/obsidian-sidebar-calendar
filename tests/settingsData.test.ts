@@ -29,6 +29,8 @@ test('valid values are kept', () => {
 		plainItems: true,
 		showOverdue: false,
 		templateH1s: ['업무', 'Journaling', '개인'],
+		dailyNoteFormat: 'YYYY.MM.DD',
+		previousDailyNoteFormat: 'YYYY-MM-DD',
 		viewOpened: true,
 	};
 	assert.deepEqual(sanitizeSettings(raw), raw);
@@ -201,4 +203,26 @@ test('a missing template keeps the headings it last had, so entries stay on the 
 	assert.deepEqual(kindsTemplate({ status: 'ok', path: 'T.md', h1s: ['업무'] }, ['개인']).h1s, ['업무']);
 	assert.deepEqual(kindsTemplate({ status: 'off', h1s: [] }, ['개인']).h1s, []);
 	assert.deepEqual(kindsTemplate({ status: 'no-template', h1s: [] }, ['개인']).h1s, []);
+});
+
+test('settings from before template headings were saved take them from the kinds, so a missing template still shows entries', () => {
+	const settings = sanitizeSettings({ kinds: [{ name: '일정', enabled: true, color: 'red' }, { name: 'Off', enabled: false, color: '' }] });
+	assert.deepEqual(settings.templateH1s, ['일정', 'Off']);
+	const template = kindsTemplate({ status: 'missing', path: 'Templates/Daily.md', h1s: [] }, settings.templateH1s);
+	assert.deepEqual(activeKinds(settings.kinds, template.h1s).map((k) => k.name), ['일정']);
+	assert.deepEqual(sanitizeSettings({ kinds: [{ name: '일정' }], templateH1s: [] }).templateH1s, [], 'saved empty stays empty');
+});
+
+test('kind and heading names are composed (NFC), so one written on a Mac is the same kind', () => {
+	const nfd = '업무'.normalize('NFD');
+	const settings = sanitizeSettings({ kinds: [{ name: nfd }, { name: '업무' }], templateH1s: [nfd] });
+	assert.deepEqual(settings.kinds.map((k) => k.name), ['업무']);
+	assert.deepEqual(settings.templateH1s, ['업무']);
+	assert.deepEqual(activeKinds(settings.kinds, settings.templateH1s).map((k) => k.name), ['업무']);
+});
+
+test('the remembered date formats are kept only as strings', () => {
+	const settings = sanitizeSettings({ dailyNoteFormat: 'YYYY.MM.DD', previousDailyNoteFormat: 42 });
+	assert.equal(settings.dailyNoteFormat, 'YYYY.MM.DD');
+	assert.equal(settings.previousDailyNoteFormat, '');
 });

@@ -1,5 +1,5 @@
 import { EditorView } from '@codemirror/view';
-import { debounce, Editor, MarkdownView, Menu, Notice, Plugin, TAbstractFile, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
+import { debounce, Menu, Notice, Plugin, TAbstractFile, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
 import { VIEW_TYPE_SIDEBAR_CALENDAR } from './constants';
 import { sanitizeSettings, SidebarCalendarSettings, SidebarCalendarSettingTab } from './settings';
 import { activeKinds, Kind, kindsTemplate, reconcileKinds } from './settingsData';
@@ -7,6 +7,7 @@ import { DayKey, todayKey } from './date/dayKey';
 import { DailyNotes, errorText, TemplateHeadings } from './data/DailyNotes';
 import { assertEditable, createEditQueue } from './data/editQueue';
 import { EventStore } from './data/EventStore';
+import { noteText, rewriteLine, rewriteNote } from './data/noteWrites';
 import { appendScheduleLine, NewEntry, parseSchedule, putEntry, ScheduleRules, setEntryEnd, setEntryTask, takeEntry } from './data/parseSchedule';
 import type { CalendarEvent } from './types';
 import { appLocale, CalendarView } from './ui/CalendarView';
@@ -37,7 +38,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 
 	async onload() {
 		await this.loadSettings();
-		this.dailyNotes = new DailyNotes(this.app);
+		this.dailyNotes = new DailyNotes(this.app, () => this.settings.previousDailyNoteFormat);
 		this.eventStore = new EventStore(this.app, this.dailyNotes, () => this.scheduleRules());
 
 		this.registerView(VIEW_TYPE_SIDEBAR_CALENDAR, (leaf) => new CalendarView(leaf, this));
@@ -216,7 +217,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 		if (to === entry.start) return;
 		await this.queue(`Could not move "${entry.title}"`, async () => {
 			const rules = this.scheduleRules();
-			const source = await this.noteText(entry.path);
+			const source = await noteText(this.app, entry.path);
 			const taken = source !== null && this.holds(source, entry) ? takeEntry(source, entry.start, rules, entry.line, to) : null;
 			if (!taken) {
 				new Notice(`"${entry.title}" changed before it could be moved. Try again.`);
@@ -232,12 +233,15 @@ export default class SidebarCalendarPlugin extends Plugin {
 				return;
 			}
 			// Checked before anything is written, so a note that cannot take the entry never costs it.
-			const targetText = await this.noteText(target.path);
+			const targetText = await noteText(this.app, target.path);
 			if (targetText !== null) assertEditable(target.path, targetText);
-			await this.rewriteNote(target.path, (text) => putEntry(assertEditable(target.path, text), taken.block, rules.hiddenSubheading));
-			await this.rewriteNote(entry.path, (text) =>
+			await rewriteNote(this.app, target.path, (text) => putEntry(assertEditable(target.path, text), taken.block, rules.hiddenSubheading));
+			const removed = await rewriteNote(this.app, entry.path, (text) =>
 				this.holds(text, entry) ? (takeEntry(text, entry.start, rules, entry.line, to)?.text ?? null) : null,
 			);
+			if (!removed) {
+				new Notice(`"${entry.title}" was copied to ${target.path}, but ${entry.path} changed meanwhile, so it is still there too. Remove one of them.`);
+			}
 		});
 	}
 
@@ -255,34 +259,8 @@ export default class SidebarCalendarPlugin extends Plugin {
 				return;
 			}
 			const { hiddenSubheading } = this.settings;
-			await this.rewriteNote(note.path, (text) => appendScheduleLine(assertEditable(note.path, text), kind, entry, hiddenSubheading, onCalendar));
+			await rewriteNote(this.app, note.path, (text) => appendScheduleLine(assertEditable(note.path, text), kind, entry, hiddenSubheading, onCalendar));
 		});
-	}
-
-	private async noteText(path: string): Promise<string | null> {
-		const editor = this.openEditor(path);
-		if (editor) return editor.getValue();
-		const file = this.app.vault.getFileByPath(path);
-		return file ? this.app.vault.read(file) : null;
-	}
-
-	/** Like `rewriteEntryLine` for a change of any size: an open editor gets only the changed span. */
-	private async rewriteNote(path: string, rewrite: (text: string) => string | null): Promise<void> {
-		const editor = this.openEditor(path);
-		if (editor) {
-			const before = editor.getValue();
-			const next = rewrite(before);
-			if (next === null || next === before) return;
-			let from = 0;
-			while (from < before.length && from < next.length && before[from] === next[from]) from++;
-			let tail = 0;
-			while (tail < before.length - from && tail < next.length - from && before[before.length - 1 - tail] === next[next.length - 1 - tail]) tail++;
-			editor.replaceRange(next.slice(from, next.length - tail), editor.offsetToPos(from), editor.offsetToPos(before.length - tail));
-			return;
-		}
-		const file = this.app.vault.getFileByPath(path);
-		if (!file) throw new Error(`${path} was not found`);
-		await this.app.vault.process(file, (text) => rewrite(text) ?? text);
 	}
 
 	/**
@@ -291,39 +269,17 @@ export default class SidebarCalendarPlugin extends Plugin {
 	 * `editor-change` at once. A closed note is edited on disk.
 	 */
 	async setEntryEnd(entry: EntryRef, end: DayKey): Promise<void> {
-		await this.queue(`Could not change "${entry.title}"`, () => this.rewriteEntryLine(entry, (text) => setEntryEnd(text, entry.start, this.scheduleRules(), entry.line, end)));
+		await this.queue(`Could not change "${entry.title}"`, () => rewriteLine(this.app, entry.path, entry.line, (text) => this.holds(text, entry) ? setEntryEnd(text, entry.start, this.scheduleRules(), entry.line, end) : null));
 	}
 
 	/** Checks or unchecks `entry`'s task box, by the same write path as `setEntryEnd`. */
 	async setEntryTask(entry: EntryRef, done: boolean): Promise<void> {
-		await this.queue(`Could not change "${entry.title}"`, () => this.rewriteEntryLine(entry, (text) => setEntryTask(text, entry.start, this.scheduleRules(), entry.line, done)));
+		await this.queue(`Could not change "${entry.title}"`, () => rewriteLine(this.app, entry.path, entry.line, (text) => this.holds(text, entry) ? setEntryTask(text, entry.start, this.scheduleRules(), entry.line, done) : null));
 	}
 
 	/** Whether `text` still has `entry` on its line; a stale line may now hold another entry or none. */
 	private holds(text: string, entry: EntryRef): boolean {
 		return parseSchedule(text, entry.start, this.scheduleRules()).some((e) => e.line === entry.line && e.title === entry.title);
-	}
-
-	private async rewriteEntryLine(entry: EntryRef, rewrite: (text: string) => string | null): Promise<void> {
-		const checked = (text: string) => (this.holds(text, entry) ? rewrite(text) : null);
-		const editor = this.openEditor(entry.path);
-		if (editor) {
-			const next = checked(editor.getValue());
-			if (next !== null) editor.setLine(entry.line, next.split(/\r?\n/)[entry.line] ?? '');
-			return;
-		}
-		const file = this.app.vault.getFileByPath(entry.path);
-		if (file) await this.app.vault.process(file, (text) => checked(text) ?? text);
-	}
-
-	/** The editor of a view that has the note at `path` open, if any. */
-	private openEditor(path: string): Editor | null {
-		for (const leaf of this.app.workspace.getLeavesOfType('markdown')) {
-			// A leaf not shown since startup holds a placeholder view without an editor.
-			const { file, editor } = leaf.view as Partial<MarkdownView>;
-			if (file?.path === path && editor) return editor;
-		}
-		return null;
 	}
 
 	private scheduleRules(): ScheduleRules {
@@ -362,8 +318,23 @@ export default class SidebarCalendarPlugin extends Plugin {
 	/** Syncs the kinds with the template, then re-reads the daily notes. */
 	async refresh(): Promise<void> {
 		this.refreshedFor = this.dailyNotes.signature();
+		await this.rememberFormat();
 		await this.syncKinds();
 		await this.reloadEvents();
+	}
+
+	/**
+	 * Notes the core Daily notes date format, and the one before it when it changed, so notes still
+	 * named in the old format are warned about and never get a second note for their day.
+	 */
+	private async rememberFormat(): Promise<void> {
+		const format = this.dailyNotes.format();
+		const { settings } = this;
+		if (format === null || format === settings.dailyNoteFormat) return;
+		if (settings.dailyNoteFormat !== '') settings.previousDailyNoteFormat = settings.dailyNoteFormat;
+		settings.dailyNoteFormat = format;
+		this.dailyNotes.invalidate();
+		await this.saveData(settings);
 	}
 
 	/**
