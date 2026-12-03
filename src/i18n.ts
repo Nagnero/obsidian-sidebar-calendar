@@ -1,3 +1,4 @@
+import type { DailyNotesIssue, TemplateHeadings } from './data/DailyNotes';
 import type { NamedColor } from './kindColor';
 
 /** Languages the settings tab can be shown in. The rest of the plugin is English only. */
@@ -23,7 +24,10 @@ const en = {
 	template: 'Daily note template',
 	templateOff: 'Turn on the core daily notes plugin. Kinds come from the top-level headings of its template.',
 	templateNone: 'Linked to core daily notes, which has no template. Set one in its settings; its top-level headings become the kinds.',
-	templateMissing: { before: 'Linked to core daily notes, but its template ', after: ' was not found.' },
+	templateMissing: {
+		before: 'Linked to core daily notes, but its template ',
+		after: ' was not found. Kinds are kept as the template last had them. If you moved or renamed it, update the template in Settings → Daily notes.',
+	},
 	templateOk: (headings: number): Around => ({
 		before: 'Linked to core daily notes. Template: ',
 		after: ` (${headings} ${headings === 1 ? 'heading' : 'headings'}).`,
@@ -80,7 +84,10 @@ const ko: SettingsStrings = {
 	template: '일일 노트 템플릿',
 	templateOff: "코어 플러그인 '일일 노트'를 켜 주십시오. 종류는 일일 노트 템플릿의 최상위 제목(#)에서 가져옵니다.",
 	templateNone: '일일 노트 템플릿이 지정되지 않았습니다. 일일 노트 설정에서 템플릿을 지정하면 그 템플릿의 최상위 제목(#)이 종류가 됩니다.',
-	templateMissing: { before: '템플릿 파일 ', after: '을(를) 찾을 수 없습니다.' },
+	templateMissing: {
+		before: '템플릿 파일 ',
+		after: '을(를) 찾을 수 없습니다. 종류는 템플릿에 마지막으로 있던 그대로 유지됩니다. 템플릿을 옮기거나 이름을 바꿨다면 설정 → 일일 노트에서 템플릿 위치를 고쳐 주십시오.',
+	},
 	templateOk: (headings) => ({
 		before: '코어 플러그인 일일 노트와 연결되어 있습니다. 템플릿: ',
 		after: ` (제목 ${headings}개).`,
@@ -131,6 +138,46 @@ const ko: SettingsStrings = {
 
 export const SETTINGS_STRINGS: Record<SettingsLanguage, SettingsStrings> = { en, ko };
 
+/** Warnings about the core Daily notes settings, shown on the calendar and in the settings tab. */
+export interface WarningStrings {
+	heading: string;
+	folderMissing: (folder: string) => string;
+	folderCaseVariant: (folder: string, actual: string) => string;
+	notesElsewhere: (folder: string) => string;
+	templateMissing: (path: string) => string;
+	localeFormat: (format: string) => string;
+}
+
+/** A folder as the warnings show it; "" is the vault root. */
+const shown = (folder: string) => `"${folder || '/'}"`;
+
+export const WARNING_STRINGS: Record<SettingsLanguage, WarningStrings> = {
+	en: {
+		heading: 'Daily notes settings',
+		folderMissing: (folder) =>
+			`The daily notes folder ${shown(folder)} does not exist, so no daily notes are read. If you moved or renamed it, update the folder in Settings → Daily notes.`,
+		folderCaseVariant: (folder, actual) =>
+			`The daily notes folder is set to ${shown(folder)}, but the vault has ${shown(actual)}. The names must match exactly, including case: update the folder in Settings → Daily notes. Until then, entries you add go into ${shown(actual)}.`,
+		notesElsewhere: (folder) => `Notes named like daily notes are in ${shown(folder)}.`,
+		templateMissing: (path) =>
+			`The daily notes template "${path}" was not found. The calendar keeps the headings the template last had. If you moved or renamed it, update the template in Settings → Daily notes.`,
+		localeFormat: (format) =>
+			`The date format "${format}" has month or weekday names. Like the core Daily notes plugin, the calendar only recognizes notes named in the language Obsidian runs in now, so notes created in another language are not shown. Use a format of numbers only if you use Obsidian in several languages.`,
+	},
+	ko: {
+		heading: '일일 노트 설정',
+		folderMissing: (folder) =>
+			`일일 노트 폴더 ${shown(folder)}이(가) 없어서 일일 노트를 읽지 못합니다. 폴더를 옮기거나 이름을 바꿨다면 설정 → 일일 노트에서 폴더 위치를 고쳐 주십시오.`,
+		folderCaseVariant: (folder, actual) =>
+			`일일 노트 폴더는 ${shown(folder)}(으)로 설정되어 있지만 보관소에는 ${shown(actual)}이(가) 있습니다. 대소문자까지 정확히 같아야 하므로 설정 → 일일 노트에서 폴더 이름을 고쳐 주십시오. 그 전까지 추가하는 일정은 ${shown(actual)}에 기록됩니다.`,
+		notesElsewhere: (folder) => `일일 노트 이름의 노트가 ${shown(folder)}에 있습니다.`,
+		templateMissing: (path) =>
+			`일일 노트 템플릿 "${path}"을(를) 찾을 수 없습니다. Calendar는 템플릿에 마지막으로 있던 제목을 그대로 사용합니다. 템플릿을 옮기거나 이름을 바꿨다면 설정 → 일일 노트에서 템플릿 위치를 고쳐 주십시오.`,
+		localeFormat: (format) =>
+			`날짜 형식 "${format}"에 월 또는 요일 이름이 들어 있습니다. 코어 플러그인 일일 노트와 마찬가지로, 지금 Obsidian의 언어로 된 이름의 노트만 인식하므로 다른 언어로 만든 노트는 표시되지 않습니다. 여러 언어로 Obsidian을 쓴다면 숫자만으로 된 형식을 사용해 주십시오.`,
+	},
+};
+
 /** Words of the list under the calendar that follow the language setting. */
 export interface DayListStrings {
 	events: string;
@@ -143,3 +190,31 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 	en: { events: 'Events', none: 'None', overdue: 'Overdue', moveToToday: 'Move to today' },
 	ko: { events: '일정', none: '없음', overdue: '지난 할 일', moveToToday: '오늘로 옮기기' },
 };
+
+/**
+ * The warnings to show for the template's state and the daily notes `issues`. The calendar shows
+ * what stops it from working (folder, template); the settings tab shows the template in its own
+ * row, and also the format caveat, which only matters to someone choosing a format.
+ */
+export function dailyNotesWarnings(
+	template: TemplateHeadings,
+	issues: readonly DailyNotesIssue[],
+	t: WarningStrings,
+	show: { template: boolean; localeFormat: boolean },
+): string[] {
+	const warnings: string[] = [];
+	for (const issue of issues) {
+		if (issue.kind === 'folder-missing') {
+			if (issue.caseVariant !== null) {
+				warnings.push(t.folderCaseVariant(issue.folder, issue.caseVariant));
+			} else {
+				const elsewhere = issue.elsewhere === null ? '' : ` ${t.notesElsewhere(issue.elsewhere)}`;
+				warnings.push(t.folderMissing(issue.folder) + elsewhere);
+			}
+		} else if (show.localeFormat) {
+			warnings.push(t.localeFormat(issue.format));
+		}
+	}
+	if (show.template && template.status === 'missing') warnings.push(t.templateMissing(template.path));
+	return warnings;
+}

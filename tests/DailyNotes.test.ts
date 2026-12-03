@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict';
+import { register } from 'node:module';
+import { beforeEach, test } from 'node:test';
+import type { App } from 'obsidian';
+import type * as Mock from './helpers/obsidian-mock';
+
+// `obsidian` exists only inside the app; map it to the test double before loading the code under test.
+register('./helpers/obsidian-hooks.ts', import.meta.url);
+const { mockApp, notices, TFile } = (await import('obsidian')) as unknown as typeof Mock;
+const { DailyNotes } = await import('../src/data/DailyNotes');
+
+type Setup = Parameters<typeof mockApp>[0];
+
+function setup(opts: Setup) {
+	const mock = mockApp(opts);
+	return { ...mock, notes: new DailyNotes(mock.app as unknown as App) };
+}
+
+const file = (path: string) => new TFile(path) as unknown as import('obsidian').TFile;
+
+beforeEach(() => {
+	notices.length = 0;
+});
+
+test('a folder typed with backslashes, double slashes, ./ or a no-break space is read and written alike', async () => {
+	for (const folder of ['Journal\\Daily', 'Journal//Daily', './Journal/Daily/', 'Journal/Daily ', '/Journal/Daily']) {
+		const { notes, vault } = setup({ files: { 'Journal/Daily/2026-10-15.md': '' }, daily: { folder } });
+		assert.equal(notes.dayOf(file('Journal/Daily/2026-10-15.md')), '2026-10-15', folder);
+		assert.equal(notes.find('2026-10-15')?.path, 'Journal/Daily/2026-10-15.md', folder);
+		const created = await notes.noteFor('2026-10-16');
+		assert.ok(created);
+		assert.equal(created.path, 'Journal/Daily/2026-10-16.md', folder);
+		assert.equal(notes.dayOf(created), '2026-10-16', folder);
+		assert.ok(vault.getAbstractFileByPath('Journal/Daily/2026-10-16.md'));
+	}
+	const nbsp = setup({ files: { 'My Daily/2026-10-15.md': '' }, daily: { folder: 'My\u00A0Daily' } });
+	assert.equal(nbsp.notes.dayOf(file('My Daily/2026-10-15.md')), '2026-10-15');
+});
+
+test('a folder of . is the vault root', () => {
+	const { notes } = setup({ files: { '2026-10-15.md': '' }, daily: { folder: '.' } });
+	assert.equal(notes.dayOf(file('2026-10-15.md')), '2026-10-15');
+	assert.equal(notes.find('2026-10-15')?.path, '2026-10-15.md');
+});
+
+test('names a Mac wrote decomposed (NFD) match a composed (NFC) setting, and the reverse', () => {
+	const nfd = '일기'.normalize('NFD');
+	const a = setup({ files: { [`${nfd}/2026-10-15.md`]: '' }, daily: { folder: '일기' } });
+	assert.equal(a.notes.dayOf(file(`${nfd}/2026-10-15.md`)), '2026-10-15');
+	assert.equal(a.notes.find('2026-10-15')?.path, `${nfd}/2026-10-15.md`);
+	assert.deepEqual(a.notes.issues(), []);
+
+	const b = setup({ files: { [`일기/${'2026년 10월 15일'.normalize('NFD')}.md`]: '' }, daily: { folder: nfd, format: 'YYYY년 MM월 DD일' } });
+	assert.equal(b.notes.find('2026-10-15')?.name.normalize('NFC'), '2026년 10월 15일.md');
+});
+
+test('notes in sub-folders of the daily notes folder count, as in obsidian-daily-notes-interface', () => {
+	const { notes } = setup({
+		files: { 'Daily/2026/2026-10-15.md': '', 'Daily/2026/10/2026-10-16.md': '', 'Other/2026-10-17.md': '', 'Daily/2026/15.md': '' },
+		daily: { folder: 'Daily' },
+	});
+	assert.equal(notes.dayOf(file('Daily/2026/2026-10-15.md')), '2026-10-15');
+	assert.equal(notes.dayOf(file('Daily/2026/10/2026-10-16.md')), '2026-10-16');
+	assert.equal(notes.dayOf(file('Other/2026-10-17.md')), null, 'outside the folder never counts');
+	assert.equal(notes.find('2026-10-15')?.path, 'Daily/2026/2026-10-15.md');
+});
+
+test('a format with folders reads its own structure, and flat notes left from before still count', () => {
+	const { notes } = setup({ files: {}, daily: { folder: 'Daily', format: 'YYYY/MM/YYYY-MM-DD' } });
+	assert.equal(notes.dayOf(file('Daily/2026/10/2026-10-15.md')), '2026-10-15');
+	assert.equal(notes.dayOf(file('Daily/2025-03-01.md')), '2025-03-01');
+	const days = setup({ files: {}, daily: { folder: 'Daily', format: 'YYYY/MM/DD' } }).notes;
+	assert.equal(days.dayOf(file('Daily/2026/10/15.md')), '2026-10-15');
+	assert.equal(days.dayOf(file('Daily/15.md')), null, 'a basename without a year is not guessed');
+});
+
+test('recognition uses the current locale only, like the core plugin', () => {
+	const { notes } = setup({ files: {}, folders: ['Daily'], daily: { folder: 'Daily', format: 'YYYY-MM-DD ddd' } });
+	assert.equal(notes.dayOf(file('Daily/2026-10-15 Thu.md')), '2026-10-15');
+	assert.equal(notes.dayOf(file('Daily/2026-10-15 목.md')), null);
+	assert.deepEqual(notes.issues(), [{ kind: 'locale-format', format: 'YYYY-MM-DD ddd' }]);
+});
+
+test('a folder that differs only in case is not read, is warned about, and is written into rather than duplicated', async () => {
+	for (const insensitiveFs of [false, true]) {
+		const { notes, vault, contents } = setup({
+			files: { 'daily/2026-10-15.md': '# Work\n' },
+			daily: { folder: 'Daily' },
+			insensitiveFs,
+		});
+		assert.equal(notes.dayOf(file('daily/2026-10-15.md')), null);
+		assert.deepEqual(notes.issues(), [{ kind: 'folder-missing', folder: 'Daily', caseVariant: 'daily', elsewhere: 'daily' }]);
+		assert.equal((await notes.noteFor('2026-10-15'))?.path, 'daily/2026-10-15.md');
+		assert.equal((await notes.noteFor('2026-10-16'))?.path, 'daily/2026-10-16.md');
+		assert.equal(vault.getAbstractFileByPath('Daily'), null, 'no second folder');
+		assert.equal(contents.size, 2);
+	}
+});
+
+test('a missing folder is reported with where notes named like daily notes are', () => {
+	const { notes } = setup({ files: { 'Journal/2026-10-15.md': '', 'Journal/2026-10-16.md': '', 'x/2026-10-17.md': '' }, daily: { folder: 'Daily' } });
+	assert.deepEqual(notes.issues(), [{ kind: 'folder-missing', folder: 'Daily', caseVariant: null, elsewhere: 'Journal' }]);
+});
+
+test('issues and lookups follow a change of the core options without a vault event', () => {
+	const { notes, setDaily } = setup({ files: { 'Journal/2026-10-15.md': '' }, daily: { folder: 'Daily' } });
+	const before = notes.signature();
+	assert.equal(notes.find('2026-10-15'), null);
+	setDaily({ folder: 'Journal' });
+	assert.notEqual(notes.signature(), before);
+	assert.equal(notes.find('2026-10-15')?.path, 'Journal/2026-10-15.md');
+	assert.deepEqual(notes.issues(), []);
+	setDaily(null);
+	assert.equal(notes.isAvailable(), false);
+	assert.equal(notes.find('2026-10-15'), null);
+});
+
+test('invalidate makes a note added since the last lookup findable', () => {
+	const { notes, addFile } = setup({ files: {}, folders: ['Daily/2026'], daily: { folder: 'Daily' } });
+	assert.equal(notes.find('2026-10-15'), null);
+	addFile('Daily/2026/2026-10-15.md', '');
+	notes.invalidate();
+	assert.equal(notes.find('2026-10-15')?.path, 'Daily/2026/2026-10-15.md');
+});
+
+test('a date that has a note elsewhere in the folder is written there, not into a second note', async () => {
+	const { notes, log } = setup({ files: { 'Daily/2026/2026-10-15.md': '' }, daily: { folder: 'Daily' } });
+	assert.equal((await notes.noteFor('2026-10-15'))?.path, 'Daily/2026/2026-10-15.md');
+	assert.deepEqual(log, []);
+});
+
+test('two adds to a missing note create it once', async () => {
+	const { notes, log } = setup({ files: {}, daily: { folder: 'Daily' } });
+	const [a, b] = await Promise.all([notes.noteFor('2026-10-15'), notes.noteFor('2026-10-15')]);
+	assert.equal(a, b);
+	assert.deepEqual(log, ['mkdir Daily', 'create Daily/2026-10-15.md']);
+});
+
+test('a note that appears between the lookup and the create (sync, the core plugin) is reused', async () => {
+	const { notes, vault, addFile } = setup({ files: {}, folders: ['Daily'], daily: { folder: 'Daily' } });
+	const create = vault.create.bind(vault);
+	vault.create = async (path: string, text: string) => {
+		addFile(path, 'from sync');
+		return create(path, text);
+	};
+	assert.equal((await notes.noteFor('2026-10-15'))?.path, 'Daily/2026-10-15.md');
+});
+
+test('a create that fails for another reason rejects with the path, for the caller to show', async () => {
+	const { notes, vault } = setup({ files: {}, folders: ['Daily'], daily: { folder: 'Daily' } });
+	vault.create = async () => {
+		throw new Error('EPERM');
+	};
+	await assert.rejects(notes.noteFor('2026-10-15'), /Could not create Daily\/2026-10-15\.md: EPERM/);
+});
+
+test('missing nested folders are created level by level', async () => {
+	const { notes, log } = setup({ files: {}, folders: ['Daily'], daily: { folder: 'Daily', format: 'YYYY/MM/YYYY-MM-DD' } });
+	assert.equal((await notes.noteFor('2026-10-15'))?.path, 'Daily/2026/10/2026-10-15.md');
+	assert.deepEqual(log, ['mkdir Daily/2026', 'mkdir Daily/2026/10', 'create Daily/2026/10/2026-10-15.md']);
+});
+
+test('a file in the way of a folder is reported instead of failing obscurely', async () => {
+	const { notes } = setup({ files: { 'Daily/2026': '' }, daily: { folder: 'Daily', format: 'YYYY/YYYY-MM-DD' } });
+	await assert.rejects(notes.noteFor('2026-10-15'), /a file has that name/);
+});
+
+test('a new note is filled from the template; without one it is empty and a notice says why', async () => {
+	const ok = setup({ files: { 'T/Daily.md': '# {{title}}\n# Work\n' }, daily: { folder: 'Daily', template: 'T/Daily' } });
+	const note = await ok.notes.noteFor('2026-10-15');
+	assert.equal(ok.contents.get(note!.path), '# 2026-10-15\n# Work\n');
+	assert.deepEqual(notices, []);
+
+	const missing = setup({ files: {}, daily: { folder: 'Daily', template: 'T/Gone' } });
+	const empty = await missing.notes.noteFor('2026-10-15');
+	assert.equal(missing.contents.get(empty!.path), '');
+	assert.match(notices[0] ?? '', /template "T\/Gone" was not found/);
+});
+
+test('the template is found by a normalized path, and an unreadable one counts as missing', async () => {
+	const { notes } = setup({ files: { 'T/Daily.md': '# Work\n' }, daily: { template: '/T\\Daily' } });
+	assert.deepEqual(await notes.templateHeadings(), { status: 'ok', path: 'T/Daily.md', h1s: ['Work'] });
+	const unreadable = setup({ files: { 'T/Daily.md': '# Work\n' }, daily: { template: 'T/Daily' }, unreadable: ['T/Daily.md'] });
+	assert.deepEqual(await unreadable.notes.templateHeadings(), { status: 'missing', path: 'T/Daily.md', h1s: [] });
+	const gone = setup({ files: {}, daily: { template: 'T/Daily' } });
+	assert.equal((await gone.notes.templateHeadings()).status, 'missing');
+});
+
+test('with the core plugin off nothing is a daily note and nothing is created', async () => {
+	const { notes, log } = setup({ files: { 'Daily/2026-10-15.md': '' }, daily: null });
+	assert.equal(notes.dayOf(file('Daily/2026-10-15.md')), null);
+	assert.equal(await notes.noteFor('2026-10-15'), null);
+	assert.deepEqual(log, []);
+	assert.deepEqual(notes.issues(), []);
+});

@@ -38,9 +38,12 @@ export class EventStore {
 			const day = this.dailyNotes.dayOf(file);
 			return day === null ? [] : [{ file, day }];
 		});
+		// The headings only spare reading notes without a kind section. A note the metadata cache has
+		// not read yet (a first start, a big vault still being indexed) is read anyway.
 		const saved = await Promise.all(notes.map(async ({ file }) => {
-			const headings = metadataCache.getFileCache(file)?.headings ?? [];
-			return headings.some((h) => h.level === 1 && rules.kinds.includes(h.heading.trim())) ? vault.cachedRead(file) : null;
+			const cache = metadataCache.getFileCache(file);
+			const skip = cache !== null && !(cache.headings ?? []).some((h) => h.level === 1 && rules.kinds.includes(h.heading.trim()));
+			return skip ? null : vault.cachedRead(file);
 		}));
 		if (generation !== this.generation) return;
 

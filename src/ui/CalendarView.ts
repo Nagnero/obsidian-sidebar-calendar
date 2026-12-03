@@ -4,7 +4,7 @@ import { addDays, DayKey, todayKey, yearMonth } from '../date/dayKey';
 import { monthWindow, startOfWeek, WeekWindow, windowMonth, windowWeeks } from '../date/weekWindow';
 import { eventsOnDay } from '../layout/weekLayout';
 import type { TemplateHeadings } from '../data/DailyNotes';
-import { DAY_LIST_STRINGS } from '../i18n';
+import { DAY_LIST_STRINGS, dailyNotesWarnings, WARNING_STRINGS } from '../i18n';
 import { kindColorCss } from '../kindColor';
 import { compareByStart, sortEntries } from '../data/sortEntries';
 import { visibleEvents } from '../data/visibleEvents';
@@ -84,6 +84,7 @@ export class CalendarView extends ItemView {
 
 	async onClose(): Promise<void> {
 		this.resizeObserver?.disconnect();
+		this.drag.cancel();
 		this.contentEl.empty();
 	}
 
@@ -97,6 +98,7 @@ export class CalendarView extends ItemView {
 		const colorFor = (event: CalendarEvent) => colors.get(event.kind) ?? null;
 		const locale = appLocale();
 		const { settings } = this.plugin;
+		this.renderWarnings(root);
 		const events = this.plugin.eventStore.getEvents();
 		const visible = visibleEvents(events, settings);
 		const dailyNotes = settings.dailyNotes && this.plugin.dailyNotes.isAvailable()
@@ -198,6 +200,21 @@ export class CalendarView extends ItemView {
 	}
 
 	/**
+	 * Says what in the core Daily notes settings keeps the calendar from reading notes (a folder or
+	 * template that is not where the settings say), since otherwise it would just look empty.
+	 */
+	private renderWarnings(root: HTMLElement): void {
+		const { plugin } = this;
+		const t = WARNING_STRINGS[plugin.settings.settingsLanguage];
+		const warnings = dailyNotesWarnings(plugin.template, plugin.dailyNotes.issues(), t, { template: true, localeFormat: false });
+		if (warnings.length === 0) return;
+		const callout = root.createDiv({ cls: 'callout sidebar-calendar__warning', attr: { 'data-callout': 'warning' } });
+		callout.createDiv({ cls: 'callout-title' }).createDiv({ cls: 'callout-title-inner', text: t.heading });
+		const content = callout.createDiv({ cls: 'callout-content' });
+		for (const warning of warnings) content.createEl('p', { text: warning });
+	}
+
+	/**
 	 * Shows only the window's top row when all of its rows would leave the day list too little room.
 	 * The decision uses the window's full height, so showing one row never flips it back.
 	 */
@@ -206,7 +223,8 @@ export class CalendarView extends ItemView {
 		const month = weeks?.parentElement;
 		const row = weeks?.querySelector<HTMLElement>('.sidebar-calendar__week');
 		if (!weeks || !month || !row) return;
-		const fullHeight = month.offsetHeight - weeks.offsetHeight + row.offsetHeight * this.window.rows;
+		const warning = this.contentEl.querySelector<HTMLElement>('.sidebar-calendar__warning')?.offsetHeight ?? 0;
+		const fullHeight = warning + month.offsetHeight - weeks.offsetHeight + row.offsetHeight * this.window.rows;
 		const compact = this.contentEl.clientHeight < fullHeight + MIN_LIST_HEIGHT;
 		this.contentEl.toggleClass('is-compact', compact);
 		if (compact === this.compact) return;
@@ -283,7 +301,7 @@ export class CalendarView extends ItemView {
 		new AddEntryModal(this.app, range, kinds, settings.lastKind, start !== end, (title, kind, onCalendar) => {
 			settings.lastKind = kind;
 			void plugin.saveData(settings);
-			void plugin.dailyNotes.addEntry({ title, start, end }, kind, settings.hiddenSubheading, onCalendar);
+			void plugin.addEntry({ title, start, end }, kind, onCalendar);
 		}).open();
 	}
 

@@ -47,7 +47,8 @@ interface Section {
 	to: number;
 }
 
-const HEADING_RE = /^(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
+// Up to three spaces may indent a heading, and an empty `#` is a heading, as in CommonMark.
+const HEADING_RE = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
 const ITEM_RE = /^[-*+][ \t]+(.*)$/;
 const CONTINUATION_RE = /^[ \t]+\S/;
@@ -56,6 +57,23 @@ const BOX_RE = /^([-*+][ \t]+)\[[^\]]\]/;
 const RANGE_RE = /\s*~(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})[-/](\d{1,2}))$/;
 const PAREN_RE = /\s*\([^()]*\)$/;
 const TEMPLATE_VARIABLE_RE = /{{[^}]*}}/;
+const BOM = '\uFEFF';
+
+/** Why a note must not be written to: part of it is a block whose end the parser can only guess. */
+export type EditBlocker = 'unclosed-code-block' | 'unclosed-frontmatter';
+
+/**
+ * Null when the calendar may write to `text`, else why not. An unclosed code fence runs to the end
+ * of the note, so a line added at the end would land inside it and stay invisible. A `---` first
+ * line without a closing `---` may be frontmatter still being typed. Writing into either can
+ * corrupt the note, so callers check this before `appendScheduleLine` or `putEntry` and tell
+ * the user instead.
+ */
+export function editBlocker(text: string): EditBlocker | null {
+	const { lines } = splitLines(text);
+	if (opensFrontmatter(lines) && frontmatterEnd(lines) < 0) return 'unclosed-frontmatter';
+	return classify(lines).fenceOpen ? 'unclosed-code-block' : null;
+}
 
 /**
  * The entries of a daily note dated `day`. Each top-level list item under an H1 whose text is
@@ -65,17 +83,18 @@ const TEMPLATE_VARIABLE_RE = /{{[^}]*}}/;
  * Indented items, code blocks and frontmatter are ignored.
  */
 export function parseSchedule(text: string, day: DayKey, rules: ScheduleRules): ParsedEntry[] {
-	const lines = text.split(/\r?\n/);
-	const classes = classify(lines);
+	const { lines } = splitLines(text);
+	const { classes } = classify(lines);
 	const entries: ParsedEntry[] = [];
 	for (const section of h1Sections(classes)) {
-		if (!rules.kinds.includes(section.h1)) continue;
+		const kind = rules.kinds.find((k) => sameName(k, section.h1));
+		if (kind === undefined) continue;
 		const hidden = hiddenLines(classes, section, rules.hiddenSubheading);
 		for (let i = section.from; i < section.to; i++) {
 			const item = classes[i]?.kind === 'text' ? ITEM_RE.exec(lines[i] ?? '') : null;
 			const entry = item ? parseItem(item[1] ?? '', day) : null;
 			const onCalendar = !hidden[i - section.from];
-			if (entry && (entry.task !== null || (onCalendar && rules.plainItems))) entries.push({ line: i, ...entry, kind: section.h1, onCalendar });
+			if (entry && (entry.task !== null || (onCalendar && rules.plainItems))) entries.push({ line: i, ...entry, kind, onCalendar });
 		}
 	}
 	return entries;
@@ -86,7 +105,7 @@ export function parseSchedule(text: string, day: DayKey, rules: ScheduleRules): 
  * and H1s with a template variable such as `# {{date}}`, are not kinds.
  */
 export function templateH1s(text: string): string[] {
-	const names = h1Sections(classify(text.split(/\r?\n/)))
+	const names = h1Sections(classify(splitLines(text).lines).classes)
 		.map((section) => section.h1)
 		.filter((name) => name !== '' && !TEMPLATE_VARIABLE_RE.test(name));
 	return [...new Set(names)];
@@ -107,19 +126,20 @@ export function appendScheduleLine(text: string, kind: string, entry: NewEntry, 
  * `text` with `block` put into the first `# kind` section. An entry on the calendar goes where
  * `appendScheduleLine` puts a new one. A to-do goes after the last item directly under the
  * `hiddenSubheading` heading, or under a new such heading at the end of the section. A note
- * without that H1 gets a new `# kind` section at the end.
+ * without that H1 gets a new `# kind` section at the end. A BOM and each line's own line break are
+ * kept, and added lines take the break of the line before them. Check `editBlocker` first.
  */
 export function putEntry(text: string, block: EntryBlock, hiddenSubheading: string): string {
-	const eol = text.includes('\r\n') ? '\r\n' : '\n';
-	const lines = text.split(/\r?\n/);
-	const classes = classify(lines);
-	const section = h1Sections(classes).find((s) => s.h1 === block.kind);
-	const subheading = `## ${hiddenSubheading}`;
+	const { lines, breaks } = splitLines(text);
+	const { classes } = classify(lines);
+	const section = h1Sections(classes).find((s) => sameName(s.h1, block.kind));
+	const subheading = `## ${hiddenSubheading.trim()}`;
+	const lastBreak = [...breaks].reverse().find((b) => b !== '') ?? '\n';
 
 	if (!section) {
 		const body = text.replace(/(\r?\n)+$/, '');
 		const added = [`# ${block.kind}`, ...(block.onCalendar ? [] : [subheading]), ...block.lines];
-		return `${body === '' ? '' : body + eol + eol}${added.join(eol)}${eol}`;
+		return `${body === '' || body === BOM ? body : body + lastBreak + lastBreak}${added.join(lastBreak)}${lastBreak}`;
 	}
 
 	const isText = (i: number) => classes[i]?.kind === 'text';
@@ -145,11 +165,10 @@ export function putEntry(text: string, block: EntryBlock, hiddenSubheading: stri
 		for (let i = section.from; i < section.to; i++) if (!hidden[i - section.from] && isItem(i)) lastItem = i;
 		at = lastItem >= 0 ? after(lastItem) : afterText(section.from);
 	} else {
-		const wanted = hiddenSubheading.toLowerCase();
 		let heading = -1;
 		for (let i = section.from; i < section.to && heading < 0; i++) {
 			const line = classes[i];
-			if (line?.kind === 'heading' && line.text.toLowerCase() === wanted) heading = i;
+			if (line?.kind === 'heading' && sameSubheading(line.text, hiddenSubheading)) heading = i;
 		}
 		if (heading >= 0) {
 			let lastItem = -1;
@@ -162,8 +181,16 @@ export function putEntry(text: string, block: EntryBlock, hiddenSubheading: stri
 			added = [subheading, ...block.lines];
 		}
 	}
+	// Added lines take the break of the line they follow; the note's last line has none, so it gets one.
+	const near = breaks[at - 1] || lastBreak;
+	const addedBreaks = added.map(() => near);
+	if (at === lines.length) {
+		breaks[at - 1] = near;
+		addedBreaks[addedBreaks.length - 1] = '';
+	}
 	lines.splice(at, 0, ...added);
-	return lines.join(eol);
+	breaks.splice(at, 0, ...addedBreaks);
+	return joinLines(lines, breaks);
 }
 
 /**
@@ -179,14 +206,16 @@ export function takeEntry(
 ): { text: string; block: EntryBlock } | null {
 	const entry = parseSchedule(text, day, rules).find((e) => e.line === line);
 	if (!entry) return null;
-	const eol = text.includes('\r\n') ? '\r\n' : '\n';
-	const lines = text.split(/\r?\n/);
-	const classes = classify(lines);
+	const { lines, breaks } = splitLines(text);
+	const { classes } = classify(lines);
 	let end = line + 1;
 	while (end < lines.length && classes[end]?.kind === 'text' && CONTINUATION_RE.test(lines[end] ?? '')) end++;
 	const taken = lines.splice(line, end - line);
+	breaks.splice(line, end - line);
+	// Taking the note's last lines leaves the line before them last, without a break.
+	if (line === lines.length) breaks[line - 1] = '';
 	taken[0] = withRange(taken[0] ?? '', to, addDays(to, diffDays(day, entry.end)));
-	return { text: lines.join(eol), block: { lines: taken, kind: entry.kind, onCalendar: entry.onCalendar } };
+	return { text: joinLines(lines, breaks), block: { lines: taken, kind: entry.kind, onCalendar: entry.onCalendar } };
 }
 
 /**
@@ -235,14 +264,53 @@ function rangeToken(start: DayKey, end: DayKey): string {
 	return ` ~${yearMonth(end).year === yearMonth(start).year ? end.slice(5) : end}`;
 }
 
-function classify(lines: readonly string[]): LineKind[] {
+/** A note's lines and the line break after each, `''` after the last one. */
+function splitLines(text: string): { lines: string[]; breaks: string[] } {
+	const parts = text.split(/(\r?\n)/);
+	return { lines: parts.filter((_, i) => i % 2 === 0), breaks: [...parts.filter((_, i) => i % 2 === 1), ''] };
+}
+
+function joinLines(lines: readonly string[], breaks: readonly string[]): string {
+	return lines.map((line, i) => line + (breaks[i] ?? '')).join('');
+}
+
+/** Line 0 without the byte order mark some editors write, so it is read like any other line. */
+function withoutBom(line: string, i: number): string {
+	return i === 0 && line.startsWith(BOM) ? line.slice(BOM.length) : line;
+}
+
+function opensFrontmatter(lines: readonly string[]): boolean {
+	return lines[0] !== undefined && withoutBom(lines[0], 0) === '---';
+}
+
+/** The line closing the frontmatter that line 0 opens, or -1. */
+function frontmatterEnd(lines: readonly string[]): number {
+	if (!opensFrontmatter(lines)) return -1;
+	return lines.findIndex((line, i) => i > 0 && (line === '---' || line === '...'));
+}
+
+/** Kind names match exactly, except that composed and decomposed Hangul or accents are the same. */
+function sameName(a: string, b: string): boolean {
+	return a.normalize('NFC') === b.normalize('NFC');
+}
+
+/** The hidden sub-heading matches in any case, ignoring spaces around the setting. */
+function sameSubheading(text: string, name: string): boolean {
+	return text.normalize('NFC').toLowerCase() === name.trim().normalize('NFC').toLowerCase();
+}
+
+/**
+ * Each line's kind, and whether a code fence is still open at the end. Frontmatter needs its
+ * closing `---`: without one, Obsidian shows the lines as text, so they are read as text.
+ */
+function classify(rawLines: readonly string[]): { classes: LineKind[]; fenceOpen: boolean } {
+	const lines = rawLines.map(withoutBom);
 	const kinds: LineKind[] = [];
 	let fence: string | null = null;
-	let frontmatter = lines[0] === '---';
+	const frontmatter = frontmatterEnd(lines);
 	lines.forEach((line, i) => {
-		if (frontmatter) {
+		if (i <= frontmatter) {
 			kinds.push({ kind: 'code' });
-			if (i > 0 && (line === '---' || line === '...')) frontmatter = false;
 			return;
 		}
 		const fenceMatch = FENCE_RE.exec(line);
@@ -261,7 +329,7 @@ function classify(lines: readonly string[]): LineKind[] {
 			heading ? { kind: 'heading', level: heading[1]?.length ?? 1, text: (heading[2] ?? '').trim() } : { kind: 'text' },
 		);
 	});
-	return kinds;
+	return { classes: kinds, fenceOpen: fence !== null };
 }
 
 /** Every H1 section, in file order. */
@@ -282,14 +350,13 @@ function h1Sections(classes: readonly LineKind[]): Section[] {
  * higher level.
  */
 function hiddenLines(classes: readonly LineKind[], section: Section, name: string): boolean[] {
-	const wanted = name.toLowerCase();
 	let level: number | null = null;
 	const hidden: boolean[] = [];
 	for (let i = section.from; i < section.to; i++) {
 		const line = classes[i];
 		if (line?.kind === 'heading') {
 			if (level !== null && line.level <= level) level = null;
-			if (level === null && line.text.toLowerCase() === wanted) level = line.level;
+			if (level === null && sameSubheading(line.text, name)) level = line.level;
 		}
 		hidden.push(level !== null);
 	}

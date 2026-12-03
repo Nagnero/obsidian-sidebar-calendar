@@ -1,18 +1,82 @@
-/** Vault path for a daily note named `fileName` in `folder` ("" or "/" means the vault root). */
+/**
+ * A vault path written the way Obsidian's `normalizePath` writes it: `\` and repeated slashes
+ * become one `/`, no slash at either end, non-breaking spaces become spaces, NFC. `.` segments
+ * are dropped too, so a folder typed as `.` or `./Daily` means the vault root or `Daily`. The
+ * vault root is "".
+ */
+export function normalizeVaultPath(path: string): string {
+	return path
+		.trim()
+		.split(/[\\/]+/)
+		.filter((segment) => segment !== '' && segment !== '.')
+		.join('/')
+		.replace(/[\u00A0\u202F]/g, ' ')
+		.normalize('NFC');
+}
+
+/** Vault path for a daily note named `fileName` (a formatted date, maybe with `/`s) in `folder`. */
 export function dailyNotePath(folder: string, fileName: string): string {
-	const dir = folder.trim().replace(/^\/+|\/+$/g, '');
-	return dir ? `${dir}/${fileName}.md` : `${fileName}.md`;
+	return `${normalizeVaultPath(`${folder}/${fileName}`)}.md`;
 }
 
 /**
  * The name a daily note at `path` was created from (the path inside `folder`, without `.md`), or
- * null when the file is not a markdown file in that folder. Inverse of `dailyNotePath`.
+ * null when the file is not a markdown file in that folder. Inverse of `dailyNotePath`. Both
+ * paths are compared in NFC, so a note whose name a Mac wrote decomposed (NFD) still matches.
  */
 export function dailyNoteName(folder: string, path: string): string | null {
 	if (!path.endsWith('.md')) return null;
-	const dir = folder.trim().replace(/^\/+|\/+$/g, '');
-	if (dir && !path.startsWith(`${dir}/`)) return null;
-	return path.slice(dir ? dir.length + 1 : 0, -'.md'.length);
+	const dir = normalizeVaultPath(folder);
+	const file = path.normalize('NFC');
+	if (dir && !file.startsWith(`${dir}/`)) return null;
+	return file.slice(dir ? dir.length + 1 : 0, -'.md'.length);
+}
+
+/** A strict date parse in the current locale: `YYYY-MM-DD`, or null when `text` does not match `format`. */
+export type ParseDate = (text: string, format: string) => string | null;
+
+/**
+ * The date of the note at `path`, recognized the way `obsidian-daily-notes-interface` (what
+ * Calendar and Periodic Notes use) recognizes daily notes: any markdown file inside `folder`,
+ * sub-folders included. The path inside the folder is parsed with the whole format first, so a
+ * format with folders (`YYYY/MM/YYYY-MM-DD`) reads its own structure; failing that, the file's
+ * basename is parsed with the format's last segment, so notes filed into sub-folders by hand, or
+ * left flat after the format gained folders, still count. That last segment must name the year,
+ * or a basename like `15` would land on the current month.
+ */
+export function dailyNoteDate(folder: string, format: string, path: string, parse: ParseDate): string | null {
+	const name = dailyNoteName(folder, path);
+	if (name === null) return null;
+	const fullFormat = format.replace(/^\/+|\/+$/g, '');
+	const whole = parse(name, fullFormat);
+	if (whole !== null) return whole;
+	const lastFormat = fullFormat.split('/').pop() ?? '';
+	const basename = name.split('/').pop() ?? '';
+	if (lastFormat === fullFormat && basename === name) return null;
+	if (!/[YgGXx]/.test(withoutLiterals(lastFormat))) return null;
+	return parse(basename, lastFormat);
+}
+
+/** The basename-only half of `dailyNoteDate`, for spotting daily notes outside their folder. */
+export function basenameDate(format: string, path: string, parse: ParseDate): string | null {
+	if (!path.endsWith('.md')) return null;
+	const lastFormat = format.replace(/^\/+|\/+$/g, '').split('/').pop() ?? '';
+	if (!/[YgGXx]/.test(withoutLiterals(lastFormat))) return null;
+	const basename = path.normalize('NFC').slice(0, -'.md'.length).split('/').pop() ?? '';
+	return parse(basename, lastFormat);
+}
+
+/**
+ * Whether `format` writes words of the app language (month or weekday names, `Do`, AM/PM). Such a
+ * note name only parses back in the language it was created in, so the same vault opened with
+ * Obsidian in another language does not see those notes; the core plugin has the same limit.
+ */
+export function isLocaleDependent(format: string): boolean {
+	return /MMM|dd|Do|Mo|Qo|wo|Wo|DDDo|[Aa]/.test(withoutLiterals(format));
+}
+
+function withoutLiterals(format: string): string {
+	return format.replace(/\[[^\]]*\]/g, '');
 }
 
 /**
@@ -28,7 +92,7 @@ export function fillDailyTemplate(
 	formatTime: (format?: string) => string,
 ): string {
 	return content
-		.replace(/{{\s*title\s*}}/gi, title)
+		.replace(/{{\s*title\s*}}/gi, () => title)
 		.replace(/{{\s*(date|time)\s*(?::\s*([^}]*?))?\s*}}/gi, (_match, kind: string, format?: string) => {
 			const fmt = format?.trim() || undefined;
 			return kind.toLowerCase() === 'date' ? formatDate(fmt) : formatTime(fmt);

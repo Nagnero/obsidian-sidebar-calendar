@@ -2,11 +2,12 @@ import { EditorView } from '@codemirror/view';
 import { debounce, Editor, MarkdownView, Menu, Notice, Plugin, TAbstractFile, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
 import { VIEW_TYPE_SIDEBAR_CALENDAR } from './constants';
 import { sanitizeSettings, SidebarCalendarSettings, SidebarCalendarSettingTab } from './settings';
-import { activeKinds, Kind, reconcileKinds } from './settingsData';
+import { activeKinds, Kind, kindsTemplate, reconcileKinds } from './settingsData';
 import { DayKey, todayKey } from './date/dayKey';
-import { DailyNotes, TemplateHeadings } from './data/DailyNotes';
+import { DailyNotes, errorText, TemplateHeadings } from './data/DailyNotes';
+import { assertEditable, createEditQueue } from './data/editQueue';
 import { EventStore } from './data/EventStore';
-import { parseSchedule, putEntry, ScheduleRules, setEntryEnd, setEntryTask, takeEntry } from './data/parseSchedule';
+import { appendScheduleLine, NewEntry, parseSchedule, putEntry, ScheduleRules, setEntryEnd, setEntryTask, takeEntry } from './data/parseSchedule';
 import type { CalendarEvent } from './types';
 import { appLocale, CalendarView } from './ui/CalendarView';
 import { DurationModal } from './ui/DurationModal';
@@ -19,10 +20,20 @@ export default class SidebarCalendarPlugin extends Plugin {
 	settings!: SidebarCalendarSettings;
 	eventStore!: EventStore;
 	dailyNotes!: DailyNotes;
-	/** The tail of the queue of entry edits; see `queue`. */
-	private edits: Promise<void> = Promise.resolve();
-		/** The template as last read by `syncKinds`. */
+	/** Runs entry edits one at a time; a failed one shows a notice. See `createEditQueue`. */
+	private queue = createEditQueue((failure, err) => {
+		console.error(err);
+		new Notice(`${failure}: ${errorText(err)}`);
+	});
+	/**
+	 * The template as last read by `syncKinds`. While it is missing, its H1s are the ones it had
+	 * when last found (`settings.templateH1s`).
+	 */
 	template: TemplateHeadings = { status: 'off', h1s: [] };
+	/** Bumped by every `syncKinds`, so a slower earlier read never overwrites a later one. */
+	private syncGeneration = 0;
+	/** `DailyNotes.signature()` as of the last refresh; null before the first. */
+	private refreshedFor: string | null = null;
 
 	async onload() {
 		await this.loadSettings();
@@ -75,12 +86,11 @@ export default class SidebarCalendarPlugin extends Plugin {
 		}));
 		this.registerAutoRefresh();
 
-		// Open the view on first load; afterwards the workspace layout restores it.
+		// Open the view the first time the plugin runs; afterwards the workspace layout restores it,
+		// and a user who closed it opens it again from the ribbon or the command.
 		this.app.workspace.onLayoutReady(() => {
 			void this.refresh();
-			if (this.app.workspace.getLeavesOfType(VIEW_TYPE_SIDEBAR_CALENDAR).length === 0) {
-				void this.activateView(false);
-			}
+			if (!this.settings.viewOpened) void this.activateView(false);
 		});
 	}
 
@@ -95,9 +105,19 @@ export default class SidebarCalendarPlugin extends Plugin {
 	private registerAutoRefresh(): void {
 		const refresh = debounce(() => void this.refresh(), 300, true);
 		const isMarkdown = (file: TAbstractFile) => file instanceof TFile && file.extension === 'md';
+		// Any file or folder appearing, disappearing or moving can change which notes are daily notes.
+		const vaultChanged = (file: TAbstractFile) => {
+			this.dailyNotes.invalidate();
+			if (isMarkdown(file) || file instanceof TFolder) refresh();
+		};
 
 		// Not reset by each keystroke, so the calendar keeps up with continuous typing.
 		const renderEdit = debounce(() => this.refreshViews(), 50);
+		// A pending refresh must not run, and save settings, after the plugin is unloaded.
+		this.register(() => {
+			refresh.cancel();
+			renderEdit.cancel();
+		});
 		this.registerEvent(this.app.workspace.on('editor-change', (editor, { file }) => {
 			const day = file ? this.dailyNotes.dayOf(file) : null;
 			if (file && day !== null && this.eventStore.updateNote(file.path, day, editor.getValue())) renderEdit();
@@ -106,16 +126,30 @@ export default class SidebarCalendarPlugin extends Plugin {
 		this.registerEvent(this.app.metadataCache.on('changed', (file) => {
 			if (this.dailyNotes.dayOf(file) !== null || file.path === this.dailyNotes.templatePath()) refresh();
 		}));
-		this.registerEvent(this.app.vault.on('create', (file) => {
-			if (isMarkdown(file)) refresh();
-		}));
-		this.registerEvent(this.app.vault.on('delete', (file) => {
-			if (isMarkdown(file)) refresh();
-		}));
-		this.registerEvent(this.app.vault.on('rename', (file) => {
+		this.registerEvent(this.app.vault.on('create', vaultChanged));
+		this.registerEvent(this.app.vault.on('delete', vaultChanged));
+		this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
 			// A renamed folder moves its notes without a per-file event.
-			if (isMarkdown(file) || file instanceof TFolder) refresh();
+			vaultChanged(file);
+			this.noticeMovedSetting(file, oldPath);
 		}));
+		// Until the metadata cache has read every file once, `getFileCache` is null for some notes;
+		// one refresh after that catches anything read before it.
+		const resolved = this.app.metadataCache.on('resolved', () => {
+			this.app.metadataCache.offref(resolved);
+			refresh();
+		});
+		this.registerEvent(resolved);
+
+		// The core Daily notes plugin has no event for a change of its folder, format or template, or
+		// for being turned on or off. Comparing its options every two seconds is a string comparison,
+		// catches every way they change (its settings tab, a synced config, another plugin), and
+		// shows the change soon after the settings window closes.
+		this.registerInterval(window.setInterval(() => {
+			if (this.refreshedFor === null || this.dailyNotes.signature() === this.refreshedFor) return;
+			this.dailyNotes.invalidate();
+			refresh();
+		}, 2_000));
 
 		// Move "today" forward when the date changes while Obsidian stays open.
 		let today = todayKey();
@@ -130,6 +164,10 @@ export default class SidebarCalendarPlugin extends Plugin {
 
 	async activateView(reveal = true): Promise<void> {
 		const { workspace } = this.app;
+		if (!this.settings.viewOpened) {
+			this.settings.viewOpened = true;
+			await this.saveData(this.settings);
+		}
 
 		let leaf: WorkspaceLeaf | null =
 			workspace.getLeavesOfType(VIEW_TYPE_SIDEBAR_CALENDAR)[0] ?? null;
@@ -176,7 +214,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 	 */
 	async moveEntry(entry: EntryRef, to: DayKey): Promise<void> {
 		if (to === entry.start) return;
-		await this.queue(async () => {
+		await this.queue(`Could not move "${entry.title}"`, async () => {
 			const rules = this.scheduleRules();
 			const source = await this.noteText(entry.path);
 			const taken = source !== null && this.holds(source, entry) ? takeEntry(source, entry.start, rules, entry.line, to) : null;
@@ -189,10 +227,35 @@ export default class SidebarCalendarPlugin extends Plugin {
 				new Notice('Turn on the core daily notes plugin to move entries.');
 				return;
 			}
-			await this.rewriteNote(target.path, (text) => putEntry(text, taken.block, rules.hiddenSubheading));
+			if (target.path === entry.path) {
+				new Notice(`"${entry.title}" stays where it is: with this daily note format, one note holds both dates.`);
+				return;
+			}
+			// Checked before anything is written, so a note that cannot take the entry never costs it.
+			const targetText = await this.noteText(target.path);
+			if (targetText !== null) assertEditable(target.path, targetText);
+			await this.rewriteNote(target.path, (text) => putEntry(assertEditable(target.path, text), taken.block, rules.hiddenSubheading));
 			await this.rewriteNote(entry.path, (text) =>
 				this.holds(text, entry) ? (takeEntry(text, entry.start, rules, entry.line, to)?.text ?? null) : null,
 			);
+		});
+	}
+
+	/**
+	 * Adds `entry` under the `# kind` section of its start day's note, creating the note if needed:
+	 * an event outside the hidden sub-heading's region, a to-do under it. Goes through the same
+	 * queue and editor-first write as the other edits, so an unsaved edit in the open note is kept
+	 * and the add can be undone there. A failure shows a notice with the title, so it can be retyped.
+	 */
+	async addEntry(entry: NewEntry, kind: string, onCalendar: boolean): Promise<void> {
+		await this.queue(`Could not add "${entry.title}"`, async () => {
+			const note = await this.dailyNotes.noteFor(entry.start);
+			if (!note) {
+				new Notice('Turn on the core daily notes plugin to add entries.');
+				return;
+			}
+			const { hiddenSubheading } = this.settings;
+			await this.rewriteNote(note.path, (text) => appendScheduleLine(assertEditable(note.path, text), kind, entry, hiddenSubheading, onCalendar));
 		});
 	}
 
@@ -218,7 +281,8 @@ export default class SidebarCalendarPlugin extends Plugin {
 			return;
 		}
 		const file = this.app.vault.getFileByPath(path);
-		if (file) await this.app.vault.process(file, (text) => rewrite(text) ?? text);
+		if (!file) throw new Error(`${path} was not found`);
+		await this.app.vault.process(file, (text) => rewrite(text) ?? text);
 	}
 
 	/**
@@ -227,22 +291,12 @@ export default class SidebarCalendarPlugin extends Plugin {
 	 * `editor-change` at once. A closed note is edited on disk.
 	 */
 	async setEntryEnd(entry: EntryRef, end: DayKey): Promise<void> {
-		await this.queue(() => this.rewriteEntryLine(entry, (text) => setEntryEnd(text, entry.start, this.scheduleRules(), entry.line, end)));
+		await this.queue(`Could not change "${entry.title}"`, () => this.rewriteEntryLine(entry, (text) => setEntryEnd(text, entry.start, this.scheduleRules(), entry.line, end)));
 	}
 
 	/** Checks or unchecks `entry`'s task box, by the same write path as `setEntryEnd`. */
 	async setEntryTask(entry: EntryRef, done: boolean): Promise<void> {
-		await this.queue(() => this.rewriteEntryLine(entry, (text) => setEntryTask(text, entry.start, this.scheduleRules(), entry.line, done)));
-	}
-
-	/**
-	 * Runs entry edits one after another. Each one reads the note it changes when it runs, so a
-	 * second edit of the same entry sees the first one's result rather than the line it started from.
-	 */
-	private queue(edit: () => Promise<void>): Promise<void> {
-		const run = this.edits.then(edit);
-		this.edits = run.catch(() => undefined);
-		return run;
+		await this.queue(`Could not change "${entry.title}"`, () => this.rewriteEntryLine(entry, (text) => setEntryTask(text, entry.start, this.scheduleRules(), entry.line, done)));
 	}
 
 	/** Whether `text` still has `entry` on its line; a stale line may now hold another entry or none. */
@@ -287,21 +341,41 @@ export default class SidebarCalendarPlugin extends Plugin {
 	 * Returns whether the kinds or the template changed.
 	 */
 	async syncKinds(): Promise<boolean> {
+		const generation = ++this.syncGeneration;
 		const before = this.template;
-		this.template = await this.dailyNotes.templateHeadings();
-		const kinds = reconcileKinds(this.settings.kinds, this.template.h1s);
-		const kindsChanged = kinds.length !== this.settings.kinds.length || kinds.some((k, i) => k !== this.settings.kinds[i]);
-		if (kindsChanged) {
-			this.settings.kinds = kinds;
-			await this.saveData(this.settings);
+		const read = await this.dailyNotes.templateHeadings();
+		if (generation !== this.syncGeneration) return false;
+		const { settings } = this;
+		let save = false;
+		if (read.status === 'ok' && read.h1s.join('\n') !== settings.templateH1s.join('\n')) {
+			settings.templateH1s = [...read.h1s];
+			save = true;
 		}
+		this.template = kindsTemplate(read, settings.templateH1s);
+		const kinds = reconcileKinds(settings.kinds, this.template.h1s);
+		const kindsChanged = kinds.length !== settings.kinds.length || kinds.some((k, i) => k !== settings.kinds[i]);
+		if (kindsChanged) settings.kinds = kinds;
+		if (save || kindsChanged) await this.saveData(settings);
 		return kindsChanged || before.status !== this.template.status || before.h1s.join('\n') !== this.template.h1s.join('\n');
 	}
 
 	/** Syncs the kinds with the template, then re-reads the daily notes. */
 	async refresh(): Promise<void> {
+		this.refreshedFor = this.dailyNotes.signature();
 		await this.syncKinds();
 		await this.reloadEvents();
+	}
+
+	/**
+	 * Obsidian does not update the core Daily notes options when the folder or template they name
+	 * is renamed, so the calendar would go empty without saying why. Say it once, at the rename.
+	 */
+	private noticeMovedSetting(file: TAbstractFile, oldPath: string): void {
+		if (file instanceof TFolder && oldPath !== '' && oldPath === this.dailyNotes.folder()) {
+			new Notice(`The daily notes folder moved to "${file.path}". Update the folder in Settings → Daily notes so the calendar finds the notes there.`);
+		} else if (file instanceof TFile && this.template.status === 'ok' && oldPath === this.template.path) {
+			new Notice(`The daily notes template moved to "${file.path}". Update the template in Settings → Daily notes.`);
+		}
 	}
 
 	async reloadEvents(): Promise<void> {
@@ -320,3 +394,4 @@ export default class SidebarCalendarPlugin extends Plugin {
 			.filter((view): view is CalendarView => view instanceof CalendarView);
 	}
 }
+

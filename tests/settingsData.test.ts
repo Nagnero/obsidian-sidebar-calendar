@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NAMED_COLORS } from '../src/kindColor';
-import { activeKinds, DEFAULT_SETTINGS, Kind, reconcileKinds, sanitizeSettings } from '../src/settingsData';
+import { activeKinds, DEFAULT_SETTINGS, kindsTemplate, Kind, reconcileKinds, sanitizeSettings } from '../src/settingsData';
 
 test('missing or broken data gives the defaults', () => {
 	for (const raw of [null, undefined, 'x', 42, []]) {
@@ -28,6 +28,8 @@ test('valid values are kept', () => {
 		hiddenSubheading: 'Someday',
 		plainItems: true,
 		showOverdue: false,
+		templateH1s: ['업무', 'Journaling', '개인'],
+		viewOpened: true,
 	};
 	assert.deepEqual(sanitizeSettings(raw), raw);
 });
@@ -183,4 +185,20 @@ test('overdue to-dos show unless turned off', () => {
 	assert.equal(sanitizeSettings({}).showOverdue, true);
 	assert.equal(sanitizeSettings({ showOverdue: false }).showOverdue, false);
 	assert.equal(sanitizeSettings({ showOverdue: 'no' }).showOverdue, true);
+});
+
+test('saved template headings are trimmed, deduplicated and cleaned of non-strings', () => {
+	assert.deepEqual(sanitizeSettings({ templateH1s: [' 업무 ', '업무', 3, '', '개인'] }).templateH1s, ['업무', '개인']);
+	assert.deepEqual(sanitizeSettings({ templateH1s: 'nope' }).templateH1s, []);
+});
+
+test('a missing template keeps the headings it last had, so entries stay on the calendar', () => {
+	assert.deepEqual(kindsTemplate({ status: 'missing', path: 'Templates/Daily', h1s: [] }, ['업무', '개인']), {
+		status: 'missing',
+		path: 'Templates/Daily',
+		h1s: ['업무', '개인'],
+	});
+	assert.deepEqual(kindsTemplate({ status: 'ok', path: 'T.md', h1s: ['업무'] }, ['개인']).h1s, ['업무']);
+	assert.deepEqual(kindsTemplate({ status: 'off', h1s: [] }, ['개인']).h1s, []);
+	assert.deepEqual(kindsTemplate({ status: 'no-template', h1s: [] }, ['개인']).h1s, []);
 });

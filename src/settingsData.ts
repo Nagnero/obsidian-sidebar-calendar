@@ -44,6 +44,13 @@ export interface SidebarCalendarSettings {
 	plainItems: boolean;
 	/** On today, list the open to-dos of earlier days. */
 	showOverdue: boolean;
+	/**
+	 * The template's H1s when it was last read. While the template cannot be found (moved, renamed,
+	 * not synced yet) these stand in for it, so the calendar keeps showing entries.
+	 */
+	templateH1s: string[];
+	/** The calendar has been opened once; later it opens only when the user asks. */
+	viewOpened: boolean;
 }
 
 export const DEFAULT_SETTINGS: SidebarCalendarSettings = {
@@ -60,6 +67,8 @@ export const DEFAULT_SETTINGS: SidebarCalendarSettings = {
 	hiddenSubheading: 'To do',
 	plainItems: false,
 	showOverdue: true,
+	templateH1s: [],
+	viewOpened: false,
 };
 
 export const MIN_LANES = 1;
@@ -103,6 +112,10 @@ export function sanitizeSettings(raw: unknown): SidebarCalendarSettings {
 		hiddenSubheading: sanitizeSubheading(data.hiddenSubheading),
 		plainItems: typeof data.plainItems === 'boolean' ? data.plainItems : d.plainItems,
 		showOverdue: typeof data.showOverdue === 'boolean' ? data.showOverdue : d.showOverdue,
+		templateH1s: Array.isArray(data.templateH1s)
+			? [...new Set(data.templateH1s.filter((h): h is string => typeof h === 'string' && h.trim() !== '').map((h) => h.trim()))]
+			: [],
+		viewOpened: data.viewOpened === true,
 	};
 }
 
@@ -128,6 +141,15 @@ export function reconcileKinds(stored: readonly Kind[], templateH1s: readonly st
 /** The enabled kinds that the template has, in template order. These are what gets read and offered. */
 export function activeKinds(kinds: readonly Kind[], templateH1s: readonly string[]): Kind[] {
 	return templateH1s.flatMap((name) => kinds.filter((k) => k.name === name && k.enabled).slice(0, 1));
+}
+
+/**
+ * The template as kinds are read from it. While the template cannot be found, the H1s it had when
+ * last read stand in for its own, so the calendar keeps showing entries and the settings tab does
+ * not take every kind for a deleted one. A template that is off or unset has none.
+ */
+export function kindsTemplate<T extends { status: string; h1s: readonly string[] }>(template: T, lastH1s: readonly string[]): T {
+	return template.status === 'missing' ? { ...template, h1s: [...lastH1s] } : template;
 }
 
 /** A sub-heading name as typed, without surrounding spaces or leading `#`s; empty gives the default. */

@@ -2,6 +2,31 @@
 
 A monthly calendar for the Obsidian sidebar. Your schedule lives in your daily notes, and entries that span several days are drawn as colored bars across the date cells. Requires the core **Daily notes** plugin with a template.
 
+## Requirements
+
+- Obsidian 1.7.2 or later, desktop or mobile.
+- The core **Daily notes** plugin turned on (Settings → Core plugins), with a **Template file location** set to a note that has at least one H1 heading. The calendar uses that plugin's **Date format**, **New file location** and **Template file location**; it has no folder or format settings of its own.
+
+The plugin reads those three options from the core plugin's own settings, which Obsidian does not expose as public API. Nothing else is read or changed outside your daily notes, and the plugin makes no network requests.
+
+## Installation
+
+### Manual
+
+1. Open the [latest release](https://github.com/Nagnero/obsidian-sidebar-calendar/releases/latest) and download `main.js`, `manifest.json` and `styles.css`.
+2. In your vault, create the folder `.obsidian/plugins/sidebar-calendar/` and put the three files in it. (`.obsidian` is hidden on macOS and Linux; on mobile, use a file manager or a sync app that shows it.)
+3. Restart Obsidian, or reload the plugin list, then turn on **Sidebar Calendar** under Settings → Community plugins.
+
+To update, replace the three files with the ones from a newer release.
+
+### BRAT
+
+1. Install and turn on **BRAT** from Settings → Community plugins → Browse.
+2. Run the command **BRAT: Add a beta plugin for testing**, enter `https://github.com/Nagnero/obsidian-sidebar-calendar`, and pick the latest version.
+3. Turn on **Sidebar Calendar** under Settings → Community plugins. BRAT keeps it updated.
+
+The calendar opens in the right sidebar. Use the calendar icon in the ribbon, or the command **Open calendar**, to bring it back after closing it.
+
 ## Schedule in daily notes
 
 The calendar reads the H1 headings of your core **Daily notes** template as kinds of entries. For example, with this template:
@@ -53,6 +78,31 @@ To add an entry from the calendar, drag across days or double-click a day, pick 
 To make an entry last several days, drag the right edge of its bar (where the entry ends) to another day; Escape cancels. Or right-click its bar, its entry in the list, or its line in the daily note, choose **Change duration…**, and set the number of days with the field or `−` and `+`, a chip (**1 day** to **1 week**), or the end date, then click **Apply** or press Enter. The `~MM-DD` at the end of the line is written, changed or removed for you. In a note that is open, the change goes through the editor, so you can undo it there.
 
 The sort and filter button at the right of the list header orders the selected day's entries by **Start date** (the default: earlier start first, longer entries first, then title), **Note order** (as written in the daily notes), **Unchecked first** (open tasks, then plain items, then done tasks), or **Kind** (the template's heading order). The choice is saved and affects only the list, not the bars. Uncheck **Show completed** in the same menu to hide done tasks from both the list and the calendar; the choice is saved.
+
+## Mobile and touch
+
+Everything works on Obsidian for iOS, iPadOS and Android. Touch differs from the mouse only in how a gesture starts, so a swipe still scrolls the pane:
+
+- **Add an entry:** touch and hold a day for half a second, then drag across days and lift. Holding a day and lifting without moving adds an entry for that day (double-tap is not reliable on touch screens).
+- **Move an entry:** touch and hold its bar or its row in the list, then drag it to another day.
+- **Open an entry's menu** (**Change duration…**, **Move to date…**): touch and hold its bar or row and lift without moving.
+- **Change how long an entry lasts:** drag the right end of its bar; it moves at once, without a hold. The menu's **Change duration…** is easier on a narrow bar.
+- Tapping a day or an entry works as a click does on desktop. Week-by-week scrolling with the mouse wheel has no touch gesture; use the arrows in the header.
+
+## Troubleshooting
+
+### The calendar is empty after moving my daily notes or the template
+
+The calendar finds your notes and kinds through the core **Daily notes** settings only, so they must agree with where the files are now:
+
+1. Open Settings → **Daily notes** and check **New file location**. It must be the folder that holds your daily notes (sub-folders inside it count too). Folder names are case-sensitive: `daily` does not match a folder named `Daily`. The calendar shows a warning when the folder is missing (and where notes named like daily notes are), or when only its case differs; in that case new entries go into the existing folder rather than a second one. Notes outside that folder are never read. Renaming the folder in Obsidian does not update this option, so the plugin shows a notice when you do.
+2. Check **Date format**. Each note's file name must match it exactly, for example `2026-12-03` for `YYYY-MM-DD`. If the format contains day or month names (`ddd`, `MMMM`), the names must be in Obsidian's current language.
+3. Check **Template file location**. If you moved or renamed the template, point this option at it again. While the template cannot be found, the calendar keeps using the kinds it last read from it and shows a warning; nothing is deleted.
+4. The calendar picks up changes to these settings within a couple of seconds. If it still looks stale, run the command **Reload events**.
+
+### An entry I added did not appear, or a note was not written
+
+The plugin refuses to edit a note whose structure it cannot read safely, such as one with an unclosed code block (` ``` `) or unclosed front matter (`---`), and shows a notice instead. Fix the note and try again. If a note for that day already exists in a sub-folder, the entry is written there rather than into a new note.
 
 ## Development
 

@@ -24,7 +24,10 @@ function fromUtcMs(ms: number): DayKey {
 
 /** Builds a key from a year and a 1-based month and day, normalizing overflow (e.g. day 0). */
 export function makeDayKey(year: number, month: number, day: number): DayKey {
-	return fromUtcMs(Date.UTC(year, month - 1, day));
+	// `Date.UTC` reads years 0-99 as 1900-1999, so the year is set on its own.
+	const date = new Date(0);
+	date.setUTCFullYear(year, month - 1, day);
+	return fromUtcMs(date.getTime());
 }
 
 /** Returns the key if `value` is a real `YYYY-MM-DD` date, otherwise null. Rejects e.g. 2026-02-30. */

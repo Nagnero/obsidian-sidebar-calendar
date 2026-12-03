@@ -1,0 +1,147 @@
+/**
+ * Just enough of the `obsidian` module for `DailyNotes`, with a vault that behaves the way
+ * Obsidian's does as far as these tests need: lookups by exact path, `create`/`createFolder` that
+ * throw when the path exists or its parent folder does not, and optionally a case-insensitive
+ * file system (Windows, macOS) that also refuses a name differing only in case.
+ */
+import moment from 'moment';
+
+export { moment };
+
+export function normalizePath(path: string): string {
+	const p = path.replace(/[\\/]+/g, '/').replace(/^\/+|\/+$/g, '').replace(/[\u00A0\u202F]/g, ' ').normalize('NFC');
+	return p === '' ? '/' : p;
+}
+
+export const notices: string[] = [];
+
+export class Notice {
+	constructor(message: string) {
+		notices.push(message);
+	}
+}
+
+export class TAbstractFile {
+	parent: TFolder | null = null;
+	constructor(public path: string) {}
+	get name(): string {
+		return this.path.slice(this.path.lastIndexOf('/') + 1);
+	}
+}
+
+export class TFile extends TAbstractFile {
+	get extension(): string {
+		return this.name.includes('.') ? this.name.slice(this.name.lastIndexOf('.') + 1) : '';
+	}
+	get basename(): string {
+		return this.name.includes('.') ? this.name.slice(0, this.name.lastIndexOf('.')) : this.name;
+	}
+}
+
+export class TFolder extends TAbstractFile {
+	children: TAbstractFile[] = [];
+}
+
+export class App {}
+
+interface MockOptions {
+	files: Record<string, string>;
+	folders?: string[];
+	daily?: { folder?: string; format?: string; template?: string } | null;
+	insensitiveFs?: boolean;
+	/** Paths whose read throws, like a file a sync service has not downloaded. */
+	unreadable?: string[];
+}
+
+export function mockApp(opts: MockOptions) {
+	const root = new TFolder('');
+	const byPath = new Map<string, TAbstractFile>([['', root]]);
+	const contents = new Map<string, string>();
+	const log: string[] = [];
+
+	const clash = (path: string) =>
+		opts.insensitiveFs === true && [...byPath.keys()].some((p) => p !== '' && p.toLowerCase() === path.toLowerCase());
+	const parentOf = (path: string) => {
+		const parent = byPath.get(path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
+		return parent instanceof TFolder ? parent : null;
+	};
+	const add = (node: TAbstractFile) => {
+		const parent = parentOf(node.path);
+		if (!parent) throw new Error(`ENOENT: no folder for ${node.path}`);
+		node.parent = parent;
+		parent.children.push(node);
+		byPath.set(node.path, node);
+	};
+	const addFolderTree = (path: string) => {
+		const parts = path.split('/');
+		for (let i = 1; i <= parts.length; i++) {
+			const p = parts.slice(0, i).join('/');
+			if (!byPath.has(p)) add(new TFolder(p));
+		}
+	};
+	for (const folder of opts.folders ?? []) addFolderTree(folder);
+	for (const [path, text] of Object.entries(opts.files)) {
+		if (path.includes('/')) addFolderTree(path.slice(0, path.lastIndexOf('/')));
+		add(new TFile(path));
+		contents.set(path, text);
+	}
+
+	const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
+	const vault = {
+		getRoot: () => root,
+		getAbstractFileByPath: (path: string) => byPath.get(path) ?? null,
+		getFileByPath: (path: string) => {
+			const file = byPath.get(path);
+			return file instanceof TFile ? file : null;
+		},
+		getMarkdownFiles: () => [...byPath.values()].filter((f): f is TFile => f instanceof TFile && f.extension === 'md'),
+		async createFolder(path: string) {
+			await tick();
+			if (byPath.has(path) || clash(path)) throw new Error('Folder already exists.');
+			add(new TFolder(path));
+			log.push(`mkdir ${path}`);
+		},
+		async create(path: string, text: string) {
+			await tick();
+			if (byPath.has(path) || clash(path)) throw new Error('File already exists.');
+			const file = new TFile(path);
+			add(file);
+			contents.set(path, text);
+			log.push(`create ${path}`);
+			return file;
+		},
+		async read(file: TFile) {
+			if (opts.unreadable?.includes(file.path)) throw new Error('EACCES');
+			return contents.get(file.path) ?? '';
+		},
+		async cachedRead(file: TFile) {
+			return contents.get(file.path) ?? '';
+		},
+		async process(file: TFile, fn: (text: string) => string) {
+			const next = fn(contents.get(file.path) ?? '');
+			contents.set(file.path, next);
+			return next;
+		},
+	};
+	const metadataCache = {
+		getFirstLinkpathDest: (link: string) => {
+			const file = byPath.get(link.endsWith('.md') ? link : `${link}.md`);
+			return file instanceof TFile ? file : null;
+		},
+	};
+	const state = { daily: opts.daily === undefined ? {} : opts.daily };
+	const app = {
+		vault,
+		metadataCache,
+		internalPlugins: {
+			getPluginById: (id: string) =>
+				id === 'daily-notes' ? { enabled: state.daily !== null, instance: { options: { ...state.daily } } } : null,
+		},
+	};
+	/** Adds a file behind the app's back, as sync or the core plugin would. */
+	const addFile = (path: string, text: string) => {
+		add(new TFile(path));
+		contents.set(path, text);
+	};
+	return { app, vault, contents, log, addFile, setDaily: (next: MockOptions['daily']) => (state.daily = next ?? null) };
+}

@@ -33,8 +33,11 @@ export interface DayListHandlers {
 	onOpenEvent: (event: CalendarEvent, evt: MouseEvent) => void;
 	onEventMenu: (event: CalendarEvent, evt: MouseEvent) => void;
 	onToggleTask: (event: CalendarEvent, done: boolean) => void;
-	/** A press on a row, which may become a drag onto a day of the calendar. */
-	onStartMove: (event: CalendarEvent, evt: PointerEvent) => void;
+	/**
+	 * A press on a row, which may become a drag onto a day of the calendar. `onMenu` opens the
+	 * entry's menu when a touch hold is released without dragging.
+	 */
+	onStartMove: (event: CalendarEvent, evt: PointerEvent, onMenu: (evt: MouseEvent) => void) => void;
 	onMoveToToday: (event: CalendarEvent) => void;
 	onSort: (sort: ListSort) => void;
 	onShowDone: (showDone: boolean) => void;
@@ -94,7 +97,7 @@ function renderItems(
 		const item = list.createDiv({ cls: 'sidebar-calendar__event-item', attr: { 'data-event': event.id } });
 		if (event.task === 'done') item.addClass('is-done');
 		const color = model.colorFor(event);
-		if (color) item.style.setProperty('--sidebar-calendar-bar-color', color);
+		if (color) item.setCssProps({ '--sidebar-calendar-bar-color': color });
 		if (event.onCalendar) {
 			item.createSpan({ cls: 'sidebar-calendar__event-swatch' });
 		} else {
@@ -141,6 +144,6 @@ function renderItems(
 			toToday.addEventListener('pointerdown', (evt) => evt.stopPropagation());
 		}
 		item.addEventListener('contextmenu', (evt) => handlers.onEventMenu(event, evt));
-		item.addEventListener('pointerdown', (evt) => handlers.onStartMove(event, evt));
+		item.addEventListener('pointerdown', (evt) => handlers.onStartMove(event, evt, (at) => handlers.onEventMenu(event, at)));
 	}
 }
