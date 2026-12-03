@@ -7,7 +7,7 @@ A monthly calendar in the [Obsidian](https://obsidian.md) sidebar for the schedu
 ![Daily note and the calendar side by side](docs/images/overview.png)
 
 > [!NOTE]
-> **Beta (0.1).** Desktop only. Tested on Windows and Linux with Obsidian 1.14. Please report problems in [Issues](https://github.com/Nagnero/obsidian-sidebar-calendar/issues).
+> **Beta (0.2).** Tested on desktop (Windows and Linux, Obsidian 1.14 and 1.15). Touch support on mobile is new and experimental. Please report problems in [Issues](https://github.com/Nagnero/obsidian-sidebar-calendar/issues).
 
 - [Features](#features)
 - [Quick start](#quick-start)
@@ -66,7 +66,7 @@ Each top-level heading of the template (an H1 like `# Work`) is a **kind**. Unde
 
 ### Add an entry
 
-Drag across days, or double-click one. Pick a kind and **Event** or **To do**, type a title, and press Enter. A daily note that does not exist yet is created from your template.
+Drag across days, or double-click one. Pick a kind and **Event** or **To do**, type a title, and press Enter. A daily note that does not exist yet is created from your template. In the template, `{{date}}` and `{{date:FORMAT}}` give that note's own date (the core plugin gives the current date, which is the same for the only note it creates, today's).
 
 <img src="docs/images/add.png" width="560" alt="Adding an entry">
 
@@ -138,7 +138,7 @@ Changes to a note that is open go through its editor, so Ctrl+Z works there. Mov
 
 ### Does it work on mobile?
 
-Not yet. Mobile support will come after the desktop version is stable.
+Experimentally, since 0.2. See [Mobile and touch](#mobile-and-touch).
 
 ### Does it sync with Google Calendar or other calendars?
 
@@ -163,6 +163,33 @@ BRAT installs new releases for you.
 ### From the community plugins
 
 The plugin is not in the community plugins list yet. It will be submitted after the beta. Once it is accepted, search for **Sidebar Calendar** under **Settings → Community plugins → Browse**.
+
+## Mobile and touch
+
+Touch support is new in 0.2 and has not been tested much on real devices yet; please report problems in Issues. Touch differs from the mouse only in how a gesture starts, so a swipe still scrolls the pane:
+
+- **Add an entry:** touch and hold a day for half a second, then drag across days and lift. Holding a day and lifting without moving adds an entry for that day (double-tap is not reliable on touch screens).
+- **Move an entry:** touch and hold its bar or its row in the list, then drag it to another day.
+- **Open an entry's menu** (**Change duration…**, **Move to date…**): touch and hold its bar or row and lift without moving.
+- **Change how long an entry lasts:** drag the right end of its bar; it moves at once, without a hold. The menu's **Change duration…** is easier on a narrow bar.
+- Tapping a day or an entry works as a click does on desktop. Week-by-week scrolling with the mouse wheel has no touch gesture; use the arrows in the header.
+
+## Troubleshooting
+
+### The calendar is empty after moving my daily notes or the template
+
+The calendar finds your notes and kinds through the core **Daily notes** settings only, so they must agree with where the files are now. When something does not, a warning at the top of the calendar says what; click its title to fold it.
+
+1. Check that the core **Daily notes** plugin is on (Settings → **Core plugins**). While it is off, the calendar reads nothing and says so.
+2. Open Settings → **Daily notes** and check **New file location**. It must be the folder that holds your daily notes (sub-folders inside it count too). Folder names are case-sensitive: `daily` does not match a folder named `Daily`. The calendar shows a warning when the folder is missing (and where notes named like daily notes are), or when only its case differs; in that case new entries go into the existing folder rather than a second one. Notes outside that folder are never read. Renaming the folder in Obsidian does not update this option, so the plugin shows a notice when you do. Like the core plugin, the calendar never creates this folder: while it is missing, adding an entry is refused with a notice naming it, so create the folder or fix the option first. Folders a nested format adds inside it (`YYYY/MM/…`) are created as needed, as the core plugin does.
+3. With the option left empty, daily notes go where the core plugin puts them: Obsidian's **Default location for new notes** (Settings → Files and links) when that is a folder that exists, otherwise the vault root. Since other notes share that place, only notes at exactly the path the format gives count there, not ones in its sub-folders; `Meetings/2026-12-03.md` is not a daily note then.
+4. Check **Date format**. Each note's file name must match it exactly, for example `2026-12-03` for `YYYY-MM-DD`. If the format contains day or month names (`ddd`, `MMMM`), the names must be in Obsidian's current language. Like the core plugin, the calendar does not read notes named in a previous format or in another language, but it counts them in a warning and refuses to add an entry to their day (with a notice naming the note), so that day never gets a second note. Set the format back, or rename those notes. Swapping `DD-MM-YYYY` and `MM-DD-YYYY` cannot be detected: old notes are then read as other dates, as in the core plugin.
+5. Check **Template file location**. If you moved or renamed the template, point this option at it again. While the template cannot be found, the calendar keeps using the kinds it last read from it and shows a warning; nothing is deleted.
+6. The calendar picks up changes to these settings within a couple of seconds. If it still looks stale, run the command **Reload events**.
+
+### An entry I added or changed did not appear, or a note was not written
+
+Every edit that cannot be made shows a notice saying why. The plugin refuses to edit a note whose structure it cannot read safely, such as one with an unclosed code block (` ``` ` or `~~~`) or unclosed front matter (`---`). A line like ` ```npm test``` failed ` is inline code, not a code block, and does not count. If the note changed since the calendar drew the entry (a sync arrived, or you edited the line), the edit is refused; try again. If a move finds its source changed before it can remove the entry, the entry ends up in both notes and a notice tells you to remove one. If a note for that day already exists in a sub-folder, the entry is written there rather than into a new note.
 
 ## Development
 

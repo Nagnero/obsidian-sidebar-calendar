@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { dailyNotesWarnings, WARNING_STRINGS } from '../src/i18n';
+
+const en = WARNING_STRINGS.en;
+const both = { template: true, localeFormat: true };
+
+test('a missing folder points to the core settings and to where the notes seem to be', () => {
+	const [warning] = dailyNotesWarnings({ status: 'ok', path: 'T.md', h1s: [] }, [
+		{ kind: 'folder-missing', folder: 'Daily', caseVariant: null, elsewhere: 'Journal' },
+	], en, both);
+	assert.match(warning ?? '', /"Daily" does not exist/);
+	assert.match(warning ?? '', /Settings → Daily notes/);
+	assert.match(warning ?? '', /in "Journal"/);
+});
+
+test('a folder that differs in case says where new entries go', () => {
+	const warnings = dailyNotesWarnings({ status: 'no-template', h1s: [] }, [
+		{ kind: 'folder-missing', folder: 'Daily', caseVariant: 'daily', elsewhere: 'daily' },
+	], en, both);
+	assert.equal(warnings.length, 1);
+	assert.match(warnings[0] ?? '', /entries you add go into "daily"/);
+});
+
+test('the calendar shows the template warning; the settings tab shows the format caveat instead', () => {
+	const template = { status: 'missing', path: 'Templates/Daily', h1s: ['Work'] } as const;
+	const issues = [{ kind: 'locale-format', format: 'YYYY-MM-DD ddd' }] as const;
+	const view = dailyNotesWarnings(template, issues, en, { template: true, localeFormat: false });
+	const settings = dailyNotesWarnings(template, issues, en, { template: false, localeFormat: true });
+	assert.equal(view.length, 1);
+	assert.match(view[0] ?? '', /"Templates\/Daily" was not found/);
+	assert.equal(settings.length, 1);
+	assert.match(settings[0] ?? '', /"YYYY-MM-DD ddd" has month or weekday names/);
+});
+
+test('every warning exists in Korean too, and nothing is shown when all is well', () => {
+	const template = { status: 'missing', path: 'T', h1s: [] } as const;
+	const issues = [
+		{ kind: 'folder-missing', folder: '', caseVariant: null, elsewhere: '' },
+		{ kind: 'locale-format', format: 'MMM' },
+	] as const;
+	assert.equal(dailyNotesWarnings(template, issues, WARNING_STRINGS.ko, both).length, 3);
+	assert.deepEqual(dailyNotesWarnings({ status: 'ok', path: 'T.md', h1s: [] }, [], en, both), []);
+});
+
+test('notes the current format does not match are counted, with an example, in the calendar and the settings tab', () => {
+	const issues = [{ kind: 'unrecognized-notes', folder: 'Daily', format: 'YYYY.MM.DD', count: 3, example: 'Daily/2026-10-15.md' }] as const;
+	const ok = { status: 'ok', path: 'T.md', h1s: [] } as const;
+	const [view] = dailyNotesWarnings(ok, issues, en, { template: true, localeFormat: false });
+	assert.match(view ?? '', /3 notes in "Daily" \(such as "Daily\/2026-10-15\.md"\)/);
+	assert.match(view ?? '', /"YYYY\.MM\.DD"/);
+	assert.match(view ?? '', /Settings → Daily notes/);
+	assert.equal(dailyNotesWarnings(ok, issues, en, { template: false, localeFormat: true }).length, 1);
+	assert.match(dailyNotesWarnings(ok, issues, WARNING_STRINGS.ko, both)[0] ?? '', /3개/);
+});
+
+test('core Daily notes turned off is explained on the calendar, in English and Korean; the settings tab has its own row for it', () => {
+	const off = { status: 'off', h1s: [] } as const;
+	const view = { template: true, localeFormat: false };
+	assert.match(dailyNotesWarnings(off, [], en, view)[0] ?? '', /Daily notes plugin is turned off.*Settings → Core plugins/);
+	assert.match(dailyNotesWarnings(off, [], WARNING_STRINGS.ko, view)[0] ?? '', /코어 플러그인/);
+	assert.deepEqual(dailyNotesWarnings(off, [], en, { template: false, localeFormat: true }), []);
+});

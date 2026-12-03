@@ -7,7 +7,7 @@ import { EventStore } from '../src/data/EventStore';
 const KINDS = ['업무'];
 
 /** A vault of daily notes named `<day>.md`, some open in an editor, with reads that wait for `release`. */
-function fakeVault(saved: Record<string, string>) {
+function fakeVault(saved: Record<string, string>, uncached: readonly string[] = []) {
 	const editors: Record<string, string> = {};
 	let release = () => {};
 	const gate = new Promise<void>((resolve) => (release = resolve));
@@ -21,7 +21,7 @@ function fakeVault(saved: Record<string, string>) {
 			},
 		},
 		metadataCache: {
-			getFileCache: (file: { path: string }) => ({
+			getFileCache: (file: { path: string }) => uncached.includes(file.path) ? null : ({
 				headings: [...(saved[file.path] ?? '').matchAll(/^# (.+)$/gm)].map((m) => ({ level: 1, heading: m[1] ?? '' })),
 			}),
 		},
@@ -84,4 +84,24 @@ test('a reload that started before an edit does not undo it', async () => {
 	release();
 	await reloading;
 	assert.deepEqual(titles(store), ['Report:done']);
+});
+
+test('a note the metadata cache has not read yet is read anyway, and one without a kind is skipped', async () => {
+	const { store, release } = fakeVault({
+		'2026-10-20.md': '# 업무\n- [ ] Report\n',
+		'2026-10-21.md': '# Other\n- [ ] Hidden\n',
+	}, ['2026-10-20.md']);
+	release();
+	await store.reload();
+	assert.deepEqual(titles(store), ['Report:open']);
+});
+
+test('reload reads a note whose heading the cache reports decomposed (NFD), or reports no heading for after a BOM', async () => {
+	const { store, release } = fakeVault({
+		'2026-10-20.md': `# ${'업무'.normalize('NFD')}\n- [ ] Dentist\n`,
+		'2026-10-21.md': '﻿# 업무\n- [ ] Bom\n',
+	});
+	release();
+	await store.reload();
+	assert.deepEqual(titles(store), ['Dentist:open', 'Bom:open']);
 });

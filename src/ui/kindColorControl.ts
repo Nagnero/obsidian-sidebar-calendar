@@ -94,7 +94,7 @@ export function renderKindColorControl(
 
 function paint(el: HTMLElement, color: KindColor): void {
 	const css = kindColorCss(color);
-	if (css) el.style.setProperty(COLOR_VAR, css);
+	if (css) el.setCssProps({ [COLOR_VAR]: css });
 	else el.style.removeProperty(COLOR_VAR);
 }
 

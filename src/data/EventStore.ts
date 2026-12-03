@@ -2,7 +2,7 @@ import type { App, MarkdownView } from 'obsidian';
 import type { DayKey } from '../date/dayKey';
 import type { CalendarEvent } from '../types';
 import type { DailyNotes } from './DailyNotes';
-import { parseSchedule, ScheduleRules } from './parseSchedule';
+import { parseSchedule, sameName, ScheduleRules } from './parseSchedule';
 import { compareByStart } from './sortEntries';
 
 const LOG_PREFIX = '[Sidebar Calendar]';
@@ -38,9 +38,14 @@ export class EventStore {
 			const day = this.dailyNotes.dayOf(file);
 			return day === null ? [] : [{ file, day }];
 		});
+		// The headings only spare reading notes without a kind section, compared as the parser compares
+		// them. A note the metadata cache has not read yet (a first start, a big vault still being
+		// indexed), or that it reports no heading for (as it may for one after a BOM), is read anyway.
+		const isKind = (heading: string) => rules.kinds.some((kind) => sameName(kind, heading.trim()));
 		const saved = await Promise.all(notes.map(async ({ file }) => {
 			const headings = metadataCache.getFileCache(file)?.headings ?? [];
-			return headings.some((h) => h.level === 1 && rules.kinds.includes(h.heading.trim())) ? vault.cachedRead(file) : null;
+			const skip = headings.length > 0 && !headings.some((h) => h.level === 1 && isKind(h.heading));
+			return skip ? null : vault.cachedRead(file);
 		}));
 		if (generation !== this.generation) return;
 
