@@ -132,10 +132,10 @@ test('a date that has a note elsewhere in the folder is written there, not into 
 });
 
 test('two adds to a missing note create it once', async () => {
-	const { notes, log } = setup({ files: {}, daily: { folder: 'Daily' } });
+	const { notes, log } = setup({ files: {}, folders: ['Daily'], daily: { folder: 'Daily' } });
 	const [a, b] = await Promise.all([notes.noteFor('2026-10-15'), notes.noteFor('2026-10-15')]);
 	assert.equal(a, b);
-	assert.deepEqual(log, ['mkdir Daily', 'create Daily/2026-10-15.md']);
+	assert.deepEqual(log, ['create Daily/2026-10-15.md']);
 });
 
 test('a note that appears between the lookup and the create (sync, the core plugin) is reused', async () => {
@@ -156,7 +156,7 @@ test('a create that fails for another reason rejects with the path, for the call
 	await assert.rejects(notes.noteFor('2026-10-15'), /Could not create Daily\/2026-10-15\.md: EPERM/);
 });
 
-test('missing nested folders are created level by level', async () => {
+test('the folders a nested format adds inside the configured folder are created, as the core plugin creates them', async () => {
 	const { notes, log } = setup({ files: {}, folders: ['Daily'], daily: { folder: 'Daily', format: 'YYYY/MM/YYYY-MM-DD' } });
 	assert.equal((await notes.noteFor('2026-10-15'))?.path, 'Daily/2026/10/2026-10-15.md');
 	assert.deepEqual(log, ['mkdir Daily/2026', 'mkdir Daily/2026/10', 'create Daily/2026/10/2026-10-15.md']);
@@ -168,12 +168,12 @@ test('a file in the way of a folder is reported instead of failing obscurely', a
 });
 
 test('a new note is filled from the template; without one it is empty and a notice says why', async () => {
-	const ok = setup({ files: { 'T/Daily.md': '# {{title}}\n# Work\n' }, daily: { folder: 'Daily', template: 'T/Daily' } });
+	const ok = setup({ files: { 'T/Daily.md': '# {{title}}\n# Work\n' }, folders: ['Daily'], daily: { folder: 'Daily', template: 'T/Daily' } });
 	const note = await ok.notes.noteFor('2026-10-15');
 	assert.equal(ok.contents.get(note!.path), '# 2026-10-15\n# Work\n');
 	assert.deepEqual(notices, []);
 
-	const missing = setup({ files: {}, daily: { folder: 'Daily', template: 'T/Gone' } });
+	const missing = setup({ files: {}, folders: ['Daily'], daily: { folder: 'Daily', template: 'T/Gone' } });
 	const empty = await missing.notes.noteFor('2026-10-15');
 	assert.equal(missing.contents.get(empty!.path), '');
 	assert.match(notices[0] ?? '', /template "T\/Gone" was not found/);
@@ -224,10 +224,31 @@ test('a renamed folder whose setting is not updated yet: an add creates nothing,
 	assert.equal((await notes.noteFor('2026-10-20'))?.path, 'Daily/2026-10-20.md');
 });
 
-test('a vault with no daily notes yet gets the configured folder created on the first add', async () => {
+test('like the core plugin, a missing configured folder is never created, even in a vault with no daily notes yet', async () => {
 	const { notes, log } = setup({ files: { 'Ideas.md': '' }, daily: { folder: 'Daily' } });
-	assert.equal((await notes.noteFor('2026-10-15'))?.path, 'Daily/2026-10-15.md');
-	assert.deepEqual(log, ['mkdir Daily', 'create Daily/2026-10-15.md']);
+	await assert.rejects(notes.noteFor('2026-10-15'), /^Error: the daily notes folder "Daily" does not exist, so no note was made\. Fix the folder in Settings → Daily notes, or create "Daily"\.$/);
+	assert.deepEqual(log, []);
+	assert.deepEqual(notes.issues(), [{ kind: 'folder-missing', folder: 'Daily', caseVariant: null, elsewhere: null }]);
+});
+
+test('with the folder option empty, notes go where Obsidian puts new notes, and only the path the format gives counts there', async () => {
+	const files = { 'Inbox/2026-10-15.md': '', 'Inbox/Old/2026-10-16.md': '', '2026-10-17.md': '' };
+	const { notes, log } = setup({ files, daily: { folder: '' }, newFileFolder: 'Inbox' });
+	assert.equal(notes.dayOf(file('Inbox/2026-10-15.md')), '2026-10-15');
+	assert.equal(notes.dayOf(file('Inbox/Old/2026-10-16.md')), null, 'a shared folder: no sub-folders');
+	assert.equal(notes.dayOf(file('2026-10-17.md')), null, 'nor the root');
+	assert.equal(notes.folder(), '', 'no folder of its own to warn about when renamed');
+	assert.equal((await notes.noteFor('2026-10-20'))?.path, 'Inbox/2026-10-20.md');
+	assert.deepEqual(log, ['create Inbox/2026-10-20.md']);
+	// A location for new notes that does not exist means the root, as in Obsidian.
+	const root = setup({ files: { '2026-10-17.md': '' }, daily: { folder: '' }, newFileFolder: 'Gone' });
+	assert.equal(root.notes.dayOf(file('2026-10-17.md')), '2026-10-17');
+});
+
+test('{{date}} is the date of the note, not the day it was created on', async () => {
+	const { notes, contents } = setup({ files: { 'T.md': '{{date}} {{date:DD.MM}}\n' }, folders: ['Daily'], daily: { folder: 'Daily', template: 'T' } });
+	const note = await notes.noteFor('2020-01-02');
+	assert.equal(contents.get(note?.path ?? ''), '2020-01-02 02.01\n');
 });
 
 test('a note named in another app language is not read, but its day gets no second note, and the notes are counted in a warning', async () => {
@@ -272,7 +293,7 @@ test('without a known previous format, a common date name still keeps its day fr
 });
 
 test('{{title}} is the formatted date, folders of a nested format included, as the core plugin fills it', async () => {
-	const { notes, contents } = setup({ files: { 'T.md': '# {{title}}\n' }, daily: { folder: 'Daily', format: 'YYYY/MM/YYYY-MM-DD', template: 'T' } });
+	const { notes, contents } = setup({ files: { 'T.md': '# {{title}}\n' }, folders: ['Daily'], daily: { folder: 'Daily', format: 'YYYY/MM/YYYY-MM-DD', template: 'T' } });
 	const note = await notes.noteFor('2026-10-15');
 	assert.equal(note?.path, 'Daily/2026/10/2026-10-15.md');
 	assert.equal(contents.get(note?.path ?? ''), '# 2026/10/2026-10-15\n');

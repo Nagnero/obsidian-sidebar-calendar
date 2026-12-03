@@ -21,8 +21,16 @@ export type DailyNotesIssue =
 	| { kind: 'unrecognized-notes'; folder: string; format: string; count: number; example: string };
 
 interface DailyNoteOptions {
-	/** Normalized; "" is the vault root. */
+	/**
+	 * Where daily notes go, normalized; "" is the vault root. With the core option empty this is
+	 * where the core plugin puts them: Obsidian's location for new notes (see `newNoteFolder`).
+	 */
 	folder: string;
+	/**
+	 * Whether the folder is the core option itself. A dedicated folder counts notes filed into its
+	 * sub-folders too; the shared location for new notes counts only the path the format gives.
+	 */
+	dedicated: boolean;
 	format: string;
 	template: string;
 }
@@ -71,11 +79,23 @@ export class DailyNotes {
 		if (!plugin?.enabled) return null;
 		const options = plugin.instance?.options ?? {};
 		const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+		const folder = normalizeVaultPath(text(options.folder));
 		return {
-			folder: normalizeVaultPath(text(options.folder)),
+			folder: folder || this.newNoteFolder(),
+			dedicated: folder !== '',
 			format: text(options.format) || DEFAULT_FORMAT,
 			template: text(options.template),
 		};
+	}
+
+	/**
+	 * The folder Obsidian puts new notes in ("" for the root), where the core plugin creates daily
+	 * notes when its folder option is empty: `getNewFileParent("")`, which is the "Default location
+	 * for new notes" when that is a folder that exists, and the root otherwise.
+	 */
+	private newNoteFolder(): string {
+		const parent = (this.app as { fileManager?: Partial<Pick<App['fileManager'], 'getNewFileParent'>> }).fileManager?.getNewFileParent?.('');
+		return parent ? normalizeVaultPath(parent.path) : '';
 	}
 
 	/**
@@ -96,9 +116,10 @@ export class DailyNotes {
 		return this.options() !== null;
 	}
 
-	/** The configured folder ("" is the vault root), or null when the core plugin is off. */
+	/** The folder set in the core options, "" when none is (or the root is), null when the core plugin is off. */
 	folder(): string | null {
-		return this.options()?.folder ?? null;
+		const options = this.options();
+		return options ? (options.dedicated ? options.folder : '') : null;
 	}
 
 	/** The configured date format, or null when the core plugin is off. */
@@ -145,7 +166,7 @@ export class DailyNotes {
 	dayOf(file: TFile): DayKey | null {
 		const options = this.options();
 		if (!options || file.extension !== 'md') return null;
-		const date = dailyNoteDate(options.folder, options.format, file.path, parseStrict);
+		const date = dailyNoteDate(options.folder, options.format, file.path, parseStrict, options.dedicated);
 		return date === null ? null : parseDayKey(date);
 	}
 
@@ -209,9 +230,9 @@ export class DailyNotes {
 		// root): a date has a year and a month or day, so at least four digits, and at the root only
 		// a format with folders reaches into sub-folders.
 		if (name === null || (name.match(/\d/g)?.length ?? 0) < 4) return undefined;
-		if (options.folder === '' && name.includes('/') && !`${options.format}${previous}`.includes('/')) return undefined;
+		if (!options.dedicated && name.includes('/') && !`${options.format}${previous}`.includes('/')) return undefined;
 		const dateIn = (format: string, locale: string | null) =>
-			dailyNoteDate(options.folder, format, file.path, (text, fmt) => parseIn(text, fmt, locale));
+			dailyNoteDate(options.folder, format, file.path, (text, fmt) => parseIn(text, fmt, locale), options.dedicated);
 		const formats = [...(isLocaleDependent(options.format) ? [options.format] : []), ...(previous && previous !== options.format ? [previous] : [])];
 		for (const format of formats) {
 			const current = format === options.format ? null : dateIn(format, null);
@@ -237,7 +258,7 @@ export class DailyNotes {
 
 	private findIssues(options: DailyNoteOptions, files: readonly TFile[]): DailyNotesIssue[] {
 		const issues: DailyNotesIssue[] = [];
-		if (options.folder && !(this.lookup(options.folder, false) instanceof TFolder)) {
+		if (options.dedicated && !(this.lookup(options.folder, false) instanceof TFolder)) {
 			const variant = this.lookup(options.folder, true);
 			issues.push({
 				kind: 'folder-missing',
@@ -274,9 +295,9 @@ export class DailyNotes {
 	 * for one day. Null when core daily notes is off. Throws, so the caller shows why, when the note
 	 * cannot be created, and instead of creating one when the day may already have a note the
 	 * settings do not match: one named in the previous format or another language (see
-	 * `strayDate`), or any while the configured folder is missing and daily notes are elsewhere,
-	 * as after renaming the folder without updating the setting. A vault with no daily notes yet
-	 * gets the folder created, as the core plugin does.
+	 * `strayDate`). Like the core plugin, it never creates the configured folder: a missing one
+	 * (often renamed without updating the setting) throws too. The folders a nested format adds
+	 * inside it are created, as the core plugin creates them.
 	 */
 	async noteFor(day: DayKey): Promise<TFile | null> {
 		const options = this.options();
@@ -294,8 +315,9 @@ export class DailyNotes {
 			throw new Error(`${stray.path} seems to be the daily note of ${day}, but its name does not match the date format "${options.format}" in the language Obsidian uses now, so no second note was made. Rename it, or set the format back in Settings → Daily notes.`);
 		}
 		for (const issue of index.issues) {
-			if (issue.kind === 'folder-missing' && issue.caseVariant === null && issue.elsewhere !== null) {
-				throw new Error(`the daily notes folder "${issue.folder}" does not exist, and notes named like daily notes are in "${issue.elsewhere || '/'}", so no note was made. Update the folder in Settings → Daily notes, or create "${issue.folder}" if it is meant to be new.`);
+			if (issue.kind === 'folder-missing' && issue.caseVariant === null) {
+				const elsewhere = issue.elsewhere === null ? '' : ` Notes named like daily notes are in "${issue.elsewhere || '/'}".`;
+				throw new Error(`the daily notes folder "${issue.folder}" does not exist, so no note was made.${elsewhere} Fix the folder in Settings → Daily notes, or create "${issue.folder}".`);
 			}
 		}
 		const created = this.create(day, path, options).finally(() => this.creating.delete(path));
@@ -354,13 +376,16 @@ export class DailyNotes {
 				new Notice(`Daily notes template "${options.template}" was not found, so ${target} was created without it. Check Settings → Daily notes.`);
 			}
 		}
+		// `{{date}}` and `{{date:FORMAT}}` give the note's own date. The core plugin gives the current
+		// date, which is the same for the only note it creates, today's; this plugin also creates
+		// notes for other days, where the note's date is the one the template means.
 		const date = moment(day, 'YYYY-MM-DD');
 		// `{{title}}` is the formatted date, folders of a nested format included, as the core plugin
 		// fills it (`getDailyNote` passes `date.format(format).trim()`, checked in Obsidian 1.15.1).
 		return fillDailyTemplate(
 			template,
 			date.format(options.format).trim(),
-			(format) => date.format(format ?? options.format),
+			(format) => date.format(format ?? 'YYYY-MM-DD'),
 			(format) => moment().format(format ?? 'HH:mm'),
 		);
 	}

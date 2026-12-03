@@ -42,16 +42,23 @@ export type ParseDate = (text: string, format: string) => string | null;
  * format with folders (`YYYY/MM/YYYY-MM-DD`) reads its own structure; failing that, the file's
  * basename is parsed with the format's last segment, so notes filed into sub-folders by hand, or
  * left flat after the format gained folders, still count. That last segment must name the year,
- * or a basename like `15` would land on the current month. With the vault root as the folder,
- * only the path the format gives counts, where the core plugin creates it: otherwise every
- * date-named note in any folder (`Meetings/2026-10-15.md`) would pass for a daily note.
+ * or a basename like `15` would land on the current month. Without `subfolders` (the vault root,
+ * or the location for new notes, which other notes share) only the path the format gives counts,
+ * where the core plugin creates it: otherwise every date-named note in any folder
+ * (`Meetings/2026-10-15.md`) would pass for a daily note.
  */
-export function dailyNoteDate(folder: string, format: string, path: string, parse: ParseDate): string | null {
+export function dailyNoteDate(
+	folder: string,
+	format: string,
+	path: string,
+	parse: ParseDate,
+	subfolders = normalizeVaultPath(folder) !== '',
+): string | null {
 	const name = dailyNoteName(folder, path);
 	if (name === null) return null;
 	const fullFormat = format.replace(/^\/+|\/+$/g, '');
 	const whole = parse(name, fullFormat);
-	if (whole !== null || normalizeVaultPath(folder) === '') return whole;
+	if (whole !== null || !subfolders) return whole;
 	const lastFormat = fullFormat.split('/').pop() ?? '';
 	const basename = name.split('/').pop() ?? '';
 	if (lastFormat === fullFormat && basename === name) return null;

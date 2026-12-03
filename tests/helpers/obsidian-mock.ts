@@ -55,6 +55,8 @@ interface MockOptions {
 	insensitiveFs?: boolean;
 	/** Paths whose read throws, like a file a sync service has not downloaded. */
 	unreadable?: string[];
+	/** Obsidian's "Default location for new notes" when it is a folder; the root otherwise. */
+	newFileFolder?: string;
 }
 
 export function mockApp(opts: MockOptions) {
@@ -134,9 +136,16 @@ export function mockApp(opts: MockOptions) {
 		},
 	};
 	const state = { daily: opts.daily === undefined ? {} : opts.daily };
+	const fileManager = {
+		getNewFileParent: () => {
+			const folder = byPath.get(opts.newFileFolder ?? '');
+			return folder instanceof TFolder ? folder : root;
+		},
+	};
 	const app = {
 		vault,
 		metadataCache,
+		fileManager,
 		internalPlugins: {
 			getPluginById: (id: string) =>
 				id === 'daily-notes' ? { enabled: state.daily !== null, instance: { options: { ...state.daily } } } : null,
