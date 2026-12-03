@@ -3,6 +3,7 @@ import type { TemplateHeadings } from './data/DailyNotes';
 import { Around, dailyNotesWarnings, isSettingsLanguage, LANGUAGE_NAMES, SETTINGS_LANGUAGES, SETTINGS_STRINGS, SettingsStrings, WARNING_STRINGS } from './i18n';
 import { DEFAULT_SETTINGS, isBarStyle, Kind, MAX_LANES, MIN_LANES, sanitizeSubheading, sanitizeSubheadingLevel } from './settingsData';
 import type SidebarCalendarPlugin from './main';
+import { canOpenSettingsTab, closeSettings, openSettingsTab } from './settingsNav';
 import { renderKindColorControl } from './ui/kindColorControl';
 
 export { DEFAULT_SETTINGS, sanitizeSettings } from './settingsData';
@@ -45,49 +46,48 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 				});
 			});
 
-		new Setting(containerEl)
-			.setName(t.template)
-			.setDesc(templateStatus(template, t))
-			.setClass('sidebar-calendar-template-status');
-
+		new Setting(containerEl).setName(t.dailyNotesHeading).setHeading();
+		const templateRow = this.templateRow(template, t);
 		const warnings = dailyNotesWarnings(template, plugin.dailyNotes.issues(), WARNING_STRINGS[settings.settingsLanguage], {
 			template: false,
 			localeFormat: true,
 		});
+		// Inside the template row, so they read as part of what was found in the core settings.
 		for (const warning of warnings) {
-			containerEl.createDiv({ cls: 'setting-item-description mod-warning sidebar-calendar-settings-warning', text: warning });
+			templateRow.infoEl.createDiv({ cls: 'setting-item-description mod-warning sidebar-calendar-settings-warning', text: warning });
 		}
 
-		new Setting(containerEl)
-			.setName(t.kinds)
-			.setDesc(t.kindsDesc)
-			.setHeading();
-
-		const inTemplate = settings.kinds.filter((k) => template.h1s.includes(k.name));
-		const stale = settings.kinds.filter((k) => !template.h1s.includes(k.name));
-		for (const kind of inTemplate) this.kindRow(kind, t);
-		if (inTemplate.length === 0) {
-			containerEl.createDiv({ cls: 'setting-item-description', text: t.noKinds });
-		}
+		const kindsHeading = new Setting(containerEl).setName(t.kinds).setDesc(t.kindsDesc).setHeading();
+		const note = (text: string) => kindsHeading.infoEl.createDiv({ cls: 'setting-item-description sidebar-calendar-settings-note', text });
 		// Only a template that was read can say a kind is gone; one that is off, unset or missing for
 		// now (moved, not synced yet) must not lead anyone to delete kinds and lose their colors.
 		const canDelete = template.status === 'ok';
-		for (const kind of stale) {
-			new Setting(containerEl)
-				.setName(kind.name)
-				.setDesc(t.staleKind)
-				.setClass('sidebar-calendar-kind-setting')
-				.then((setting) => setting.settingEl.setAttr('data-kind', kind.name))
-				.then((setting) => canDelete && setting.addExtraButton((button) =>
-					button
-						.setIcon('trash-2')
-						.setTooltip(t.deleteKind)
-						.onClick(async () => {
-							settings.kinds = settings.kinds.filter((k) => k !== kind);
-							await plugin.saveSettings();
-							this.render();
-						}),
-				));
+		if (template.status === 'off' || template.status === 'no-template') {
+			// Without a template every kind would look gone; the template row says what to do.
+			if (settings.kinds.length > 0) note(t.kindsWaiting);
+		} else {
+			const inTemplate = settings.kinds.filter((k) => template.h1s.includes(k.name));
+			const stale = settings.kinds.filter((k) => !template.h1s.includes(k.name));
+			for (const kind of inTemplate) this.kindRow(kind, t);
+			if (inTemplate.length === 0 && canDelete) note(t.noKinds);
+			for (const kind of stale) {
+				new Setting(containerEl)
+					.setName(kind.name)
+					.setDesc(t.staleKind)
+					.setClass('sidebar-calendar-kind-setting')
+					.setClass('is-stale')
+					.then((setting) => setting.settingEl.setAttr('data-kind', kind.name))
+					.then((setting) => canDelete && setting.addExtraButton((button) =>
+						button
+							.setIcon('trash-2')
+							.setTooltip(t.deleteKind)
+							.onClick(async () => {
+								settings.kinds = settings.kinds.filter((k) => k !== kind);
+								await plugin.saveSettings();
+								this.render();
+							}),
+					));
+			}
 		}
 
 		new Setting(containerEl).setName(t.calendar).setHeading();
@@ -101,20 +101,6 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 					.setValue(String(settings.weekStart))
 					.onChange(async (value) => {
 						settings.weekStart = value === '1' ? 1 : 0;
-						await plugin.saveSettings();
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName(t.maxLanes)
-			.setDesc(t.maxLanesDesc)
-			.addSlider((slider) =>
-				slider
-					.setLimits(MIN_LANES, MAX_LANES, 1)
-					.setValue(settings.maxLanes)
-					.setDynamicTooltip()
-					.onChange(async (value) => {
-						settings.maxLanes = value;
 						await plugin.saveSettings();
 					}),
 			);
@@ -135,11 +121,47 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
+			.setName(t.maxLanes)
+			.setDesc(t.maxLanesDesc)
+			.addSlider((slider) =>
+				slider
+					.setLimits(MIN_LANES, MAX_LANES, 1)
+					.setValue(settings.maxLanes)
+					.setDynamicTooltip()
+					.onChange(async (value) => {
+						settings.maxLanes = value;
+						await plugin.saveSettings();
+					}),
+			);
+
+		new Setting(containerEl)
 			.setName(t.showOneDay)
 			.setDesc(t.showOneDayDesc)
 			.addToggle((toggle) =>
 				toggle.setValue(settings.showOneDay).onChange(async (value) => {
 					settings.showOneDay = value;
+					await plugin.saveSettings();
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName(t.dailyNotes)
+			.setDesc(t.dailyNotesDesc)
+			.addToggle((toggle) =>
+				toggle.setValue(settings.dailyNotes).onChange(async (value) => {
+					settings.dailyNotes = value;
+					await plugin.saveSettings();
+				}),
+			);
+
+		new Setting(containerEl).setName(t.todos).setHeading();
+
+		new Setting(containerEl)
+			.setName(t.showOverdue)
+			.setDesc(t.showOverdueDesc)
+			.addToggle((toggle) =>
+				toggle.setValue(settings.showOverdue).onChange(async (value) => {
+					settings.showOverdue = value;
 					await plugin.saveSettings();
 				}),
 			);
@@ -177,26 +199,35 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 					await plugin.saveSettings();
 				}),
 			);
+	}
 
-		new Setting(containerEl)
-			.setName(t.showOverdue)
-			.setDesc(t.showOverdueDesc)
-			.addToggle((toggle) =>
-				toggle.setValue(settings.showOverdue).onChange(async (value) => {
-					settings.showOverdue = value;
-					await plugin.saveSettings();
+	/** What was read from the core Daily notes template, with a way to the template or its setting. */
+	private templateRow(template: TemplateHeadings, t: SettingsStrings): Setting {
+		const { app } = this;
+		const setting = new Setting(this.containerEl)
+			.setName(t.template)
+			.setDesc(templateStatus(template, t))
+			.setClass('sidebar-calendar-template-status');
+		if (template.status !== 'ok') setting.descEl.addClass('mod-warning');
+
+		const file = template.status === 'ok' ? app.vault.getFileByPath(template.path) : null;
+		if (file) {
+			setting.addButton((button) =>
+				button.setButtonText(t.openTemplate).onClick(() => {
+					closeSettings(app);
+					void app.workspace.getLeaf('tab').openFile(file);
 				}),
 			);
-
-		new Setting(containerEl)
-			.setName(t.dailyNotes)
-			.setDesc(t.dailyNotesDesc)
-			.addToggle((toggle) =>
-				toggle.setValue(settings.dailyNotes).onChange(async (value) => {
-					settings.dailyNotes = value;
-					await plugin.saveSettings();
-				}),
-			);
+		}
+		// The core plugin's own tab exists only while it is on; while it is off, its switch is in Core plugins.
+		const [tab, label] = template.status === 'off' ? ['plugins', t.openCorePlugins] : ['daily-notes', t.openDailyNotesSettings];
+		if (canOpenSettingsTab(app, tab)) {
+			setting.addButton((button) => {
+				button.setButtonText(label).onClick(() => openSettingsTab(app, tab));
+				if (template.status !== 'ok') button.setCta();
+			});
+		}
+		return setting;
 	}
 
 	private kindRow(kind: Kind, t: SettingsStrings): void {
@@ -205,15 +236,17 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 			.setName(kind.name)
 			.setClass('sidebar-calendar-kind-setting')
 			.then((setting) => setting.settingEl.setAttr('data-kind', kind.name))
-			.addToggle((toggle) =>
+			.then((setting) => setting.setDesc(kind.enabled ? '' : t.kindOff))
+			.then((setting) => setting.addToggle((toggle) =>
 				toggle
 					.setTooltip(t.useAsKind)
 					.setValue(kind.enabled)
 					.onChange(async (value) => {
 						kind.enabled = value;
+						setting.setDesc(value ? '' : t.kindOff);
 						await plugin.saveSettings();
 					}),
-			)
+			))
 			.then((setting) =>
 				renderKindColorControl(setting.controlEl, kind.color, t, async (color) => {
 					kind.color = color;

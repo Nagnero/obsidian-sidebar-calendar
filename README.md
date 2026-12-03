@@ -105,16 +105,38 @@ When today is selected, **Overdue** lists unchecked to-dos from earlier days. Th
 
 ## Settings
 
-- **Language** [default: English]: English or Korean for the settings and the list's group names.
-- **Kinds**: For each template heading, whether it is a kind, and its color.
+Settings → **Sidebar Calendar** is grouped the same way as below.
+
+- **Language (언어)** [default: English]: English or Korean, for the settings tab and the list under the calendar.
+
+**Daily notes**
+
+- **Daily note template**: The template the core **Daily notes** plugin uses, and how many top-level headings it has. **Open template** opens it in a new tab; **Daily notes settings** jumps to the core plugin's settings to choose another one. When the core plugin is off, or no template is set or found, the row says so and offers the matching button (**Core plugins** or **Daily notes settings**).
+- Warnings about the core settings appear under it: a missing folder, notes that do not match the date format, or a format with month or weekday names. See [Troubleshooting](#troubleshooting).
+
+**Entry kinds**
+
+Each top-level heading of the template is a kind. For each one:
+
+- the switch turns it on or off. A kind that is off is not shown on the calendar and is not offered when you add an entry;
+- the colored dot picks its color from the theme's colors, and **+** picks any color.
+
+A heading removed from the template stays in the list with its color, so putting it back restores it. Once the template has been read without it, a trash button deletes it for good. While the template cannot be read (core plugin off, no template set, template not found), nothing is deleted.
+
+**Calendar**
+
 - **Start week on** [default: Sunday]: Sunday or Monday.
+- **Bar style** [default: Bar with title]: **Bar with title** or **Thin line**.
 - **Bar rows per week** [default: 3]: More entries than this show as `+N`.
-- **Bar style** [default: Title]: **Title** draws bars with titles. **Line** draws thin bars.
-- **Show one-day entries** [default: on]: Off draws only entries that span several days.
-- **Sub-heading hidden from the calendar** [default: To do]: The sub-heading for to-dos.
-- **Show items without a checkbox** [default: off]: Also read plain list items as events.
-- **Show overdue to-dos** [default: on]: List earlier days' to-dos on today.
-- **Daily notes** [default: on]: A dot for days with a note, and a ring when it has unchecked tasks.
+- **Show one-day entries** [default: on]: Off draws only entries that span several days. The list still shows them.
+- **Mark days with a daily note** [default: on]: A dot for days with a note, and a ring when it has unchecked tasks. Clicking such a day opens its note.
+
+**Entries and to-dos**
+
+- **Show overdue to-dos** [default: on]: List earlier days' unfinished to-dos on today.
+- **To-do sub-heading** [default: To do]: Tasks under a sub-heading (`##` or deeper) with this name are to-dos. The name is not case-sensitive. The section ends at the next heading of the same or a higher level. Items without a checkbox there are ignored.
+- **To-do sub-heading level** [default: `######`]: The level used when adding a to-do writes the sub-heading into a kind that has none. Moving the last to-do away removes it again. An existing sub-heading is used at any level.
+- **Show items without a checkbox** [default: off]: Also read plain list items (`- …`) outside the to-do sub-heading as entries.
 
 The button at the right of the list header sorts the list and can hide completed entries.
 
@@ -126,7 +148,7 @@ Check that:
 
 - the line has a checkbox (`- [ ]`), or **Show items without a checkbox** is on;
 - it is a top-level item under a `#` heading of your template;
-- that heading is turned on under **Kinds** in the settings.
+- that heading is turned on under **Entry kinds** in the settings.
 
 ### I closed the calendar. How do I get it back?
 
