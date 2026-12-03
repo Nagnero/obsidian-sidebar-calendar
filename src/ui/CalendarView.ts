@@ -51,6 +51,7 @@ export class CalendarView extends ItemView {
 			onResize: (event, end) => void this.plugin.setEntryEnd(event, end),
 			onMove: (event, start) => void this.plugin.moveEntry(event, start),
 			describe: (start, end) => formatRange(start, end, appLocale()),
+			onEdge: (direction) => this.slideWeeks(direction),
 			onBegin: () => {
 				this.windowAtDragStart = this.window;
 			},
@@ -272,6 +273,10 @@ export class CalendarView extends ItemView {
 		if (Math.abs(this.wheelDistance) < WHEEL_STEP_PX) return;
 		const weeks = Math.sign(this.wheelDistance);
 		this.wheelDistance = 0;
+		this.slideWeeks(weeks);
+	}
+
+	private slideWeeks(weeks: number): void {
 		this.window = { ...this.window, top: addDays(this.window.top, 7 * weeks) };
 		this.render();
 	}

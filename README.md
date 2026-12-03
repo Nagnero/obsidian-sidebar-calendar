@@ -72,7 +72,7 @@ Drag across days, or double-click one. Pick a kind and **Event** or **To do**, t
 
 ### Move an entry
 
-Drag a bar, or a row from the list, onto another day. Wheel over the calendar while dragging to reach other weeks. Press Escape to cancel.
+Drag a bar, or a row from the list, onto another day. To reach other weeks while dragging, wheel over the calendar, or hold the drag just above or below the weeks and they slide one at a time. Press Escape to cancel.
 
 <img src="docs/images/move.png" width="320" alt="Moving an entry by dragging">
 
@@ -173,6 +173,7 @@ Touch support is new in 0.2 and has not been tested much on real devices yet; pl
 - **Open an entry's menu** (**Change duration…**, **Move to date…**): touch and hold its bar or row and lift without moving.
 - **Change how long an entry lasts:** drag the right end of its bar; it moves at once, without a hold. The menu's **Change duration…** is easier on a narrow bar.
 - Tapping a day or an entry works as a click does on desktop. Week-by-week scrolling with the mouse wheel has no touch gesture; use the arrows in the header.
+- **Reach another week while dragging:** hold the drag just above or below the weeks; they slide one week at a time. This is how to move an entry when the pane is short and shows one week.
 
 ## Troubleshooting
 

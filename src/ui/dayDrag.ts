@@ -5,6 +5,9 @@ import { createLongPress, LongPress, TOUCH_SLOP_PX } from './longPress';
 const DAY_SELECTOR = '.sidebar-calendar__day';
 /** A press must travel this far before it becomes a move, so a click never flashes the preview. */
 const MOVE_THRESHOLD_PX = 4;
+/** How far above or below the weeks a held drag slides them, and how long each week takes. */
+const EDGE_BAND_PX = 36;
+const EDGE_STEP_MS = 600;
 
 export interface DayDragHandlers {
 	/** A range of days was dragged across, or one day double-clicked (or held, on touch). */
@@ -15,6 +18,11 @@ export interface DayDragHandlers {
 	onMove: (event: CalendarEvent, start: DayKey) => void;
 	/** Text for the range an entry would cover, shown on the drag preview. */
 	describe: (start: DayKey, end: DayKey) => string;
+	/**
+	 * A drag was held just above (-1) or below (1) the weeks: show the week before or after, the
+	 * way the wheel does, which a finger cannot do while it drags.
+	 */
+	onEdge: (direction: -1 | 1) => void;
 	/** A drag began. */
 	onBegin: () => void;
 	/** A drag ended; `acted` is false when it was cancelled or changed nothing. */
@@ -91,6 +99,8 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 
 	/** Where the pointer was last seen during a drag, to find the day under it after a re-render. */
 	let pointer: { clientX: number; clientY: number } | null = null;
+	/** The edge band a drag is held in, and the timer that slides the weeks while it stays there. */
+	let edge: { direction: -1 | 1; timer: number } | null = null;
 
 	// Cells span every row of their week, so the cell is under the pointer even over a bar.
 	const dayAt = (at: { clientX: number; clientY: number }): DayKey | null => {
@@ -158,10 +168,37 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		doc.body.removeClass('sidebar-calendar-is-moving');
 	};
 
+	/** The edge band the pointer is in: above the weeks, below them, or neither. */
+	const edgeAt = (at: { clientX: number; clientY: number }): -1 | 0 | 1 => {
+		const rect = weeksEl?.getBoundingClientRect();
+		if (!rect || at.clientX < rect.left || at.clientX > rect.right) return 0;
+		if (at.clientY < rect.top && at.clientY >= rect.top - EDGE_BAND_PX) return -1;
+		if (at.clientY > rect.bottom && at.clientY <= rect.bottom + EDGE_BAND_PX) return 1;
+		return 0;
+	};
+
+	const stopEdge = () => {
+		if (edge) win.clearInterval(edge.timer);
+		edge = null;
+	};
+
+	/**
+	 * Slides a week per `EDGE_STEP_MS` while the drag stays in an edge band. The first week also
+	 * waits that long, so a drag that only passes through, as one from the day list does, slides
+	 * nothing. A move counts once its preview shows, so a press on a list row does not slide either.
+	 */
+	const trackEdge = (at: { clientX: number; clientY: number }) => {
+		const direction = drag && (drag.kind !== 'move' || drag.preview) ? edgeAt(at) : 0;
+		if (direction === (edge?.direction ?? 0)) return;
+		stopEdge();
+		if (direction !== 0) edge = { direction, timer: win.setInterval(() => handlers.onEdge(direction), EDGE_STEP_MS) };
+	};
+
 	const onMove = (evt: { clientX: number; clientY: number }) => {
 		if (!drag) return;
 		pointer = { clientX: evt.clientX, clientY: evt.clientY };
 		const day = dayAt(evt);
+		trackEdge(evt);
 		if (drag.kind === 'move') {
 			if (!drag.preview) {
 				const threshold = touch ? TOUCH_SLOP_PX : MOVE_THRESHOLD_PX;
@@ -235,6 +272,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		drag = null;
 		touch = null;
 		pointer = null;
+		stopEdge();
 		highlight();
 		if (done) hidePreview(done);
 		releaseTouch(held);
