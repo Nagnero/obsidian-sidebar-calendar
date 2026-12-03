@@ -185,3 +185,24 @@ test('an indented # line inside a list item belongs to the item and does not end
 test('template headings are composed (NFC), so a template a Mac wrote gives the same kinds', () => {
 	assert.deepEqual(templateH1s(`# ${'업무'.normalize('NFD')}\n`), ['업무']);
 });
+
+test('a to-do in a kind without the sub-heading gets one at the chosen level', () => {
+	const todo = { lines: ['- [ ] t'], kind: 'Work', onCalendar: false };
+	assert.equal(putEntry('# Work\n- [ ] a\n\n# Life\n', todo, HIDDEN, 6), `# Work\n- [ ] a\n###### ${HIDDEN}\n- [ ] t\n\n# Life\n`);
+	assert.equal(putEntry('# Work\n', todo, HIDDEN), `# Work\n## ${HIDDEN}\n- [ ] t\n`);
+	// An existing sub-heading is used whatever its level.
+	assert.equal(putEntry(`# Work\n### ${HIDDEN}\n`, todo, HIDDEN, 6), `# Work\n### ${HIDDEN}\n- [ ] t\n`);
+});
+
+test('taking the last to-do takes its sub-heading too, and only then', () => {
+	const one = `# Work\n- [ ] a\n###### ${HIDDEN}\n- [ ] t\n\n# Life\n`;
+	assert.equal(takeEntry(one, DAY, RULES, 3, '2026-10-21')?.text, '# Work\n- [ ] a\n\n# Life\n');
+	const two = `# Work\n###### ${HIDDEN}\n- [ ] t\n- [ ] u\n`;
+	assert.equal(takeEntry(two, DAY, RULES, 2, '2026-10-21')?.text, `# Work\n###### ${HIDDEN}\n- [ ] u\n`);
+	const notes = `# Work\n###### ${HIDDEN}\n- [ ] t\nremember this\n`;
+	assert.equal(takeEntry(notes, DAY, RULES, 2, '2026-10-21')?.text, `# Work\n###### ${HIDDEN}\nremember this\n`);
+	const last = `# Work\r\n###### ${HIDDEN}\r\n- [ ] t`;
+	assert.equal(takeEntry(last, DAY, RULES, 2, '2026-10-21')?.text, '# Work');
+	// An event's heading stays: only the hidden sub-heading is the calendar's to write and remove.
+	assert.equal(takeEntry('# Work\n## Later\n- [ ] a\n', DAY, RULES, 2, '2026-10-21')?.text, '# Work\n## Later\n');
+});

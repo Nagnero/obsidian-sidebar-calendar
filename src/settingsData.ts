@@ -41,6 +41,8 @@ export interface SidebarCalendarSettings {
 	listSort: ListSort;
 	/** Sub-heading inside a kind whose items are listed for their day but not drawn on the grid. */
 	hiddenSubheading: string;
+	/** How many `#`s that sub-heading gets when adding a to-do writes it, 2 to 6. */
+	subheadingLevel: number;
 	/** Read list items without a task box outside the hidden sub-heading as entries too. */
 	plainItems: boolean;
 	/** On today, list the open to-dos of earlier days. */
@@ -77,6 +79,7 @@ export const DEFAULT_SETTINGS: SidebarCalendarSettings = {
 	lastKind: '',
 	listSort: 'start',
 	hiddenSubheading: 'To do',
+	subheadingLevel: 6,
 	plainItems: false,
 	showOverdue: true,
 	templateH1s: [],
@@ -124,6 +127,7 @@ export function sanitizeSettings(raw: unknown): SidebarCalendarSettings {
 		lastKind: typeof data.lastKind === 'string' ? data.lastKind : d.lastKind,
 		listSort: isListSort(data.listSort) ? data.listSort : d.listSort,
 		hiddenSubheading: sanitizeSubheading(data.hiddenSubheading),
+		subheadingLevel: sanitizeSubheadingLevel(data.subheadingLevel),
 		plainItems: typeof data.plainItems === 'boolean' ? data.plainItems : d.plainItems,
 		showOverdue: typeof data.showOverdue === 'boolean' ? data.showOverdue : d.showOverdue,
 		// Settings from before `templateH1s` existed hold the kinds in template order, so they stand in
@@ -177,6 +181,12 @@ export function kindsTemplate<T extends { status: string; h1s: readonly string[]
  */
 export function kindName(heading: string): string {
 	return heading.trim().normalize('NFC');
+}
+
+/** A heading level from 2 to 6; anything else gives the default. */
+export function sanitizeSubheadingLevel(raw: unknown): number {
+	const level = typeof raw === 'string' ? Number(raw) : raw;
+	return typeof level === 'number' && Number.isInteger(level) && level >= 2 && level <= 6 ? level : DEFAULT_SETTINGS.subheadingLevel;
 }
 
 /** A sub-heading name as typed, without surrounding spaces or leading `#`s; empty gives the default. */

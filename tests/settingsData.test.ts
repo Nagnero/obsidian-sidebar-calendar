@@ -26,6 +26,7 @@ test('valid values are kept', () => {
 		lastKind: '업무',
 		listSort: 'unchecked',
 		hiddenSubheading: 'Someday',
+		subheadingLevel: 4,
 		plainItems: true,
 		showOverdue: false,
 		templateH1s: ['업무', 'Journaling', '개인'],

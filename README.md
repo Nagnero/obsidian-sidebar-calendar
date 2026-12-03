@@ -56,7 +56,7 @@ Each top-level heading of the template (an H1 like `# Work`) is a **kind**. Unde
 | You write | You get |
 | --- | --- |
 | `- [ ] Title` under `# Work` | An **event**, drawn on the calendar |
-| `- [ ] Title` under a `To do` sub-heading | A **to-do**, listed for its day only. Any level from `##` to `######` works |
+| `- [ ] Title` under a `To do` sub-heading | A **to-do**, listed for its day only. Any level from `##` to `######` works. The template does not need the sub-heading: adding a to-do from the calendar writes it (at the level chosen in the settings, `######` by default), and moving the last to-do away removes it |
 | `~10-23` at the end | An entry that lasts until Oct 23 (`~10/23` and `~2026-10-23` work too) |
 | `10:00`, `9:30`, `18시`, `3pm` at the start | Ordering by time in the day's list |
 | An indented line | A note about the entry, not an entry |
@@ -173,7 +173,7 @@ Touch support is new in 0.2 and has not been tested much on real devices yet; pl
 - **Open an entry's menu** (**Change duration…**, **Move to date…**): touch and hold its bar or row and lift without moving.
 - **Change how long an entry lasts:** drag the right end of its bar; it moves at once, without a hold. The menu's **Change duration…** is easier on a narrow bar.
 - Tapping a day or an entry works as a click does on desktop. Week-by-week scrolling with the mouse wheel has no touch gesture; use the arrows in the header.
-- **Reach another week while dragging:** hold the drag just above or below the weeks; they slide one week at a time. This is how to move an entry when the pane is short and shows one week.
+- **Reach another week while dragging:** hold the drag just above or below the weeks; they slide one week at a time. When the pane is short and shows one week, a drag under way opens the two weeks after it as well, and the list moves down until you let go.
 
 ## Troubleshooting
 

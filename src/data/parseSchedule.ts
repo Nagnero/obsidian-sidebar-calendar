@@ -122,22 +122,30 @@ export function templateH1s(text: string): string[] {
  * (`onCalendar` false) goes under that sub-heading, as `putEntry` puts one. A note without that
  * H1 gets a new `# kind` section at the end.
  */
-export function appendScheduleLine(text: string, kind: string, entry: NewEntry, hiddenSubheading: string, onCalendar = true): string {
-	return putEntry(text, { lines: [formatEntryLine(entry)], kind, onCalendar }, hiddenSubheading);
+export function appendScheduleLine(
+	text: string,
+	kind: string,
+	entry: NewEntry,
+	hiddenSubheading: string,
+	onCalendar = true,
+	subheadingLevel = 2,
+): string {
+	return putEntry(text, { lines: [formatEntryLine(entry)], kind, onCalendar }, hiddenSubheading, subheadingLevel);
 }
 
 /**
  * `text` with `block` put into the first `# kind` section. An entry on the calendar goes where
  * `appendScheduleLine` puts a new one. A to-do goes after the last item directly under the
- * `hiddenSubheading` heading, or under a new such heading at the end of the section. A note
+ * `hiddenSubheading` heading, or under a new such heading of `subheadingLevel` (2 to 6 `#`s) at
+ * the end of the section, so a template need not carry an empty one. A note
  * without that H1 gets a new `# kind` section at the end. A BOM and each line's own line break are
  * kept, and added lines take the break of the line before them. Check `editBlocker` first.
  */
-export function putEntry(text: string, block: EntryBlock, hiddenSubheading: string): string {
+export function putEntry(text: string, block: EntryBlock, hiddenSubheading: string, subheadingLevel = 2): string {
 	const { lines, breaks } = splitLines(text);
 	const { classes } = classify(lines);
 	const section = h1Sections(classes).find((s) => sameName(s.h1, block.kind));
-	const subheading = `## ${hiddenSubheading.trim()}`;
+	const subheading = `${'#'.repeat(Math.min(6, Math.max(2, subheadingLevel)))} ${hiddenSubheading.trim()}`;
 	const lastBreak = [...breaks].reverse().find((b) => b !== '') ?? '\n';
 
 	if (!section) {
@@ -199,7 +207,9 @@ export function putEntry(text: string, block: EntryBlock, hiddenSubheading: stri
 
 /**
  * `text` without the entry on 0-based `line` of the note dated `day`, and that entry's lines with
- * its range rewritten to start on `to` and last as many days. Null when the line is not an entry.
+ * its range rewritten to start on `to` and last as many days. Taking the last to-do under the
+ * hidden sub-heading takes that heading too, since `putEntry` writes one when a to-do needs it.
+ * Null when the line is not an entry.
  */
 export function takeEntry(
 	text: string,
@@ -218,8 +228,27 @@ export function takeEntry(
 	breaks.splice(line, end - line);
 	// Taking the note's last lines leaves the line before them last, without a break.
 	if (line === lines.length) breaks[line - 1] = '';
+	if (!entry.onCalendar) dropEmptySubheading(lines, breaks, line, rules.hiddenSubheading);
 	taken[0] = withRange(taken[0] ?? '', to, addDays(to, diffDays(day, entry.end)));
 	return { text: joinLines(lines, breaks), block: { lines: taken, kind: entry.kind, onCalendar: entry.onCalendar } };
+}
+
+/**
+ * Removes the hidden sub-heading above line `at` when nothing but blank lines is left under it,
+ * up to the next heading or the end of the note.
+ */
+function dropEmptySubheading(lines: string[], breaks: string[], at: number, name: string): void {
+	const { classes } = classify(lines);
+	let heading = at - 1;
+	while (heading >= 0 && classes[heading]?.kind !== 'heading') heading--;
+	const found = classes[heading];
+	if (found?.kind !== 'heading' || found.level === 1 || !sameSubheading(found.text, name)) return;
+	for (let i = heading + 1; i < lines.length && classes[i]?.kind !== 'heading'; i++) {
+		if ((lines[i] ?? '').trim() !== '') return;
+	}
+	lines.splice(heading, 1);
+	breaks.splice(heading, 1);
+	if (heading === lines.length && heading > 0) breaks[heading - 1] = '';
 }
 
 /**

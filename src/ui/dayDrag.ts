@@ -25,6 +25,8 @@ export interface DayDragHandlers {
 	onEdge: (direction: -1 | 1) => void;
 	/** A drag began. */
 	onBegin: () => void;
+	/** The drag left where it was pressed: a move shows its preview, a range or an end changed. */
+	onSpread: () => void;
 	/** A drag ended; `acted` is false when it was cancelled or changed nothing. */
 	onEnd: (acted: boolean) => void;
 }
@@ -101,6 +103,8 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 	let pointer: { clientX: number; clientY: number } | null = null;
 	/** The edge band a drag is held in, and the timer that slides the weeks while it stays there. */
 	let edge: { direction: -1 | 1; timer: number } | null = null;
+	/** Whether `onSpread` was called for the current drag. */
+	let spreading = false;
 
 	// Cells span every row of their week, so the cell is under the pointer even over a bar.
 	const dayAt = (at: { clientX: number; clientY: number }): DayKey | null => {
@@ -194,6 +198,13 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		if (direction !== 0) edge = { direction, timer: win.setInterval(() => handlers.onEdge(direction), EDGE_STEP_MS) };
 	};
 
+	/** Tells the view, once per drag, that the drag is under way. */
+	const spread = () => {
+		if (spreading) return;
+		spreading = true;
+		handlers.onSpread();
+	};
+
 	const onMove = (evt: { clientX: number; clientY: number }) => {
 		if (!drag) return;
 		pointer = { clientX: evt.clientX, clientY: evt.clientY };
@@ -206,6 +217,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 				showPreview(drag);
 				drag.current = day;
 				highlight();
+				spread();
 			}
 			if (day !== drag.current) {
 				drag.current = day;
@@ -217,6 +229,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		if (day === null || day === drag.current) return;
 		drag.current = day;
 		highlight();
+		spread();
 	};
 
 	/** Another finger on the screen must not steer a touch drag. */
@@ -272,6 +285,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		drag = null;
 		touch = null;
 		pointer = null;
+		spreading = false;
 		stopEdge();
 		highlight();
 		if (done) hidePreview(done);

@@ -19,6 +19,8 @@ import { formatRange, NoteMark, renderMonth } from './renderMonth';
 const MIN_LIST_HEIGHT = 200;
 /** Wheel distance in pixels that slides the calendar one week. A mouse wheel notch is about 100. */
 const WHEEL_STEP_PX = 50;
+/** Rows the one-week view shows while a drag is under way. */
+const COMPACT_DRAG_ROWS = 3;
 /** A pause this long between wheel events drops distance left over from the last scroll. */
 const WHEEL_IDLE_MS = 300;
 
@@ -42,6 +44,8 @@ export class CalendarView extends ItemView {
 	private drag: DayDrag;
 	/** Whether the warnings callout is expanded; kept across renders, which rebuild it. */
 	private warningsOpen = true;
+	/** Whether a drag is under way; see `COMPACT_DRAG_ROWS`. */
+	private dragging = false;
 
 	constructor(leaf: WorkspaceLeaf, plugin: SidebarCalendarPlugin) {
 		super(leaf);
@@ -55,12 +59,18 @@ export class CalendarView extends ItemView {
 			onBegin: () => {
 				this.windowAtDragStart = this.window;
 			},
+			onSpread: () => {
+				this.dragging = true;
+				if (this.compact) this.render();
+			},
 			onEnd: (acted) => {
 				const before = this.windowAtDragStart;
+				const spread = this.dragging && this.compact;
 				this.windowAtDragStart = null;
-				if (acted || !before || before.top === this.window.top) return;
-				this.window = before;
-				this.render();
+				this.dragging = false;
+				const moved = !acted && before !== null && before.top !== this.window.top;
+				if (moved) this.window = before;
+				if (moved || spread) this.render();
 			},
 		});
 		this.selectedDay = todayKey();
@@ -124,7 +134,9 @@ export class CalendarView extends ItemView {
 		// A changed week start would leave the window starting mid-week.
 		this.window = { ...this.window, top: startOfWeek(this.window.top, settings.weekStart) };
 		const { year, month } = windowMonth(this.window);
-		const weeks = windowWeeks(this.compact ? { ...this.window, rows: 1 } : this.window);
+		// One row leaves a drag nowhere to go, so a drag under way gets the two weeks after it too;
+		// they open below the row, which stays under the pointer.
+		const weeks = windowWeeks(this.compact ? { ...this.window, rows: this.dragging ? COMPACT_DRAG_ROWS : 1 } : this.window);
 		const monthEl = root.createDiv({ cls: 'sidebar-calendar__month' });
 		this.weeksEl = renderMonth(
 			monthEl,

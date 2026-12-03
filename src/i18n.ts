@@ -66,6 +66,9 @@ const en = {
 	hiddenSubheading: 'Sub-heading hidden from the calendar',
 	hiddenSubheadingDesc:
 		'Tasks under a sub-heading (## or deeper) with this name inside a kind are not drawn on the calendar, until the next heading of the same or a higher level. They show as to-dos in the list under the calendar and count toward the open-task ring. Items without a checkbox there are ignored. Not case-sensitive.',
+	subheadingLevel: 'Level of a new to-do sub-heading',
+	subheadingLevelDesc:
+		'Adding a to-do to a kind that has no such sub-heading writes one at this level, so the template does not need an empty one. Moving the last to-do away removes the sub-heading again. An existing sub-heading is used at any level.',
 	plainItems: 'Show items without a checkbox',
 	plainItemsDesc:
 		'When on, list items without a checkbox outside the hidden sub-heading are entries too. When off, only items with a checkbox (- [ ] or - [x]) are entries.',
@@ -126,6 +129,9 @@ const ko: SettingsStrings = {
 	hiddenSubheading: 'Calendar에서 숨길 소제목',
 	hiddenSubheadingDesc:
 		'종류 안에서 이 이름의 소제목(## 이하) 아래에 적은 할 일은 Calendar에 막대로 표시하지 않습니다. 같은 수준이나 더 높은 수준의 다음 제목에서 이 구역이 끝납니다. Calendar 아래 목록에는 할 일로 표시되고, 완료하지 않은 할 일은 빈 원에도 반영됩니다. 이 구역의 체크박스 없는 항목은 무시합니다. 대소문자는 구분하지 않습니다.',
+	subheadingLevel: '새로 만드는 할 일 소제목의 수준',
+	subheadingLevelDesc:
+		'소제목이 없는 종류에 할 일을 추가하면 이 수준으로 소제목을 만들어 주므로, 템플릿에 빈 소제목을 둘 필요가 없습니다. 마지막 할 일을 다른 날로 옮기면 소제목도 함께 지웁니다. 이미 있는 소제목은 수준과 상관없이 그대로 씁니다.',
 	plainItems: '체크박스 없는 항목도 표시',
 	plainItemsDesc:
 		'켜면 숨길 소제목 밖에 있는 체크박스 없는 목록 항목도 일정으로 표시합니다. 끄면 체크박스가 있는 항목(- [ ], - [x])만 일정으로 표시합니다.',

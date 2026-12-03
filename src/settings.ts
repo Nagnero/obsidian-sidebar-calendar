@@ -1,7 +1,7 @@
 import { App, PluginSettingTab, Setting } from 'obsidian';
 import type { TemplateHeadings } from './data/DailyNotes';
 import { Around, dailyNotesWarnings, isSettingsLanguage, LANGUAGE_NAMES, SETTINGS_LANGUAGES, SETTINGS_STRINGS, SettingsStrings, WARNING_STRINGS } from './i18n';
-import { DEFAULT_SETTINGS, isBarStyle, Kind, MAX_LANES, MIN_LANES, sanitizeSubheading } from './settingsData';
+import { DEFAULT_SETTINGS, isBarStyle, Kind, MAX_LANES, MIN_LANES, sanitizeSubheading, sanitizeSubheadingLevel } from './settingsData';
 import type SidebarCalendarPlugin from './main';
 import { renderKindColorControl } from './ui/kindColorControl';
 
@@ -156,6 +156,17 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 						await plugin.saveSettings();
 					}),
 			);
+
+		new Setting(containerEl)
+			.setName(t.subheadingLevel)
+			.setDesc(t.subheadingLevelDesc)
+			.addDropdown((dropdown) => {
+				for (let level = 2; level <= 6; level++) dropdown.addOption(String(level), `${'#'.repeat(level)} ${settings.hiddenSubheading}`);
+				dropdown.setValue(String(settings.subheadingLevel)).onChange(async (value) => {
+					settings.subheadingLevel = sanitizeSubheadingLevel(value);
+					await plugin.saveSettings();
+				});
+			});
 
 		new Setting(containerEl)
 			.setName(t.plainItems)

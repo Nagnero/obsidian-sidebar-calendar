@@ -234,7 +234,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 			// Checked before anything is written, so a note that cannot take the entry never costs it.
 			const targetText = await noteText(this.app, target.path);
 			if (targetText !== null) assertEditable(target.path, targetText);
-			await rewriteNote(this.app, target.path, (text) => putEntry(assertEditable(target.path, text), taken.block, rules.hiddenSubheading));
+			await rewriteNote(this.app, target.path, (text) => putEntry(assertEditable(target.path, text), taken.block, rules.hiddenSubheading, this.settings.subheadingLevel));
 			const removed = await rewriteNote(this.app, entry.path, (text) =>
 				this.holds(text, entry) ? (takeEntry(text, entry.start, rules, entry.line, to)?.text ?? null) : null,
 			);
@@ -257,8 +257,8 @@ export default class SidebarCalendarPlugin extends Plugin {
 				new Notice('Turn on the core daily notes plugin to add entries.');
 				return;
 			}
-			const { hiddenSubheading } = this.settings;
-			await rewriteNote(this.app, note.path, (text) => appendScheduleLine(assertEditable(note.path, text), kind, entry, hiddenSubheading, onCalendar));
+			const { hiddenSubheading, subheadingLevel } = this.settings;
+			await rewriteNote(this.app, note.path, (text) => appendScheduleLine(assertEditable(note.path, text), kind, entry, hiddenSubheading, onCalendar, subheadingLevel));
 		});
 	}
 
