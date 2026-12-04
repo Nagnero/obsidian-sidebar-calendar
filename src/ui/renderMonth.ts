@@ -246,7 +246,10 @@ function formatToday(locale: string): string {
 
 /** "10월 20일 (화)" or "10월 20일 (화) – 10월 23일 (금)", in the app language. */
 export function formatRange(start: DayKey, end: DayKey, locale: string): string {
-	const format = dateFormat(locale, { month: 'short', day: 'numeric', weekday: 'short', timeZone: 'UTC' });
+	// A date in another year, such as an old overdue to-do, would read as this year's without it.
+	const thisYear = new Date().getFullYear();
+	const year = yearMonth(start).year !== thisYear || yearMonth(end).year !== thisYear ? 'numeric' : undefined;
+	const format = dateFormat(locale, { year, month: 'short', day: 'numeric', weekday: 'short', timeZone: 'UTC' });
 	const from = format.format(utcDate(start));
 	return start === end ? from : `${from} – ${format.format(utcDate(end))}`;
 }
