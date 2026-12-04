@@ -237,9 +237,10 @@ export function putEntry(text: string, block: EntryBlock, hiddenSubheading: stri
 /**
  * `text` without the entry on 0-based `line` of the note dated `day`, and that entry's lines with
  * its range rewritten to start on `to` and last as many days. Taking the last to-do under the
- * hidden sub-heading takes that heading too, since `putEntry` writes one when a to-do needs it,
- * unless the template has that sub-heading under the entry's H1 (`templateSubheadings`): a
- * heading every note is meant to have stays. Null when the line is not an entry.
+ * hidden sub-heading takes that heading too when it looks like one `putEntry` wrote: the template
+ * does not have it under the entry's H1 (`templateSubheadings`), and it is at `subheadingLevel`,
+ * the level the calendar writes it at. A heading every note is meant to have stays, and so does
+ * one the user wrote at another level. Null when the line is not an entry.
  */
 export function takeEntry(
 	text: string,
@@ -248,6 +249,7 @@ export function takeEntry(
 	line: number,
 	to: DayKey,
 	templateSubheadings: readonly TemplateSubheading[] = [],
+	subheadingLevel = 6,
 ): { text: string; block: EntryBlock } | null {
 	const entry = parseSchedule(text, day, rules).find((e) => e.line === line);
 	if (!entry) return null;
@@ -260,23 +262,24 @@ export function takeEntry(
 	// Taking the note's last lines leaves the line before them last, without a break.
 	if (line === lines.length) breaks[line - 1] = '';
 	if (!entry.onCalendar && templateSubheadingLevel(templateSubheadings, entry.kind, rules.hiddenSubheading) === null) {
-		dropEmptySubheading(lines, breaks, line, rules.hiddenSubheading);
+		dropEmptySubheading(lines, breaks, line, rules.hiddenSubheading, subheadingLevel);
 	}
 	taken[0] = withRange(taken[0] ?? '', to, addDays(to, diffDays(day, entry.end)));
 	return { text: joinLines(lines, breaks), block: { lines: taken, kind: entry.kind, onCalendar: entry.onCalendar } };
 }
 
 /**
- * Removes the hidden sub-heading above line `at` when nothing but blank lines is left in its region,
- * which runs to the next heading of the same or a higher level, or the end of the note. A deeper
- * heading is inside the region, and the to-dos under it stay to-dos only while the heading stays.
+ * Removes the hidden sub-heading above line `at` when it is at `level` and nothing but blank lines
+ * is left in its region, which runs to the next heading of the same or a higher level, or the end
+ * of the note. A deeper heading is inside the region, and the to-dos under it stay to-dos only
+ * while the heading stays.
  */
-function dropEmptySubheading(lines: string[], breaks: string[], at: number, name: string): void {
+function dropEmptySubheading(lines: string[], breaks: string[], at: number, name: string, level: number): void {
 	const { classes } = classify(lines);
 	let heading = at - 1;
 	while (heading >= 0 && classes[heading]?.kind !== 'heading') heading--;
 	const found = classes[heading];
-	if (found?.kind !== 'heading' || found.level === 1 || !sameSubheading(found.text, name)) return;
+	if (found?.kind !== 'heading' || found.level !== level || !sameSubheading(found.text, name)) return;
 	for (let i = heading + 1; i < lines.length; i++) {
 		const line = classes[i];
 		if (line?.kind === 'heading' && line.level <= found.level) break;
@@ -328,7 +331,7 @@ function formatEntryLine(entry: NewEntry): string {
 }
 
 /** ` ~MM-DD`, or ` ~YYYY-MM-DD` in another year, for an entry from `start` to `end`; empty for one day. */
-function rangeToken(start: DayKey, end: DayKey): string {
+export function rangeToken(start: DayKey, end: DayKey): string {
 	if (end === start) return '';
 	return ` ~${yearMonth(end).year === yearMonth(start).year ? end.slice(5) : end}`;
 }

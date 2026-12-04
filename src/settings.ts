@@ -1,7 +1,17 @@
-import { App, PluginSettingTab, Setting } from 'obsidian';
+import { App, debounce, Platform, PluginSettingTab, Setting } from 'obsidian';
 import type { TemplateHeadings } from './data/DailyNotes';
 import { Around, dailyNotesWarnings, isSettingsLanguage, LANGUAGE_NAMES, SETTINGS_LANGUAGES, SETTINGS_STRINGS, SettingsStrings, WARNING_STRINGS } from './i18n';
-import { DEFAULT_SETTINGS, isBarStyle, Kind, MAX_LANES, MIN_LANES, sanitizeSubheading, sanitizeSubheadingLevel } from './settingsData';
+import {
+	DEFAULT_SETTINGS,
+	isBarStyle,
+	Kind,
+	MAX_LANES,
+	MAX_WEEKS,
+	MIN_LANES,
+	sanitizeSubheading,
+	sanitizeSubheadingLevel,
+	sanitizeWeeks,
+} from './settingsData';
 import type SidebarCalendarPlugin from './main';
 import { canOpenSettingsTab, closeSettings, openSettingsTab } from './settingsNav';
 import { renderKindColorControl } from './ui/kindColorControl';
@@ -106,6 +116,26 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 					}),
 			);
 
+		// Both are shown on every device, so a phone can be set up from the phone; this device's first.
+		const weekRows: ['weeksShown' | 'phoneWeeksShown', string][] = [
+			['weeksShown', t.weeksDesktop],
+			['phoneWeeksShown', t.weeksPhone],
+		];
+		if (Platform.isPhone) weekRows.reverse();
+		weekRows.forEach(([key, name], i) => {
+			new Setting(containerEl)
+				.setName(name)
+				.setDesc(i === 0 ? `${t.weeksThisDevice} ${t.weeksDesc}` : key === 'phoneWeeksShown' ? t.weeksOnPhone : t.weeksOnDesktop)
+				.addDropdown((dropdown) => {
+					dropdown.addOption('month', t.weeksMonth);
+					for (let weeks = 1; weeks <= MAX_WEEKS; weeks++) dropdown.addOption(String(weeks), t.weeksCount(weeks));
+					dropdown.setValue(String(settings[key])).onChange(async (value) => {
+						settings[key] = sanitizeWeeks(value);
+						await plugin.saveSettings();
+					});
+				});
+		});
+
 		new Setting(containerEl)
 			.setName(t.barStyle)
 			.setDesc(t.barStyleDesc)
@@ -124,36 +154,20 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName(t.maxLanes)
 			.setDesc(t.maxLanesDesc)
-			.addSlider((slider) =>
-				slider
-					.setLimits(MIN_LANES, MAX_LANES, 1)
-					.setValue(settings.maxLanes)
-					.setDynamicTooltip()
-					.onChange(async (value) => {
-						settings.maxLanes = value;
-						await plugin.saveSettings();
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName(t.showOneDay)
-			.setDesc(t.showOneDayDesc)
-			.addToggle((toggle) =>
-				toggle.setValue(settings.showOneDay).onChange(async (value) => {
-					settings.showOneDay = value;
-					await plugin.saveSettings();
-				}),
-			);
-
-		new Setting(containerEl)
-			.setName(t.dailyNotes)
-			.setDesc(t.dailyNotesDesc)
-			.addToggle((toggle) =>
-				toggle.setValue(settings.dailyNotes).onChange(async (value) => {
-					settings.dailyNotes = value;
-					await plugin.saveSettings();
-				}),
-			);
+			.then((setting) => {
+				// A slider shows its value only while it is dragged, so the number sits beside it.
+				const value = setting.controlEl.createSpan({ cls: 'sidebar-calendar-slider-value', text: String(settings.maxLanes) });
+				setting.addSlider((slider) => {
+					slider
+						.setLimits(MIN_LANES, MAX_LANES, 1)
+						.setValue(settings.maxLanes)
+						.onChange(async (lanes) => {
+							settings.maxLanes = lanes;
+							await plugin.saveSettings();
+						});
+					slider.sliderEl.addEventListener('input', () => value.setText(slider.sliderEl.value));
+				});
+			});
 
 		new Setting(containerEl).setName(t.todos).setHeading();
 
@@ -169,19 +183,22 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 
 		// The level options show the sub-heading as it would be written, so they follow its name.
 		let levelOptions = () => {};
+		// Saved, and the notes read with it, once typing pauses or the field is left, not with every half-typed name.
+		const saveName = debounce(() => void plugin.saveSettings(), 500, true);
 		new Setting(containerEl)
 			.setName(t.hiddenSubheading)
 			.setDesc(t.hiddenSubheadingDesc)
-			.addText((text) =>
+			.addText((text) => {
 				text
 					.setPlaceholder(DEFAULT_SETTINGS.hiddenSubheading)
 					.setValue(settings.hiddenSubheading)
-					.onChange(async (value) => {
+					.onChange((value) => {
 						settings.hiddenSubheading = sanitizeSubheading(value);
 						levelOptions();
-						await plugin.saveSettings();
-					}),
-			);
+						saveName();
+					});
+				text.inputEl.addEventListener('blur', () => saveName.run());
+			});
 
 		new Setting(containerEl)
 			.setName(t.subheadingLevel)
@@ -268,6 +285,11 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 	}
 }
 
+/** A note's path as Obsidian names it in links and its own settings: without `.md`. */
+function templateName(path: string): string {
+	return path.replace(/\.md$/i, '');
+}
+
 function templateStatus(template: TemplateHeadings, t: SettingsStrings): DocumentFragment {
 	return createFragment((frag) => {
 		const withPath = ({ before, after }: Around, path: string) => {
@@ -286,7 +308,7 @@ function templateStatus(template: TemplateHeadings, t: SettingsStrings): Documen
 				withPath(t.templateMissing, template.path);
 				break;
 			case 'ok':
-				withPath(t.templateOk(template.h1s.length), template.path);
+				frag.appendText(templateName(template.path));
 				break;
 		}
 	});

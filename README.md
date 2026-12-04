@@ -7,7 +7,7 @@ A monthly calendar in the [Obsidian](https://obsidian.md) sidebar for the schedu
 ![Daily note and the calendar side by side](docs/images/overview.png)
 
 > [!NOTE]
-> **Beta (0.2).** Tested on desktop (Windows and Linux, Obsidian 1.14 and 1.15). Touch support on mobile is new and experimental. Please report problems in [Issues](https://github.com/Nagnero/obsidian-sidebar-calendar/issues).
+> **Beta (0.3).** Tested on desktop (Windows and Linux, Obsidian 1.14 and 1.15). Touch support on mobile is new and experimental. Please report problems in [Issues](https://github.com/Nagnero/obsidian-sidebar-calendar/issues).
 
 - [Features](#features)
 - [Quick start](#quick-start)
@@ -56,9 +56,9 @@ Each top-level heading of the template (an H1 like `# Work`) is a **category**. 
 | You write | You get |
 | --- | --- |
 | `- [ ] Title` under `# Work` | An **event**, drawn on the calendar |
-| `- [ ] Title` under a `To do` sub-heading | A **to-do**, listed for its day only. Any level from `##` to `######` works. The template does not need the sub-heading: adding a to-do from the calendar writes it (at the template's level when the template has it under that category, otherwise at the level chosen in the settings, `######` by default). Moving the last to-do away removes a sub-heading the calendar wrote once nothing else is left under it; one your template has is kept |
+| `- [ ] Title` under a `To do` sub-heading | A **to-do**, listed for its day only. Any level from `##` to `######` works. The template does not need the sub-heading: adding a to-do from the calendar writes it (at the template's level when the template has it under that category, otherwise at the level chosen in the settings, `######` by default). Moving the last to-do away removes the sub-heading once nothing else is left under it, but only one at the level set in the settings that your template does not have: one your template has, or one you wrote at another level, is kept |
 | `~10-23` at the end | An entry that lasts until Oct 23 (`~10/23` and `~2026-10-23` work too) |
-| `10:00`, `9:30`, `18시`, `3pm` at the start | Ordering by time in the day's list |
+| `10:00`, `9:30`, `18시`, `3pm` at the start | Ordering by time in the day's list. A bar shows the title without it, since a narrow bar would show only the time |
 | An indented line | A note about the entry, not an entry |
 | `- Title` without a checkbox | Nothing, unless **Show items without a checkbox** is on |
 
@@ -66,13 +66,13 @@ Each top-level heading of the template (an H1 like `# Work`) is a **category**. 
 
 ### Add an entry
 
-Drag across days, or double-click one. Pick a category and **Event** or **To do**, type a title, and press Enter or **Add**. A daily note that does not exist yet is created from your template. In the template, `{{date}}` and `{{date:FORMAT}}` give that note's own date (the core plugin gives the current date, which is the same for the only note it creates, today's).
+Drag across days, or double-click one. Pick a category and **Event** or **To do**, type a title, and press Enter or **Add**. When you add to one day, ending the title with `~12-20` makes the entry last until Dec 20; the dialog shows how under the title. A daily note that does not exist yet is created from your template. In the template, `{{date}}` and `{{date:FORMAT}}` give that note's own date (the core plugin gives the current date, which is the same for the only note it creates, today's).
 
 <img src="docs/images/add.png" width="560" alt="Adding an entry">
 
 ### Move an entry
 
-Drag a bar, or a row from the list, onto another day. To reach other weeks while dragging, wheel over the calendar, or hold the drag just above or below the weeks and they slide one at a time (that edge of the weeks lights up). Press Escape, or release outside the weeks, to cancel.
+Drag a bar, or a row from the list, onto another day. To reach other weeks while dragging, wheel over the calendar, or hold the drag just above or below the weeks and they slide one at a time (that edge of the weeks lights up). Press Escape, or release outside the weeks, to cancel. After a move, a notice says where the entry went.
 
 <img src="docs/images/move.png" width="320" alt="Moving an entry by dragging">
 
@@ -86,22 +86,32 @@ Drag the right end of a bar, or right-click an event and choose **Change duratio
 
 ### Check off and open notes
 
-- Click the circle of a to-do, or double-click any task in the list, to check it.
-- Click a bar or a row to open the daily note at that line.
+- Click the box next to an event (square) or a to-do (round) in the list to check it, or right-click it (on a bar too) and choose **Mark done** or **Mark not done**.
+- Click a bar or a row to open the daily note at that line, or choose **Open note** in its menu.
+- A dot under a date marks a day with a daily note, and a ring next to it unchecked tasks in that note. Click the date to open the note.
 
 ### Overdue to-dos
 
-When today is selected, **Overdue** lists unchecked to-dos from earlier days. The arrow next to one moves it to today.
+When today is selected, **Overdue** lists unchecked to-dos from earlier days, the most recent first. The arrow next to one moves it to today. Only the 10 most recent show at first; **Show N more** lists the rest.
 
 ### Moving between dates
 
 - The wheel over the calendar scrolls a week at a time. The header shows the month of the top row.
 - **‹** and **›** jump by month, and **Today** comes back.
 - When the Obsidian window is too short to show the whole month and the list below it, the calendar shows one week. The calendar and the list then scroll separately, **‹** and **›** step one week, and **Today** shows this week. After you drop an entry into one of the weeks a drag opens, that week stays in view with the drop day selected.
+- To always see the same number of weeks, set **Weeks shown** in the settings (see [Settings](#settings)). The calendar then shows that many weeks from the selected day's week and never folds to one week; the list below scrolls instead. **‹**, **›** and the wheel step one week, and **Today** shows this week first. With one or two weeks shown, a drag opens the weeks after them as in the one-week view.
 
 | Light | Dark |
 | --- | --- |
 | <img src="docs/images/calendar-light.png" width="300" alt="Light theme"> | <img src="docs/images/calendar-dark.png" width="300" alt="Dark theme"> |
+
+### Keyboard
+
+- **Tab** reaches the header's buttons, one day of the calendar, the list's sort button and each row of the list.
+- In the calendar, the arrow keys move a day or a week, **Home** and **End** go to the ends of the week, and **Page Up** and **Page Down** move a month. The calendar follows into other weeks and months.
+- **Space** selects the day, **Enter** selects it and opens its daily note, and **Shift+Enter** adds an entry to it.
+- In the list, **↑** and **↓** move between rows. **Enter** opens the entry, **Space** checks or unchecks it, and the menu key or **Shift+F10** opens its menu.
+- Commands: **Go to today** (which also moves the keyboard into the calendar), **Show previous month or week**, **Show next month or week**, **Add entry to today** and **Add entry to the selected day**. Give them hotkeys in Settings → Hotkeys.
 
 ## Settings
 
@@ -111,7 +121,7 @@ Settings → **Sidebar Calendar** is grouped the same way as below.
 
 **Daily notes**
 
-- **Daily note template**: The template the core **Daily notes** plugin uses, and how many top-level headings it has. **Open template** opens it in a new tab; **Daily notes settings** jumps to the core plugin's settings to choose another one. When the core plugin is off, or no template is set or found, the row says so and offers the matching button (**Core plugins** or **Daily notes settings**).
+- **Daily note template**: The template the core **Daily notes** plugin uses, such as `Templates/Daily`. **Open template** opens it in a new tab; **Daily notes settings** jumps to the core plugin's settings to choose another one. When the core plugin is off, or no template is set or found, the row says so and offers the matching button (**Core plugins** or **Daily notes settings**).
 - Warnings about the core settings appear under it: a missing folder, notes that do not match the date format, or a format with month or weekday names. See [Troubleshooting](#troubleshooting).
 
 **Categories**
@@ -121,21 +131,22 @@ Each top-level heading of the template is a category. For each one:
 - the switch turns it on or off. A category that is off is not shown on the calendar and is not offered when you add an entry;
 - the colored dot picks its color from the theme's colors, and **+** picks any color.
 
+A new category gets the next unused color of blue, orange, green, purple, red, cyan, pink and yellow. Titles on the bars are black or white, whichever reads better on the color.
+
 A heading removed from the template stays in the list with its color, so putting it back restores it. Once the template has been read without it, a trash button deletes it for good. While the template cannot be read (core plugin off, no template set, template not found), nothing is deleted.
 
 **Calendar**
 
 - **Start week on** [default: Sunday]: Sunday or Monday.
+- **Weeks shown on desktop and tablet** and **Weeks shown on phone** [default: Whole month]: **Whole month**, or 1 to 6 weeks. A phone has its own setting because its pane is much shorter; both are shown on every device, the one for the device you are on first, so you can set up the phone from the phone. **Whole month** shows the month's weeks, or one week when the pane is too short for the list below. A number always shows that many weeks, starting with the selected day's week, and the list below scrolls instead; on a pane too short even for that, the whole pane scrolls down to the list.
 - **Bar style** [default: Bar with title]: **Bar with title** or **Thin line**.
-- **Bar rows per week** [default: 3]: More entries than this show as `+N`.
-- **Show one-day entries** [default: on]: Off draws only entries that span several days. The list still shows them.
-- **Mark days with a daily note** [default: on]: A dot for days with a note, and a ring when it has unchecked tasks. Clicking such a day opens its note.
+- **Bar rows per week** [default: 3]: More entries than this show as `+N`. The number next to the slider is the current value.
 
 **Entries and to-dos**
 
 - **Show overdue to-dos** [default: on]: List earlier days' unfinished to-dos on today.
 - **To-do sub-heading** [default: To do]: Tasks under a sub-heading (`##` or deeper) with this name are to-dos. The name is not case-sensitive. The section ends at the next heading of the same or a higher level. Items without a checkbox there are ignored.
-- **To-do sub-heading level** [default: `######`]: The level used when adding a to-do writes the sub-heading into a category that has none, unless the template has the sub-heading under that category: then the template's level is used. Moving the last to-do away removes a sub-heading the template does not have, once nothing else (text, or a deeper heading) is left under it. An existing sub-heading is used at any level.
+- **To-do sub-heading level** [default: `######`]: The level used when adding a to-do writes the sub-heading into a category that has none, unless the template has the sub-heading under that category: then the template's level is used. Moving the last to-do away removes a sub-heading at this level that the template does not have, once nothing else (text, or a deeper heading) is left under it; a sub-heading at another level is yours and stays. An existing sub-heading is used at any level.
 - **Show items without a checkbox** [default: off]: Also read plain list items (`- …`) outside the to-do sub-heading as entries.
 
 The button at the right of the list header sorts the list and can hide completed entries.
@@ -156,7 +167,7 @@ Click the calendar icon in the left ribbon, or run **Sidebar Calendar: Open cale
 
 ### Can I undo a change?
 
-Changes to a note that is open go through its editor, so Ctrl+Z works there. Moving an entry changes two notes, so undo it in each.
+Changes to a note that is open go through its editor, so Ctrl+Z works there. Moving an entry changes two notes, so undo it in each, or move it back: the notice after a move says where it went. A daily note created for a move or an add that is then refused is removed again.
 
 ### Does it work on mobile?
 
@@ -192,9 +203,9 @@ Touch support is new in 0.2 and has not been tested much on real devices yet; pl
 
 - **Add an entry:** touch and hold a day for half a second, then drag across days and lift. Holding a day and lifting without moving adds an entry for that day (double-tap is not reliable on touch screens).
 - **Move an entry:** touch and hold its bar or its row in the list, then drag it to another day.
-- **Open an entry's menu** (**Change duration…**, **Move to date…**): touch and hold its bar or row and lift without moving.
+- **Open an entry's menu** (**Open note**, **Mark done**, **Change duration…**, **Move to date…**): touch and hold its bar or row and lift without moving.
 - **Change how long an entry lasts:** drag the right end of its bar; it moves at once, without a hold. The menu's **Change duration…** is easier on a narrow bar.
-- Tapping a day or an entry works as a click does on desktop. Week-by-week scrolling with the mouse wheel has no touch gesture. On a phone the calendar usually shows one week, and the arrows in the header step one week at a time.
+- Tapping a day or an entry works as a click does on desktop. Week-by-week scrolling with the mouse wheel has no touch gesture. On a phone the calendar usually shows one week, and the arrows in the header step one week at a time. To see more weeks there, set **Weeks shown on phone** to a number; the list below then scrolls on its own, and if the pane is too short for both, swipe the pane up to reach it.
 - **Reach another week while dragging:** hold the drag just above or below the weeks; they slide one week at a time, and that edge of the weeks lights up. When the pane is short and shows one week, a drag under way opens the two weeks after it as well, and the list moves down until you let go.
 - **Cancel a move:** lift your finger outside the weeks. A range of days or a bar's end lifted there keeps the last day it reached.
 

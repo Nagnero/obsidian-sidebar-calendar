@@ -3,7 +3,7 @@ import { namesDay } from './data/dailyNotePath';
 import type { TemplateSubheading } from './data/parseSchedule';
 import { isListSort, ListSort } from './data/sortEntries';
 import { isSettingsLanguage, SettingsLanguage } from './i18n';
-import { KindColor, NAMED_COLORS, NamedColor, parseKindColor } from './kindColor';
+import { KindColor, NamedColor, NEW_KIND_COLORS, parseKindColor } from './kindColor';
 
 /** How the grid draws an entry: a filled bar with its title, or a thin line. */
 export const BAR_STYLES = ['title', 'line'] as const;
@@ -11,6 +11,20 @@ export type BarStyle = (typeof BAR_STYLES)[number];
 
 export function isBarStyle(value: unknown): value is BarStyle {
 	return BAR_STYLES.some((style) => style === value);
+}
+
+/**
+ * How many weeks the calendar shows: the month's own rows (one row when the pane is too short for
+ * them and the list), or that many weeks from the selected day's, whatever the pane's height.
+ */
+export type WeeksShown = 'month' | number;
+
+export const MAX_WEEKS = 6;
+
+/** 'month' or a whole number of weeks from 1 to `MAX_WEEKS`; anything else gives the whole month. */
+export function sanitizeWeeks(raw: unknown): WeeksShown {
+	const weeks = typeof raw === 'string' && raw !== 'month' ? Number(raw) : raw;
+	return typeof weeks === 'number' && Number.isInteger(weeks) && weeks >= 1 && weeks <= MAX_WEEKS ? weeks : 'month';
 }
 
 /** An H1 of the daily note template, used as a kind of schedule entry. */
@@ -28,10 +42,10 @@ export interface SidebarCalendarSettings {
 	weekStart: Weekday;
 	maxLanes: number;
 	barStyle: BarStyle;
-	/** Mark days that have a daily note, and ones with an unchecked task (uses the core Daily notes plugin). */
-	dailyNotes: boolean;
-	/** Draw entries whose `start` equals `end` on the grid. The day list shows them either way. */
-	showOneDay: boolean;
+	/** Weeks the calendar shows on a desktop or a tablet. */
+	weeksShown: WeeksShown;
+	/** Weeks the calendar shows on a phone, set apart because a phone's pane is so much shorter. */
+	phoneWeeksShown: WeeksShown;
 	/** Show done tasks on the grid and in the day list. Chosen from the day list's sort menu. */
 	showDone: boolean;
 	/** Every H1 seen in the template, in template order; ones no longer there come last. */
@@ -78,8 +92,8 @@ export const DEFAULT_SETTINGS: SidebarCalendarSettings = {
 	weekStart: 0,
 	maxLanes: 3,
 	barStyle: 'title',
-	dailyNotes: true,
-	showOneDay: true,
+	weeksShown: 'month',
+	phoneWeeksShown: 'month',
 	showDone: true,
 	kinds: [],
 	lastKind: '',
@@ -127,8 +141,8 @@ export function sanitizeSettings(raw: unknown): SidebarCalendarSettings {
 		weekStart: data.weekStart === 1 || data.weekStart === '1' ? 1 : 0,
 		maxLanes: lanes,
 		barStyle: isBarStyle(data.barStyle) ? data.barStyle : d.barStyle,
-		dailyNotes: typeof data.dailyNotes === 'boolean' ? data.dailyNotes : d.dailyNotes,
-		showOneDay: typeof data.showOneDay === 'boolean' ? data.showOneDay : d.showOneDay,
+		weeksShown: sanitizeWeeks(data.weeksShown),
+		phoneWeeksShown: sanitizeWeeks(data.phoneWeeksShown),
 		showDone: typeof data.showDone === 'boolean' ? data.showDone : d.showDone,
 		kinds,
 		lastKind: typeof data.lastKind === 'string' ? data.lastKind : d.lastKind,
@@ -152,7 +166,7 @@ export function sanitizeSettings(raw: unknown): SidebarCalendarSettings {
 
 /**
  * The stored kinds matched to the template's H1s: one per H1 in template order (a new H1 gets
- * enabled with the first unused named color), then the stored kinds the template no longer has,
+ * enabled with the next unused color of `NEW_KIND_COLORS`), then the stored kinds the template no longer has,
  * kept so their settings survive a template edit. Existing kinds keep their object identity.
  */
 export function reconcileKinds(stored: readonly Kind[], templateH1s: readonly string[]): Kind[] {
@@ -220,7 +234,7 @@ function sanitizeTemplateSubheadings(raw: unknown): TemplateSubheading[] {
 
 function nextColor(taken: readonly Kind[]): NamedColor {
 	const used = new Set<KindColor>(taken.map((k) => k.color));
-	return NAMED_COLORS.find((c) => !used.has(c)) ?? NAMED_COLORS[taken.length % NAMED_COLORS.length] ?? 'red';
+	return NEW_KIND_COLORS.find((c) => !used.has(c)) ?? NEW_KIND_COLORS[taken.length % NEW_KIND_COLORS.length] ?? 'blue';
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

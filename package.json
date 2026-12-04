@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-sidebar-calendar",
-	"version": "0.2.1",
+	"version": "0.3.0",
 	"description": "Monthly calendar in the sidebar for the schedule in your daily notes, with multi-day bars, to-dos, and dragging to add or move entries.",
 	"main": "main.js",
 	"type": "module",
@@ -8,7 +8,7 @@
 		"dev": "node esbuild.config.mjs",
 		"build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
 		"version": "node version-bump.mjs && git add manifest.json versions.json",
-		"lint": "eslint .",
+		"lint": "eslint . --max-warnings 0",
 		"test": "node --import tsx --test tests/*.test.ts"
 	},
 	"keywords": [],
@@ -19,9 +19,10 @@
 		"@types/node": "^22.15.17",
 		"esbuild": "0.25.5",
 		"eslint": "^9.39.4",
-		"eslint-plugin-obsidianmd": "^0.4.0",
+		"eslint-plugin-obsidianmd": "^0.6.0",
 		"globals": "^17.6.0",
 		"jiti": "^2.6.1",
+		"moment": "2.29.4",
 		"obsidian": "1.12.3",
 		"tsx": "^4.23.15",
 		"typescript": "^5.8.3",

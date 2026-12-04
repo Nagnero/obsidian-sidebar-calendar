@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { sortEntries, timeOfDay } from '../src/data/sortEntries';
+import { sortEntries, timeOfDay, withoutLeadingTime } from '../src/data/sortEntries';
 import type { CalendarEvent, TaskState } from '../src/types';
 
 function entry(path: string, line: number, title: string, kind: string, task: TaskState, end?: string): CalendarEvent {
@@ -65,4 +65,24 @@ test('the start order puts untimed entries first, then timed ones by time', () =
 	const titlesIn = ['18시 약속', '9시 회의', '보고서', '14:00 점심'];
 	const sorted = sortEntries(titlesIn.map((title, i) => entry('2026-10-20.md', i + 1, title, '업무', 'open')), 'start', []);
 	assert.deepEqual(sorted.map((e) => e.title), ['보고서', '9시 회의', '14:00 점심', '18시 약속']);
+});
+
+test('a bar drops the time or time range its title starts with, and keeps a title that is only a time', () => {
+	const cases: [string, string][] = [
+		['10:00 Standup', 'Standup'],
+		['09:00 - 10:30 Design review', 'Design review'],
+		['9:00–10:30 Review', 'Review'],
+		['10:00 - Standup', 'Standup'],
+		['14:00, Dentist', 'Dentist'],
+		['3pm Call', 'Call'],
+		['오후 3시 회의', '회의'],
+		['9시 30분 병원', '병원'],
+		['10:00 amazing party', 'amazing party'],
+		['10:00', '10:00'],
+		['2027 plan', '2027 plan'],
+		['3 apples', '3 apples'],
+		['Trip ~12-20', 'Trip ~12-20'],
+	];
+	for (const [title, shown] of cases) assert.equal(withoutLeadingTime(title), shown, title);
+	assert.equal(timeOfDay('10:00 amazing party'), 600, 'a word starting with "am" is not a time of day');
 });

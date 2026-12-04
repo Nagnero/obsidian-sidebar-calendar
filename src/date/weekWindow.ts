@@ -1,10 +1,13 @@
-import { addDays, dayOfWeek, DayKey, diffDays, makeDayKey, Weekday, yearMonth } from './dayKey';
+import { addDays, addMonths, dayOfWeek, DayKey, diffDays, makeDayKey, Weekday, yearMonth } from './dayKey';
 
 /** The rows the calendar shows: `rows` consecutive weeks, the first starting on `top`. */
 export interface WeekWindow {
 	top: DayKey;
 	rows: number;
 }
+
+/** Rows a drag under way shows at least, so a view of one or two weeks leaves it somewhere to go. */
+export const DRAG_ROWS = 3;
 
 /** The first day of the week holding `day`, for weeks starting on `weekStart`. */
 export function startOfWeek(day: DayKey, weekStart: Weekday): DayKey {
@@ -19,6 +22,18 @@ export function monthWindow(year: number, month: number, weekStart: Weekday): We
 	return { top, rows: diffDays(top, lastRow) / 7 + 1 };
 }
 
+/**
+ * `window` for weeks that now start on `weekStart`. A whole month is laid out again, so it keeps
+ * all its days; other windows start with the week holding the old top week's middle day, which
+ * keeps most of what was in view. A window already on that week start is returned as it is.
+ */
+export function restartWeeks(window: WeekWindow, wholeMonth: boolean, weekStart: Weekday): WeekWindow {
+	if (startOfWeek(window.top, weekStart) === window.top) return window;
+	if (!wholeMonth) return { ...window, top: startOfWeek(addDays(window.top, 3), weekStart) };
+	const { year, month } = windowMonth(window);
+	return monthWindow(year, month, weekStart);
+}
+
 /** The window's weeks, 7 days each. */
 export function windowWeeks({ top, rows }: WeekWindow): DayKey[][] {
 	return Array.from({ length: rows }, (_, w) => Array.from({ length: 7 }, (_, d) => addDays(top, w * 7 + d)));
@@ -30,4 +45,121 @@ export function windowWeeks({ top, rows }: WeekWindow): DayKey[][] {
  */
 export function windowMonth({ top }: WeekWindow): { year: number; month: number } {
 	return yearMonth(addDays(top, 6));
+}
+
+/**
+ * The window showing `day`: `fixed` rows from its week, or else its month's own rows, with `day`'s
+ * week on top in the one-week view (`compact`).
+ */
+export function windowOf(day: DayKey, fixed: number | null, compact: boolean, weekStart: Weekday): WeekWindow {
+	const top = startOfWeek(day, weekStart);
+	if (fixed !== null) return { top, rows: fixed };
+	const { year, month } = yearMonth(day);
+	const window = monthWindow(year, month, weekStart);
+	return compact ? { ...window, top } : window;
+}
+
+/**
+ * The window after the weeks shown change from `from` to `to` (a number of rows, or null for the
+ * whole month). A number of rows starts at the `selected` day's week when the month was shown, and
+ * keeps the top row otherwise; the whole month is the month of the top row.
+ */
+export function resizeWindow(window: WeekWindow, selected: DayKey, from: number | null, to: number | null, weekStart: Weekday): WeekWindow {
+	if (to === null) {
+		const { year, month } = windowMonth(window);
+		return monthWindow(year, month, weekStart);
+	}
+	return { top: from === null ? startOfWeek(selected, weekStart) : window.top, rows: to };
+}
+
+/** What the view measures, in pixels, to decide whether all of a window's rows fit. */
+export interface PaneHeights {
+	/** The pane's inner height. */
+	pane: number;
+	/** The month as drawn now: header, weekday names and weeks. */
+	month: number;
+	/** The weeks as drawn now. */
+	weeks: number;
+	/** One week row. */
+	row: number;
+}
+
+/**
+ * Whether the pane is too short for `rows` week rows and `listRoom` pixels of day list below them.
+ * Null when it cannot tell: a hidden pane, or one not laid out yet, measures nothing, and folding
+ * the calendar to one week then would bring back another month when it is shown again.
+ */
+export function tooShortFor(heights: PaneHeights, rows: number, listRoom: number): boolean | null {
+	const { pane, month, weeks, row } = heights;
+	if (pane <= 0 || row <= 0) return null;
+	return pane < month - weeks + row * rows + listRoom;
+}
+
+/** How many of the window's rows are drawn: one in the one-week view, and at least `DRAG_ROWS` during a drag. */
+export function drawnRows(window: WeekWindow, compact: boolean, dragging: boolean): number {
+	const shown = compact ? 1 : window.rows;
+	return dragging ? Math.max(shown, DRAG_ROWS) : shown;
+}
+
+/**
+ * `window` with `day` in its first `rows` rows: unchanged when it is there, else with `day`'s week
+ * on top. After a drop into the rows a drag opened, so the entry does not vanish with them.
+ */
+export function revealDay(window: WeekWindow, rows: number, day: DayKey, weekStart: Weekday): WeekWindow {
+	return windowWeeks({ ...window, rows }).flat().includes(day) ? window : { ...window, top: startOfWeek(day, weekStart) };
+}
+
+/** `window` slid by `weeks` weeks, keeping its number of rows. */
+export function slideWindow(window: WeekWindow, weeks: number): WeekWindow {
+	return { ...window, top: addDays(window.top, 7 * weeks) };
+}
+
+/** The own rows of the month `months` after the one `window` is named after. */
+export function shiftMonth(window: WeekWindow, months: number, weekStart: Weekday): WeekWindow {
+	const { year, month } = windowMonth(window);
+	const index = year * 12 + (month - 1) + months;
+	return monthWindow(Math.floor(index / 12), (index % 12) + 1, weekStart);
+}
+
+/**
+ * The day a key moves the keyboard focus to from `day` in the calendar's grid, or null for a key
+ * that moves nothing: the arrows a day or a week, Home and End to the week's ends, and Page Up and
+ * Page Down a month, as in a date picker.
+ */
+export function dayForKey(key: string, day: DayKey, weekStart: Weekday): DayKey | null {
+	switch (key) {
+		case 'ArrowLeft':
+			return addDays(day, -1);
+		case 'ArrowRight':
+			return addDays(day, 1);
+		case 'ArrowUp':
+			return addDays(day, -7);
+		case 'ArrowDown':
+			return addDays(day, 7);
+		case 'Home':
+			return startOfWeek(day, weekStart);
+		case 'End':
+			return addDays(startOfWeek(day, weekStart), 6);
+		case 'PageUp':
+			return addMonths(day, -1);
+		case 'PageDown':
+			return addMonths(day, 1);
+		default:
+			return null;
+	}
+}
+
+/**
+ * `window` with `day` in its first `rows` rows, for the keyboard focus to follow: unchanged when
+ * it is there, else a month's own rows become that day's month, and weeks shown a few at a time
+ * (`byWeek`) slide only as far as it takes, so the arrows move through the weeks one at a time.
+ */
+export function windowShowing(window: WeekWindow, rows: number, day: DayKey, byWeek: boolean, weekStart: Weekday): WeekWindow {
+	if (windowWeeks({ ...window, rows }).flat().includes(day)) return window;
+	if (!byWeek) {
+		const { year, month } = yearMonth(day);
+		return monthWindow(year, month, weekStart);
+	}
+	const week = startOfWeek(day, weekStart);
+	return { ...window, top: day < window.top ? week : addDays(week, -7 * (rows - 1)) };
 }

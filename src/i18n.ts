@@ -27,10 +27,6 @@ const en = {
 	languageDesc: 'For the calendar, the list under it, menus, dialogs, notices and this settings tab.',
 	dailyNotesHeading: 'Daily notes',
 	template: 'Daily note template',
-	templateOk: (headings: number): Around => ({
-		before: 'Using ',
-		after: ` (${headings} top-level ${headings === 1 ? 'heading' : 'headings'}).`,
-	}),
 	templateMissing: {
 		before: 'Template ',
 		after: ' not found. Categories and colors are kept; set the template again in the Daily notes settings.',
@@ -65,16 +61,20 @@ const en = {
 	weekStart: 'Start week on',
 	sunday: 'Sunday',
 	monday: 'Monday',
+	weeksDesktop: 'Weeks shown on desktop and tablet',
+	weeksPhone: 'Weeks shown on phone',
+	weeksThisDevice: 'Used on this device.',
+	weeksDesc: "Whole month shows the month's weeks, or one week when the pane is too short for the list below. A number always shows that many weeks, starting with the selected day's week; the list below scrolls instead.",
+	weeksOnPhone: 'Used when Obsidian runs on a phone.',
+	weeksOnDesktop: 'Used when Obsidian runs on a desktop or a tablet.',
+	weeksMonth: 'Whole month',
+	weeksCount: (weeks: number) => (weeks === 1 ? '1 week' : `${weeks} weeks`),
 	barStyle: 'Bar style',
 	barStyleDesc: 'How entries are drawn on the calendar.',
 	barStyleTitle: 'Bar with title',
 	barStyleLine: 'Thin line',
 	maxLanes: 'Bar rows per week',
 	maxLanesDesc: 'Entries that do not fit show as +N under the day.',
-	showOneDay: 'Show one-day entries',
-	showOneDayDesc: 'Turn off to draw only entries that span several days. The list below still shows them all.',
-	dailyNotes: 'Mark days with a daily note',
-	dailyNotesDesc: 'A dot marks a day with a note, a ring one with unchecked tasks. Click the day to open its note.',
 	todos: 'Entries and to-dos',
 	showOverdue: 'Show overdue to-dos',
 	showOverdueDesc: 'When today is selected, also list unfinished to-dos from earlier days.',
@@ -93,10 +93,6 @@ const ko: SettingsStrings = {
 	languageDesc: '캘린더와 아래 목록, 메뉴, 대화 상자, 알림, 이 설정 화면에 쓰는 언어입니다.',
 	dailyNotesHeading: '일일 노트',
 	template: '일일 노트 템플릿',
-	templateOk: (headings) => ({
-		before: '현재 템플릿: ',
-		after: ` (최상위 제목 ${headings}개)`,
-	}),
 	templateMissing: {
 		before: '템플릿 ',
 		after: '을(를) 찾을 수 없습니다. 분류는 그대로 남아 있으니 일일 노트 설정에서 템플릿을 다시 지정하세요.',
@@ -131,16 +127,20 @@ const ko: SettingsStrings = {
 	weekStart: '주 시작 요일',
 	sunday: '일요일',
 	monday: '월요일',
+	weeksDesktop: '데스크톱·태블릿에서 표시할 주 수',
+	weeksPhone: '휴대폰에서 표시할 주 수',
+	weeksThisDevice: '이 기기에 적용됩니다.',
+	weeksDesc: "'한 달 전체'는 그 달의 주를 모두 보여 주고, 아래 목록을 둘 자리가 모자라면 한 주만 보여 줍니다. 숫자를 고르면 선택한 날의 주부터 늘 그만큼의 주를 보여 주고, 대신 아래 목록이 스크롤됩니다.",
+	weeksOnPhone: '휴대폰에서 Obsidian을 쓸 때 적용됩니다.',
+	weeksOnDesktop: '데스크톱이나 태블릿에서 Obsidian을 쓸 때 적용됩니다.',
+	weeksMonth: '한 달 전체',
+	weeksCount: (weeks) => `${weeks}주`,
 	barStyle: '막대 모양',
 	barStyleDesc: '캘린더에 일정을 그리는 방식입니다.',
 	barStyleTitle: '제목이 있는 막대',
 	barStyleLine: '얇은 선',
 	maxLanes: '한 주에 표시할 막대 줄 수',
 	maxLanesDesc: '다 들어가지 않는 일정은 날짜 아래에 +N으로 표시됩니다.',
-	showOneDay: '하루짜리 일정 표시',
-	showOneDayDesc: '끄면 여러 날에 걸친 일정만 막대로 그립니다. 아래 목록에는 모두 나옵니다.',
-	dailyNotes: '일일 노트가 있는 날 표시',
-	dailyNotesDesc: '노트가 있는 날에는 점을, 끝내지 않은 할 일이 있으면 빈 원을 표시합니다. 날짜를 누르면 노트가 열립니다.',
 	todos: '일정과 할 일',
 	showOverdue: '지난 할 일 표시',
 	showOverdueDesc: '오늘을 선택하면 이전 날짜에 끝내지 못한 할 일도 함께 보여줍니다.',
@@ -208,35 +208,49 @@ export const WARNING_STRINGS: Record<SettingsLanguage, WarningStrings> = {
 /** Words of the list under the calendar and its sort and filter menu. */
 export interface DayListStrings {
 	events: string;
-	none: string;
+	todos: string;
+	/** Shown instead of the groups for a day with nothing in them: how to add to it. */
+	addHint: string;
+	addHintTouch: string;
 	overdue: string;
 	moveToToday: string;
+	moreOverdue: (count: number) => string;
+	/** A task's state, read out with its row. */
+	done: string;
+	notDone: string;
 	sortAndFilter: string;
 	sorts: Record<ListSort, string>;
 	showCompleted: string;
-	moreOverdue: (count: number) => string;
 }
 
 export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 	en: {
 		events: 'Events',
-		none: 'None',
+		todos: 'To-dos',
+		addHint: 'Double-click a day, or drag across days, to add an entry.',
+		addHintTouch: 'Touch and hold a day to add an entry.',
 		overdue: 'Overdue',
 		moveToToday: 'Move to today',
+		moreOverdue: (count) => `Show ${count} more`,
+		done: 'done',
+		notDone: 'not done',
 		sortAndFilter: 'Sort and filter',
 		sorts: { start: 'Start date', note: 'Note order', unchecked: 'Unchecked first', kind: 'Category' },
 		showCompleted: 'Show completed',
-		moreOverdue: (n) => `Show ${n} more`,
 	},
 	ko: {
 		events: '일정',
-		none: '없음',
+		todos: '할 일',
+		addHint: '날짜를 두 번 클릭하거나 여러 날짜에 걸쳐 끌면 일정을 추가할 수 있습니다.',
+		addHintTouch: '날짜를 길게 누르면 일정을 추가할 수 있습니다.',
 		overdue: '지난 할 일',
 		moveToToday: '오늘로 옮기기',
+		moreOverdue: (count) => `${count}개 더 보기`,
+		done: '완료',
+		notDone: '미완료',
 		sortAndFilter: '정렬과 필터',
 		sorts: { start: '시작일순', note: '노트 순서', unchecked: '끝내지 않은 항목 먼저', kind: '분류순' },
 		showCompleted: '끝낸 항목 표시',
-		moreOverdue: (n) => `${n}개 더 보기`,
 	},
 };
 
@@ -287,11 +301,25 @@ export interface CalendarStrings {
 	ribbon: string;
 	commandOpen: string;
 	commandReload: string;
+	commandToday: string;
+	commandPrevious: string;
+	commandNext: string;
+	commandAddToday: string;
+	commandAddSelected: string;
 	month: NavStrings;
 	week: NavStrings;
+	/** What a day of the calendar holds, read out with its date: its daily note, its unchecked tasks, its events. */
+	dayNote: string;
+	dayOpenTasks: string;
+	dayEvents: (count: number) => string;
+	openNote: string;
+	markDone: string;
+	markNotDone: string;
 	changeDuration: string;
 	moveToDate: string;
 	titlePlaceholder: string;
+	/** Under the title of a one-day entry: `token` (`~12-10`) at the end makes it last until `until`. */
+	rangeHint: (token: string, until: string) => string;
 	category: string;
 	type: string;
 	event: string;
@@ -317,11 +345,23 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		ribbon: 'Open sidebar calendar',
 		commandOpen: 'Open calendar',
 		commandReload: 'Reload entries',
+		commandToday: 'Go to today',
+		commandPrevious: 'Show previous month or week',
+		commandNext: 'Show next month or week',
+		commandAddToday: 'Add entry to today',
+		commandAddSelected: 'Add entry to the selected day',
 		month: { previous: 'Previous month', current: 'Current month', next: 'Next month' },
 		week: { previous: 'Previous week', current: 'This week', next: 'Next week' },
+		dayNote: 'daily note',
+		dayOpenTasks: 'unchecked tasks',
+		dayEvents: (count) => (count === 1 ? '1 event' : `${count} events`),
+		openNote: 'Open note',
+		markDone: 'Mark done',
+		markNotDone: 'Mark not done',
 		changeDuration: 'Change duration…',
 		moveToDate: 'Move to date…',
-		titlePlaceholder: 'Title',
+		titlePlaceholder: 'Title, e.g. 10:00 Standup',
+		rangeHint: (token, until) => `End the title with ${token} to make it last until ${until}.`,
 		category: 'Category',
 		type: 'Type',
 		event: 'Event',
@@ -344,11 +384,23 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		ribbon: '사이드바 캘린더 열기',
 		commandOpen: '캘린더 열기',
 		commandReload: '일정 다시 읽기',
+		commandToday: '오늘로 이동',
+		commandPrevious: '이전 달이나 주 보기',
+		commandNext: '다음 달이나 주 보기',
+		commandAddToday: '오늘에 일정 추가',
+		commandAddSelected: '선택한 날짜에 일정 추가',
 		month: { previous: '이전 달', current: '이번 달', next: '다음 달' },
 		week: { previous: '이전 주', current: '이번 주', next: '다음 주' },
+		dayNote: '일일 노트 있음',
+		dayOpenTasks: '끝내지 않은 할 일 있음',
+		dayEvents: (count) => `일정 ${count}개`,
+		openNote: '노트 열기',
+		markDone: '완료로 표시',
+		markNotDone: '완료 표시 해제',
 		changeDuration: '기간 바꾸기…',
 		moveToDate: '다른 날짜로 옮기기…',
-		titlePlaceholder: '제목',
+		titlePlaceholder: '제목 (예: 10:00 회의)',
+		rangeHint: (token, until) => `제목 끝에 ${token}을(를) 붙이면 ${until}까지 이어지는 일정이 됩니다.`,
 		category: '분류',
 		type: '종류',
 		event: '일정',
@@ -380,6 +432,8 @@ export interface MessageStrings {
 	couldNotMove: (title: string) => string;
 	couldNotChange: (title: string) => string;
 	changedBeforeMove: (title: string) => string;
+	/** A move that went through; `range` is where the entry is now. */
+	moved: (title: string, range: string) => string;
 	coreOffMove: string;
 	coreOffAdd: string;
 	sameNote: (title: string) => string;
@@ -396,6 +450,8 @@ export interface MessageStrings {
 	folderIsFile: (path: string) => string;
 	templateNotFound: (path: string, day: string) => string;
 	templateUnreadable: (path: string, error: string, day: string) => string;
+	/** The template leaves a code block (`mark` ```) or frontmatter (`---`) open, so a note made from it cannot be written to. */
+	templateNotEditable: (path: string, mark: string, day: string) => string;
 	noteNotFound: (path: string) => string;
 	noteChanged: (path: string) => string;
 	unclosedCodeBlock: (path: string) => string;
@@ -413,6 +469,7 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		couldNotMove: (title) => `Could not move "${title}"`,
 		couldNotChange: (title) => `Could not change "${title}"`,
 		changedBeforeMove: (title) => `"${title}" changed before it could be moved. Try again.`,
+		moved: (title, range) => `Moved "${title}" to ${range}.`,
 		coreOffMove: 'Turn on the core Daily notes plugin to move entries.',
 		coreOffAdd: 'Turn on the core Daily notes plugin to add entries.',
 		sameNote: (title) => `"${title}" stays where it is: with this daily note format, one note holds both dates.`,
@@ -434,6 +491,8 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 			`the daily notes template "${path}" was not found, so no daily note was made for ${day}. Fix the template in Settings → Daily notes.`,
 		templateUnreadable: (path, error, day) =>
 			`the daily notes template "${path}" could not be read (${error}), so no daily note was made for ${day}. Fix the template in Settings → Daily notes.`,
+		templateNotEditable: (path, mark, day) =>
+			`the daily notes template "${path}" leaves a ${mark === '---' ? 'frontmatter' : 'code block'} (${mark}) unclosed, so no daily note was made for ${day}: entries could not be added to it. Close it in the template and try again.`,
 		noteNotFound: (path) => `${path} was not found`,
 		noteChanged: (path) => `${path} changed since the calendar showed it. Try again.`,
 		unclosedCodeBlock: (path) => `${path} has an unclosed code block (\`\`\`); close it and try again`,
@@ -449,6 +508,7 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		couldNotMove: (title) => `"${title}"을(를) 옮기지 못했습니다`,
 		couldNotChange: (title) => `"${title}"을(를) 바꾸지 못했습니다`,
 		changedBeforeMove: (title) => `옮기기 전에 "${title}"이(가) 바뀌었습니다. 다시 시도하세요.`,
+		moved: (title, range) => `"${title}"을(를) ${range}(으)로 옮겼습니다.`,
 		coreOffMove: "일정을 옮기려면 코어 플러그인 '일일 노트'를 켜세요.",
 		coreOffAdd: "일정을 추가하려면 코어 플러그인 '일일 노트'를 켜세요.",
 		sameNote: (title) => `"${title}"은(는) 그대로 둡니다. 지금 날짜 형식에서는 두 날짜가 같은 노트에 들어갑니다.`,
@@ -470,6 +530,8 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 			`일일 노트 템플릿 "${path}"을(를) 찾을 수 없어 ${day} 일일 노트를 만들지 않았습니다. 설정 → 일일 노트에서 템플릿을 고치세요.`,
 		templateUnreadable: (path, error, day) =>
 			`일일 노트 템플릿 "${path}"을(를) 읽지 못해(${error}) ${day} 일일 노트를 만들지 않았습니다. 설정 → 일일 노트에서 템플릿을 고치세요.`,
+		templateNotEditable: (path, mark, day) =>
+			`일일 노트 템플릿 "${path}"에 닫히지 않은 ${mark === '---' ? '프런트매터' : '코드 블록'}(${mark})이(가) 있어, 일정을 넣을 수 없으므로 ${day} 일일 노트를 만들지 않았습니다. 템플릿에서 닫은 뒤 다시 시도하세요.`,
 		noteNotFound: (path) => `${path}을(를) 찾을 수 없습니다`,
 		noteChanged: (path) => `캘린더에 표시된 뒤 ${path}이(가) 바뀌었습니다. 다시 시도하세요.`,
 		unclosedCodeBlock: (path) => `${path}에 닫히지 않은 코드 블록(\`\`\`)이 있습니다. 닫은 뒤 다시 시도하세요`,

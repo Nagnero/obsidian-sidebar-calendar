@@ -1,20 +1,42 @@
 .sidebar-calendar {
-	--sidebar-calendar-lane-height: 6px;
-	--sidebar-calendar-bar-height: 4px;
-	--sidebar-calendar-more-height: 14px;
-	--sidebar-calendar-mark-size: 4px;
-	padding: var(--size-4-2) var(--size-4-3);
+	--sidebar-calendar-lane-height: var(--size-2-3);
+	--sidebar-calendar-bar-height: var(--size-4-1);
+	--sidebar-calendar-more-height: calc(var(--font-ui-smaller) + var(--size-2-1));
+	--sidebar-calendar-mark-size: var(--size-4-1);
+	/* The least a control measures for a finger, raised on phones and tablets below; 0 keeps the
+	   desktop layout as drawn. */
+	--sidebar-calendar-target: 0px;
+	/* The pane's scrollbar comes and goes as the list grows and shrinks. Its room is kept, so the
+	   days never shift under the pointer, as between the two clicks of a double-click. */
+	scrollbar-gutter: stable;
+	/* Korean breaks lines between words, not inside them. */
+	word-break: keep-all;
+	overflow-wrap: break-word;
+}
+
+.is-mobile .sidebar-calendar {
+	--sidebar-calendar-target: 44px;
+}
+
+@media (pointer: coarse) {
+	.sidebar-calendar {
+		--sidebar-calendar-target: 44px;
+	}
+}
+
+/* The header carries the pane's top padding, so nothing scrolls past above it. */
+.workspace-leaf-content .view-content.sidebar-calendar {
+	padding-top: 0;
 }
 
 .sidebar-calendar__header {
 	/* Stays in sight while the pane scrolls, so the month shown is always known. */
 	position: sticky;
-	/* Covers the view's top padding too, so nothing scrolls past above it. */
-	top: calc(-1 * var(--size-4-2));
-	padding-top: var(--size-4-2);
-	margin-top: calc(-1 * var(--size-4-2));
+	top: 0;
+	padding-top: var(--size-4-3);
 	z-index: 2;
-	background-color: var(--background-secondary);
+	/* The view sets the color behind it: a sidebar's, a phone drawer's or a tab's. */
+	background-color: var(--sidebar-calendar-surface, var(--background-secondary));
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -26,9 +48,21 @@
 	display: flex;
 	align-items: baseline;
 	gap: var(--size-4-2);
+	/* The buttons keep their room in a narrow pane; the title gives way. */
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
 	font-size: 1.6em;
 	line-height: 1.2;
 	color: var(--text-normal);
+}
+
+.sidebar-calendar.is-narrow .sidebar-calendar__title {
+	font-size: 1.3em;
+}
+
+.sidebar-calendar.is-narrow .sidebar-calendar__title-year {
+	display: none;
 }
 
 .sidebar-calendar__title-month {
@@ -41,14 +75,28 @@
 }
 
 .sidebar-calendar__nav {
+	flex: none;
 	display: flex;
 	align-items: center;
 	gap: var(--size-2-1);
 }
 
+.sidebar-calendar__nav .clickable-icon,
+.sidebar-calendar__day-list-header .clickable-icon,
+.sidebar-calendar__event-action {
+	height: auto;
+	min-width: var(--sidebar-calendar-target);
+	min-height: var(--sidebar-calendar-target);
+}
+
 .sidebar-calendar__today-btn {
+	white-space: nowrap;
 	font-size: var(--font-ui-smaller);
 	padding: var(--size-2-1) var(--size-4-1);
+}
+
+.is-mobile .sidebar-calendar__today-btn {
+	padding-inline: var(--size-4-2);
 }
 
 .sidebar-calendar__weekdays,
@@ -62,6 +110,16 @@
 	font-size: var(--font-ui-smaller);
 	color: var(--text-muted);
 	padding-bottom: var(--size-2-2);
+}
+
+/* A narrow pane names the weekdays by a letter, as "S M T W T F S". */
+.sidebar-calendar.is-narrow .sidebar-calendar__weekday {
+	font-size: 0;
+}
+
+.sidebar-calendar.is-narrow .sidebar-calendar__weekday::before {
+	content: attr(data-narrow);
+	font-size: var(--font-ui-smaller);
 }
 
 .sidebar-calendar__week {
@@ -83,6 +141,11 @@
 
 .sidebar-calendar__day:hover {
 	background-color: var(--background-modifier-hover);
+}
+
+.sidebar-calendar__day:focus-visible {
+	outline: none;
+	box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
 }
 
 .sidebar-calendar__weeks {
@@ -144,18 +207,18 @@ body.sidebar-calendar-is-moving * {
 	position: fixed;
 	z-index: var(--layer-tooltip);
 	pointer-events: none;
-	transform: translate(12px, 12px);
+	transform: translate(var(--size-4-3), var(--size-4-3));
 	max-width: 240px;
 	padding: var(--size-2-2) var(--size-4-2);
 	border-radius: var(--radius-s);
 	background-color: var(--sidebar-calendar-bar-color, var(--interactive-accent));
-	color: var(--text-on-accent);
+	color: var(--sidebar-calendar-bar-text, var(--text-on-accent));
 	box-shadow: var(--shadow-s);
 	font-size: var(--font-ui-small);
 }
 
 .sidebar-calendar__drag-preview.is-flipped {
-	transform: translate(calc(-100% - 12px), 12px);
+	transform: translate(calc(-100% - var(--size-4-3)), var(--size-4-3));
 }
 
 .sidebar-calendar__drag-preview-title {
@@ -177,24 +240,40 @@ body.sidebar-calendar-is-moving * {
 	display: none;
 }
 
-.sidebar-calendar.is-compact {
+/* The weeks stay put and the list under them scrolls on its own: in the one-week view of a short
+   pane, and with a number of weeks set in the settings when the pane has room for some of the list.
+   A pane without that room scrolls as a whole instead, so the list is never a scroller of its own
+   squeezed below the fold. */
+.sidebar-calendar.is-compact,
+.sidebar-calendar.is-fixed-weeks {
 	display: flex;
 	flex-direction: column;
+}
+
+.sidebar-calendar.is-compact {
 	overflow: hidden;
 }
 
-.sidebar-calendar.is-compact .sidebar-calendar__month {
+.sidebar-calendar.is-compact .sidebar-calendar__month,
+.sidebar-calendar.is-fixed-weeks .sidebar-calendar__month {
 	flex: none;
 }
 
-.sidebar-calendar.is-compact .sidebar-calendar__day-list {
+.sidebar-calendar.is-compact .sidebar-calendar__day-list,
+.sidebar-calendar.is-fixed-weeks .sidebar-calendar__day-list {
 	flex: 1 1 auto;
 	min-height: 0;
 	overflow-y: auto;
 }
 
+/* The day the list is about: a ring of the accent, which hovering never shows, over a tint. */
 .sidebar-calendar__day.is-selected {
-	background-color: var(--background-modifier-active-hover);
+	background-color: hsla(var(--interactive-accent-hsl), 0.15);
+	box-shadow: inset 0 0 0 1.5px var(--interactive-accent);
+}
+
+.sidebar-calendar__day.is-selected:focus-visible {
+	box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus), inset 0 0 0 3.5px var(--interactive-accent);
 }
 
 .sidebar-calendar__day.is-in-range {
@@ -206,7 +285,7 @@ body.sidebar-calendar-is-moving * {
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-	gap: 2px;
+	gap: var(--size-2-1);
 	padding: var(--size-2-2) 0 var(--size-2-1);
 	pointer-events: none;
 }
@@ -268,7 +347,7 @@ body.sidebar-calendar-is-moving * {
 	bottom: 3px;
 	width: 2px;
 	border-radius: 1px;
-	background-color: var(--text-on-accent);
+	background-color: var(--sidebar-calendar-bar-text, var(--text-on-accent));
 	opacity: 0.7;
 }
 
@@ -279,8 +358,8 @@ body.sidebar-calendar-is-moving * {
 
 /* Titled bars are chips with the entry's title, so the bar rows grow to fit the text. */
 .sidebar-calendar__weeks.is-titled {
-	--sidebar-calendar-lane-height: 18px;
-	--sidebar-calendar-bar-height: 16px;
+	--sidebar-calendar-bar-height: calc(var(--font-ui-smaller) + var(--size-4-1));
+	--sidebar-calendar-lane-height: calc(var(--sidebar-calendar-bar-height) + var(--size-2-1));
 }
 
 .sidebar-calendar__weeks.is-titled .sidebar-calendar__bar {
@@ -291,13 +370,19 @@ body.sidebar-calendar-is-moving * {
 
 .sidebar-calendar__bar-title {
 	display: block;
-	padding: 0 3px;
-	font-size: 11px;
+	padding: 0 var(--size-2-1);
+	font-size: var(--font-ui-smaller);
 	line-height: var(--sidebar-calendar-bar-height);
-	color: var(--text-on-accent);
+	/* Black or white, whichever reads on the bar's color; the view works it out. */
+	color: var(--sidebar-calendar-bar-text, var(--text-on-accent));
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
+}
+
+/* Done entries fade, so a glance at a week tells what is finished, in either bar style. */
+.sidebar-calendar__bar.is-done {
+	opacity: 0.45;
 }
 
 .sidebar-calendar__bar.is-done .sidebar-calendar__bar-title {
@@ -320,7 +405,7 @@ body.sidebar-calendar-is-moving * {
 .sidebar-calendar__more {
 	z-index: 1;
 	text-align: center;
-	font-size: 10px;
+	font-size: var(--font-ui-smaller);
 	line-height: var(--sidebar-calendar-more-height);
 	color: var(--text-muted);
 	pointer-events: none;
@@ -328,7 +413,7 @@ body.sidebar-calendar-is-moving * {
 
 .sidebar-calendar__note-marks {
 	display: flex;
-	gap: 2px;
+	gap: var(--size-2-1);
 	height: var(--sidebar-calendar-mark-size);
 }
 
@@ -381,21 +466,41 @@ body.sidebar-calendar-is-moving * {
 	margin-top: 0;
 }
 
-.sidebar-calendar__day-list-more {
-	padding: var(--size-4-1) var(--size-4-2);
-	font-size: var(--font-ui-small);
-	color: var(--text-accent);
-	cursor: pointer;
-}
-
-.sidebar-calendar__day-list-more:hover {
-	text-decoration: underline;
-}
-
 .sidebar-calendar__day-list-empty {
 	padding: var(--size-4-1) var(--size-4-2);
 	font-size: var(--font-ui-small);
+	line-height: var(--line-height-tight);
 	color: var(--text-faint);
+	text-wrap: pretty;
+}
+
+/* "Show N more" under the overdue to-dos: a row of its own, its text in line with the titles. */
+.sidebar-calendar__day-list-more {
+	display: flex;
+	justify-content: flex-start;
+	gap: var(--size-4-2);
+	width: 100%;
+	height: auto;
+	min-height: var(--sidebar-calendar-target);
+	padding: var(--size-4-1) var(--size-4-2);
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+
+.sidebar-calendar__day-list-more:hover {
+	color: var(--text-normal);
+}
+
+.sidebar-calendar__day-list-more-icon {
+	flex: none;
+	display: flex;
+	justify-content: center;
+	width: var(--checkbox-size);
+}
+
+.sidebar-calendar__day-list-more-icon svg {
+	width: var(--icon-s);
+	height: var(--icon-s);
 }
 
 .sidebar-calendar__event-item {
@@ -411,27 +516,48 @@ body.sidebar-calendar-is-moving * {
 	background-color: var(--background-modifier-hover);
 }
 
+.sidebar-calendar__event-item:focus-visible {
+	outline: none;
+	box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+/* As wide as a box, so the titles line up. */
 .sidebar-calendar__event-swatch {
 	flex: none;
-	width: 4px;
-	margin: 0 5px;
+	width: var(--size-4-1);
+	margin: 0 calc((var(--checkbox-size) - var(--size-4-1)) / 2);
 	align-self: stretch;
-	border-radius: 2px;
+	border-radius: var(--size-2-1);
 	background-color: var(--sidebar-calendar-bar-color, var(--interactive-accent));
 }
 
+/* A to-do's box is round; an event's is square, like its bar. */
 .sidebar-calendar__event-check {
+	position: relative;
 	flex: none;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	width: 14px;
-	height: 14px;
-	margin-top: 2px;
+	box-sizing: border-box;
+	width: var(--checkbox-size);
+	height: var(--checkbox-size);
+	margin-top: var(--size-2-1);
 	border: 1.5px solid var(--sidebar-calendar-bar-color, var(--interactive-accent));
 	border-radius: 50%;
 	color: transparent;
 	cursor: pointer;
+}
+
+.sidebar-calendar__event-check.is-event {
+	border-radius: var(--checkbox-radius);
+}
+
+/* The box takes a press a little around it, and a finger's anywhere in a 44 px square: a press
+   that just misses it would open the note instead. */
+.sidebar-calendar__event-check::before {
+	content: "";
+	position: absolute;
+	inset: min(calc(-1 * var(--size-4-1)), calc((var(--checkbox-size) - var(--sidebar-calendar-target)) / 2));
 }
 
 .sidebar-calendar__event-check:hover {
@@ -439,14 +565,14 @@ body.sidebar-calendar-is-moving * {
 }
 
 .sidebar-calendar__event-check svg {
-	width: 10px;
-	height: 10px;
+	width: calc(var(--checkbox-size) * 0.7);
+	height: calc(var(--checkbox-size) * 0.7);
 	stroke-width: 3;
 }
 
 .sidebar-calendar__event-item.is-done .sidebar-calendar__event-check {
 	background-color: var(--sidebar-calendar-bar-color, var(--interactive-accent));
-	color: var(--text-on-accent);
+	color: var(--sidebar-calendar-bar-text, var(--text-on-accent));
 	opacity: 0.6;
 }
 
@@ -490,15 +616,50 @@ body.sidebar-calendar-is-moving * {
 	width: 100%;
 }
 
+/* Under the title: how to make the entry last longer, with what to type set apart. */
+.sidebar-calendar__entry-hint {
+	margin-top: var(--size-4-2);
+	font-size: var(--font-ui-smaller);
+	line-height: var(--line-height-tight);
+	color: var(--text-muted);
+	word-break: keep-all;
+	overflow-wrap: break-word;
+}
+
+.sidebar-calendar__entry-hint code {
+	padding: 0 var(--size-2-1);
+	border-radius: var(--radius-s);
+	background-color: var(--code-background);
+	color: var(--code-normal);
+	font-family: var(--font-monospace);
+}
+
+/* "Category" and "Type" over their rows of buttons. */
+.sidebar-calendar__caption {
+	margin: var(--size-4-4) 0 var(--size-4-2);
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-semibold);
+	color: var(--text-muted);
+}
+
 .sidebar-calendar__kind-buttons {
 	display: flex;
 	flex-wrap: wrap;
 	gap: var(--size-4-2);
-	margin-top: var(--size-4-3);
 }
 
 .sidebar-calendar__kind-btn {
 	gap: var(--size-4-2);
+}
+
+/* The choice in its own color, the one the entry gets; the accent is for the Add button alone. */
+.sidebar-calendar__kind-buttons .sidebar-calendar__kind-btn[aria-pressed="true"] {
+	background-color: color-mix(in srgb, var(--sidebar-calendar-bar-color, var(--interactive-accent)) 18%, var(--interactive-normal));
+	box-shadow: inset 0 0 0 2px var(--sidebar-calendar-bar-color, var(--interactive-accent));
+}
+
+.sidebar-calendar__kind-buttons .sidebar-calendar__kind-btn[aria-pressed="true"]:focus-visible {
+	box-shadow: inset 0 0 0 2px var(--sidebar-calendar-bar-color, var(--interactive-accent)), 0 0 0 3px var(--background-modifier-border-focus);
 }
 
 .sidebar-calendar__kind-btn:disabled {
@@ -507,8 +668,8 @@ body.sidebar-calendar-is-moving * {
 }
 
 .sidebar-calendar__kind-swatch {
-	width: 8px;
-	height: 8px;
+	width: var(--size-4-2);
+	height: var(--size-4-2);
 	border-radius: 50%;
 	background-color: var(--sidebar-calendar-bar-color, var(--interactive-accent));
 }
@@ -557,20 +718,29 @@ body.sidebar-calendar-is-moving * {
 }
 
 .sidebar-calendar-color {
+	--sidebar-calendar-dot: 22px;
+	--sidebar-calendar-dot-gap: var(--size-4-2);
 	position: relative;
 	display: flex;
 	align-items: center;
-	gap: var(--size-4-2);
+	gap: var(--sidebar-calendar-dot-gap);
+}
+
+/* Bigger dots for a finger, spaced so each one takes a press anywhere in its 44 px square. */
+.is-mobile .sidebar-calendar-color {
+	--sidebar-calendar-dot: 32px;
+	--sidebar-calendar-dot-gap: var(--size-4-3);
 }
 
 .sidebar-calendar-color .sidebar-calendar-color__swatch,
 .sidebar-calendar-color .sidebar-calendar-color__custom,
 .sidebar-calendar-color .sidebar-calendar-color__dot {
+	position: relative;
 	box-sizing: border-box;
 	flex: none;
-	width: 22px;
+	width: var(--sidebar-calendar-dot);
 	min-width: 0;
-	height: 22px;
+	height: var(--sidebar-calendar-dot);
 	min-height: 0;
 	padding: 0;
 	border-radius: 50%;
@@ -578,11 +748,24 @@ body.sidebar-calendar-is-moving * {
 	cursor: pointer;
 }
 
+/* Five dots to a row at most, so the popover fits a phone's width. */
+.is-mobile .sidebar-calendar-color__popover {
+	max-width: calc(5 * var(--sidebar-calendar-dot) + 4 * var(--sidebar-calendar-dot-gap) + 2 * var(--size-4-2) + 2px);
+}
+
+.is-mobile .sidebar-calendar-color .sidebar-calendar-color__swatch::after,
+.is-mobile .sidebar-calendar-color .sidebar-calendar-color__custom::after,
+.is-mobile .sidebar-calendar-color .sidebar-calendar-color__dot::after {
+	content: "";
+	position: absolute;
+	inset: calc((var(--sidebar-calendar-dot) - 44px) / 2);
+}
+
 /* On phones Obsidian stretches every button of a settings row to the full width; keep these round. */
 .is-phone .modal .setting-item-control .sidebar-calendar-color .sidebar-calendar-color__swatch,
 .is-phone .modal .setting-item-control .sidebar-calendar-color .sidebar-calendar-color__custom,
 .is-phone .modal .setting-item-control .sidebar-calendar-color .sidebar-calendar-color__dot {
-	width: 22px;
+	width: var(--sidebar-calendar-dot);
 	padding: 0;
 }
 
@@ -603,7 +786,7 @@ body.sidebar-calendar-is-moving * {
 	border: 1px dashed var(--text-muted);
 	background-color: transparent;
 	color: var(--text-muted);
-	font-size: 14px;
+	font-size: var(--font-ui-medium);
 	line-height: 1;
 }
 
@@ -634,7 +817,9 @@ body.sidebar-calendar-is-moving * {
 	right: 0;
 	z-index: var(--layer-popover);
 	display: flex;
-	gap: var(--size-4-2);
+	flex-wrap: wrap;
+	width: max-content;
+	gap: var(--sidebar-calendar-dot-gap);
 	padding: var(--size-4-2);
 	border: 1px solid var(--background-modifier-border);
 	border-radius: var(--radius-m);
@@ -646,8 +831,22 @@ body.sidebar-calendar-is-moving * {
 	box-shadow: 0 0 0 2px var(--background-primary), 0 0 0 4px var(--text-normal);
 }
 
+/* The warnings read at the sidebar's size, not an editor callout's, so they do not crowd out the month. */
 .sidebar-calendar__warning {
+	--callout-padding: var(--size-4-2) var(--size-4-3);
+	--callout-title-size: var(--font-ui-small);
 	flex: none;
+	margin: var(--size-4-3) 0 0;
+	font-size: var(--font-ui-small);
+	line-height: var(--line-height-tight);
+}
+
+.sidebar-calendar__warning .callout-content p {
+	margin: var(--size-4-2) 0;
+}
+
+.sidebar-calendar__warning .callout-content button {
+	margin-bottom: var(--size-2-2);
 }
 
 .sidebar-calendar__warning > .callout-title {
@@ -657,6 +856,23 @@ body.sidebar-calendar-is-moving * {
 
 .sidebar-calendar__warning > .callout-title::-webkit-details-marker {
 	display: none;
+}
+
+/* Words for screen readers only, such as what a day holds. */
+.sidebar-calendar__sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/* Probes the theme for the color a bar of some kind is painted, and the text on it; see `barText`. */
+.sidebar-calendar__color-probe {
+	display: none;
+	background-color: var(--sidebar-calendar-bar-color, var(--interactive-accent));
+	color: var(--text-on-accent);
 }
 
 /* Extra lines in a settings row: the daily notes warnings and the notes about kinds. */
@@ -669,4 +885,12 @@ body.sidebar-calendar-is-moving * {
 .sidebar-calendar-template-status .setting-item-control {
 	flex-wrap: wrap;
 	justify-content: flex-end;
+}
+
+/* The bar rows slider's value, beside it, so it shows without touching the slider. */
+.sidebar-calendar-slider-value {
+	min-width: 1.5em;
+	text-align: end;
+	font-variant-numeric: tabular-nums;
+	color: var(--text-normal);
 }
