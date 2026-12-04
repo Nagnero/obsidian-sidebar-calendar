@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NAMED_COLORS } from '../src/kindColor';
+import type { TemplateHeadings } from '../src/data/DailyNotes';
 import { activeKinds, DEFAULT_SETTINGS, kindsTemplate, Kind, reconcileKinds, sanitizeSettings } from '../src/settingsData';
 
 test('missing or broken data gives the defaults', () => {
@@ -30,6 +31,7 @@ test('valid values are kept', () => {
 		plainItems: true,
 		showOverdue: false,
 		templateH1s: ['업무', 'Journaling', '개인'],
+		templateSubheadings: [{ kind: '업무', level: 2, text: 'Someday' }],
 		dailyNoteFormat: 'YYYY.MM.DD',
 		previousDailyNoteFormat: 'YYYY-MM-DD',
 		viewOpened: true,
@@ -200,6 +202,7 @@ test('a missing template keeps the headings it last had, so entries stay on the 
 		status: 'missing',
 		path: 'Templates/Daily',
 		h1s: ['업무', '개인'],
+		subheadings: [],
 	});
 	assert.deepEqual(kindsTemplate({ status: 'ok', path: 'T.md', h1s: ['업무'] }, ['개인']).h1s, ['업무']);
 	assert.deepEqual(kindsTemplate({ status: 'off', h1s: [] }, ['개인']).h1s, []);
@@ -234,4 +237,17 @@ test('a remembered format that names no day, recorded mid-typing by an earlier v
 	assert.equal(settings.previousDailyNoteFormat, '');
 	assert.equal(sanitizeSettings({ dailyNoteFormat: 'YYYY' }).dailyNoteFormat, '');
 	assert.equal(sanitizeSettings({ dailyNoteFormat: 'dddd, MMMM Do YYYY' }).dailyNoteFormat, 'dddd, MMMM Do YYYY');
+});
+
+test('a missing template keeps the sub-headings it last had; saved ones are cleaned', () => {
+	const last = [{ kind: 'Work', level: 2, text: 'To do' }];
+	const missing: TemplateHeadings = { status: 'missing', path: 'T.md', h1s: [] };
+	assert.deepEqual(kindsTemplate(missing, ['Work'], last).subheadings, last);
+	const read = [{ kind: 'Work', level: 3, text: 'To do' }];
+	assert.deepEqual(kindsTemplate({ status: 'ok', path: 'T.md', h1s: ['Work'], subheadings: read }, ['Work'], last).subheadings, read);
+	const off: TemplateHeadings = { status: 'off', h1s: [] };
+	assert.equal(kindsTemplate(off, ['Work'], last).subheadings, undefined);
+	const saved = sanitizeSettings({ templateSubheadings: [{ kind: ' Work ', level: 2, text: ' To do ' }, { kind: 'X', level: 7, text: 'a' }, 'junk', { kind: 'Y', level: 3 }] });
+	assert.deepEqual(saved.templateSubheadings, [{ kind: 'Work', level: 2, text: 'To do' }]);
+	assert.deepEqual(sanitizeSettings({}).templateSubheadings, []);
 });

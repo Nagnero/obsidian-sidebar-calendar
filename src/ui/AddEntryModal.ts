@@ -1,10 +1,12 @@
 import { App, Modal } from 'obsidian';
+import { CALENDAR_STRINGS } from '../i18n';
 import { kindColorCss } from '../kindColor';
 import type { Kind } from '../settingsData';
 
 /**
- * Asks for one schedule entry's title, kind, and whether it is an event or a to-do. Enter submits;
- * Escape or an empty title adds nothing. Clicking a button or moving with the arrow keys on a row
+ * Asks for one schedule entry's title, kind, and whether it is an event or a to-do. Enter or the
+ * Add button submits, the button for a soft keyboard whose Enter is hard to find or first ends an
+ * IME composition; Escape or an empty title adds nothing. Clicking a button or moving with the arrow keys on a row
  * of buttons selects it. A to-do is meant for one day, so a range of days can only be an event.
  */
 export class AddEntryModal extends Modal {
@@ -47,14 +49,19 @@ export class AddEntryModal extends Modal {
 			input.focus();
 		});
 
+		const submit = () => {
+			const title = input.value.trim();
+			this.close();
+			if (title) this.onSubmit(title, this.kind, onCalendar);
+		};
 		input.addEventListener('keydown', (evt) => {
 			// Enter also confirms a Korean or Japanese IME composition; only a plain Enter submits.
 			if (evt.key !== 'Enter' || evt.isComposing) return;
 			evt.preventDefault();
-			const title = input.value.trim();
-			this.close();
-			if (title) this.onSubmit(title, this.kind, onCalendar);
+			submit();
 		});
+		const buttons = this.contentEl.createDiv({ cls: 'modal-button-container' });
+		buttons.createEl('button', { cls: 'mod-cta', text: CALENDAR_STRINGS.en.add }).addEventListener('click', submit);
 		input.focus();
 	}
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dailyNotesWarnings, WARNING_STRINGS } from '../src/i18n';
+import { dailyNotesWarnings, defaultSettingsLanguage, SETTINGS_STRINGS, WARNING_STRINGS } from '../src/i18n';
 
 const en = WARNING_STRINGS.en;
 const both = { template: true, localeFormat: true };
@@ -15,7 +15,7 @@ test('a missing folder points to the core settings and to where the notes seem t
 });
 
 test('a folder that differs in case says where new entries go', () => {
-	const warnings = dailyNotesWarnings({ status: 'no-template', h1s: [] }, [
+	const warnings = dailyNotesWarnings({ status: 'ok', path: 'T.md', h1s: [] }, [
 		{ kind: 'folder-missing', folder: 'Daily', caseVariant: 'daily', elsewhere: 'daily' },
 	], en, both);
 	assert.equal(warnings.length, 1);
@@ -81,4 +81,21 @@ test('warnings stay short: two or three sentences, each pointing to where to fix
 	}
 	const [one] = dailyNotesWarnings({ status: 'ok', path: 'T.md', h1s: [] }, [issues[3]], en, both);
 	assert.match(one ?? '', /1 note in "Daily" .* does not match .* so it is not shown and no entries are added to its day/);
+});
+
+test('the calendar says when no template is set, in the words of the settings tab, which says it in its own row', () => {
+	for (const language of ['en', 'ko'] as const) {
+		const none = { status: 'no-template', h1s: [] } as const;
+		assert.deepEqual(dailyNotesWarnings(none, [], WARNING_STRINGS[language], { template: true, localeFormat: false }), [SETTINGS_STRINGS[language].templateNone]);
+		assert.deepEqual(dailyNotesWarnings(none, [], WARNING_STRINGS[language], { template: false, localeFormat: true }), []);
+	}
+});
+
+test('the settings language starts as the language of Obsidian when the plugin has it', () => {
+	assert.equal(defaultSettingsLanguage('ko'), 'ko');
+	assert.equal(defaultSettingsLanguage('ko-KR'), 'ko');
+	assert.equal(defaultSettingsLanguage('en'), 'en');
+	assert.equal(defaultSettingsLanguage('ja'), 'en');
+	assert.equal(defaultSettingsLanguage('zh-TW'), 'en');
+	assert.equal(defaultSettingsLanguage(''), 'en');
 });

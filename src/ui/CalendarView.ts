@@ -4,7 +4,7 @@ import { addDays, DayKey, todayKey, yearMonth } from '../date/dayKey';
 import { monthWindow, startOfWeek, WeekWindow, windowMonth, windowWeeks } from '../date/weekWindow';
 import { eventsOnDay } from '../layout/weekLayout';
 import type { TemplateHeadings } from '../data/DailyNotes';
-import { DAY_LIST_STRINGS, dailyNotesWarnings, WARNING_STRINGS } from '../i18n';
+import { CALENDAR_STRINGS, DAY_LIST_STRINGS, dailyNotesWarnings, WARNING_STRINGS } from '../i18n';
 import { kindColorCss } from '../kindColor';
 import { compareByStart, sortEntries } from '../data/sortEntries';
 import { visibleEvents } from '../data/visibleEvents';
@@ -63,13 +63,18 @@ export class CalendarView extends ItemView {
 				this.dragging = true;
 				if (this.compact) this.render();
 			},
-			onEnd: (acted) => {
+			onEnd: (acted, dropDay) => {
 				const before = this.windowAtDragStart;
 				const spread = this.dragging && this.compact;
 				this.windowAtDragStart = null;
 				this.dragging = false;
 				const moved = !acted && before !== null && before.top !== this.window.top;
 				if (moved) this.window = before;
+				// The one row left must be the one the entry went to, or it would vanish from view.
+				if (spread && dropDay !== null) {
+					this.window = { ...this.window, top: startOfWeek(dropDay, this.plugin.settings.weekStart) };
+					this.selectedDay = dropDay;
+				}
 				if (moved || spread) this.render();
 			},
 		});
@@ -153,10 +158,12 @@ export class CalendarView extends ItemView {
 				colorFor,
 				selectedDay: this.selectedDay,
 				noteMark,
+				nav: this.compact ? CALENDAR_STRINGS.en.week : CALENDAR_STRINGS.en.month,
 			},
 			{
-				onPrev: () => this.shiftMonth(-1),
-				onNext: () => this.shiftMonth(1),
+				// The one-week view steps a week, or the weeks between a month's first rows are out of reach.
+				onPrev: () => (this.compact ? this.slideWeeks(-1) : this.shiftMonth(-1)),
+				onNext: () => (this.compact ? this.slideWeeks(1) : this.shiftMonth(1)),
 				onToday: () => {
 					this.selectedDay = todayKey();
 					this.window = this.monthOf(this.selectedDay);

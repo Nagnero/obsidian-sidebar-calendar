@@ -115,6 +115,33 @@ export function templateH1s(text: string): string[] {
 	return [...new Set(names)];
 }
 
+/** A heading under one of a template's H1s, so notes can keep the sub-headings the template gives them. */
+export interface TemplateSubheading {
+	/** The H1 it is under, composed (NFC). */
+	kind: string;
+	/** 2 to 6. */
+	level: number;
+	text: string;
+}
+
+/** The headings under each H1 of a template, in order. Headings in code blocks or frontmatter are not counted. */
+export function templateSubheadings(text: string): TemplateSubheading[] {
+	const { classes } = classify(splitLines(text).lines);
+	return h1Sections(classes).flatMap((section) => {
+		const found: TemplateSubheading[] = [];
+		for (let i = section.from; i < section.to; i++) {
+			const line = classes[i];
+			if (line?.kind === 'heading') found.push({ kind: section.h1.normalize('NFC'), level: line.level, text: line.text });
+		}
+		return found;
+	});
+}
+
+/** How many `#`s the template gives the sub-heading `name` under `# kind`, or null when it has none there. */
+export function templateSubheadingLevel(subheadings: readonly TemplateSubheading[], kind: string, name: string): number | null {
+	return subheadings.find((s) => sameName(s.kind, kind) && sameSubheading(s.text, name))?.level ?? null;
+}
+
 /**
  * `text` with `entry` written as an open task in the first `# kind` section. An event goes in the
  * visible part, outside the `hiddenSubheading` region: after its last top-level item and that
@@ -208,8 +235,9 @@ export function putEntry(text: string, block: EntryBlock, hiddenSubheading: stri
 /**
  * `text` without the entry on 0-based `line` of the note dated `day`, and that entry's lines with
  * its range rewritten to start on `to` and last as many days. Taking the last to-do under the
- * hidden sub-heading takes that heading too, since `putEntry` writes one when a to-do needs it.
- * Null when the line is not an entry.
+ * hidden sub-heading takes that heading too, since `putEntry` writes one when a to-do needs it,
+ * unless the template has that sub-heading under the entry's H1 (`templateSubheadings`): a
+ * heading every note is meant to have stays. Null when the line is not an entry.
  */
 export function takeEntry(
 	text: string,
@@ -217,6 +245,7 @@ export function takeEntry(
 	rules: ScheduleRules,
 	line: number,
 	to: DayKey,
+	templateSubheadings: readonly TemplateSubheading[] = [],
 ): { text: string; block: EntryBlock } | null {
 	const entry = parseSchedule(text, day, rules).find((e) => e.line === line);
 	if (!entry) return null;
@@ -228,14 +257,17 @@ export function takeEntry(
 	breaks.splice(line, end - line);
 	// Taking the note's last lines leaves the line before them last, without a break.
 	if (line === lines.length) breaks[line - 1] = '';
-	if (!entry.onCalendar) dropEmptySubheading(lines, breaks, line, rules.hiddenSubheading);
+	if (!entry.onCalendar && templateSubheadingLevel(templateSubheadings, entry.kind, rules.hiddenSubheading) === null) {
+		dropEmptySubheading(lines, breaks, line, rules.hiddenSubheading);
+	}
 	taken[0] = withRange(taken[0] ?? '', to, addDays(to, diffDays(day, entry.end)));
 	return { text: joinLines(lines, breaks), block: { lines: taken, kind: entry.kind, onCalendar: entry.onCalendar } };
 }
 
 /**
- * Removes the hidden sub-heading above line `at` when nothing but blank lines is left under it,
- * up to the next heading or the end of the note.
+ * Removes the hidden sub-heading above line `at` when nothing but blank lines is left in its region,
+ * which runs to the next heading of the same or a higher level, or the end of the note. A deeper
+ * heading is inside the region, and the to-dos under it stay to-dos only while the heading stays.
  */
 function dropEmptySubheading(lines: string[], breaks: string[], at: number, name: string): void {
 	const { classes } = classify(lines);
@@ -243,7 +275,9 @@ function dropEmptySubheading(lines: string[], breaks: string[], at: number, name
 	while (heading >= 0 && classes[heading]?.kind !== 'heading') heading--;
 	const found = classes[heading];
 	if (found?.kind !== 'heading' || found.level === 1 || !sameSubheading(found.text, name)) return;
-	for (let i = heading + 1; i < lines.length && classes[i]?.kind !== 'heading'; i++) {
+	for (let i = heading + 1; i < lines.length; i++) {
+		const line = classes[i];
+		if (line?.kind === 'heading' && line.level <= found.level) break;
 		if ((lines[i] ?? '').trim() !== '') return;
 	}
 	lines.splice(heading, 1);

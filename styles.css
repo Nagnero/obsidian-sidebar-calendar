@@ -95,6 +95,15 @@
 	box-shadow: inset 0 0 0 2px var(--sidebar-calendar-drag-color);
 }
 
+/* A drag held just above or below the weeks slides them; the edge it slides toward lights up. */
+.sidebar-calendar__weeks.is-sliding-up {
+	box-shadow: 0 -3px 0 var(--interactive-accent);
+}
+
+.sidebar-calendar__weeks.is-sliding-down {
+	box-shadow: 0 3px 0 var(--interactive-accent);
+}
+
 .sidebar-calendar .is-drag-source {
 	opacity: 0.35;
 }

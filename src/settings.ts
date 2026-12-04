@@ -47,11 +47,11 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 			});
 
 		new Setting(containerEl).setName(t.dailyNotesHeading).setHeading();
-		const templateRow = this.templateRow(template, t);
 		const warnings = dailyNotesWarnings(template, plugin.dailyNotes.issues(), WARNING_STRINGS[settings.settingsLanguage], {
 			template: false,
 			localeFormat: true,
 		});
+		const templateRow = this.templateRow(template, t, warnings.length > 0);
 		// Inside the template row, so they read as part of what was found in the core settings.
 		for (const warning of warnings) {
 			templateRow.infoEl.createDiv({ cls: 'setting-item-description mod-warning sidebar-calendar-settings-warning', text: warning });
@@ -166,6 +166,8 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 				}),
 			);
 
+		// The level options show the sub-heading as it would be written, so they follow its name.
+		let levelOptions = () => {};
 		new Setting(containerEl)
 			.setName(t.hiddenSubheading)
 			.setDesc(t.hiddenSubheadingDesc)
@@ -175,6 +177,7 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 					.setValue(settings.hiddenSubheading)
 					.onChange(async (value) => {
 						settings.hiddenSubheading = sanitizeSubheading(value);
+						levelOptions();
 						await plugin.saveSettings();
 					}),
 			);
@@ -183,8 +186,13 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 			.setName(t.subheadingLevel)
 			.setDesc(t.subheadingLevelDesc)
 			.addDropdown((dropdown) => {
-				for (let level = 2; level <= 6; level++) dropdown.addOption(String(level), `${'#'.repeat(level)} ${settings.hiddenSubheading}`);
-				dropdown.setValue(String(settings.subheadingLevel)).onChange(async (value) => {
+				levelOptions = () => {
+					dropdown.selectEl.empty();
+					for (let level = 2; level <= 6; level++) dropdown.addOption(String(level), `${'#'.repeat(level)} ${settings.hiddenSubheading}`);
+					dropdown.setValue(String(settings.subheadingLevel));
+				};
+				levelOptions();
+				dropdown.onChange(async (value) => {
 					settings.subheadingLevel = sanitizeSubheadingLevel(value);
 					await plugin.saveSettings();
 				});
@@ -201,8 +209,11 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 			);
 	}
 
-	/** What was read from the core Daily notes template, with a way to the template or its setting. */
-	private templateRow(template: TemplateHeadings, t: SettingsStrings): Setting {
+	/**
+	 * What was read from the core Daily notes template, with a way to the template or its setting.
+	 * The way to the setting stands out when something there needs fixing, `warned` included.
+	 */
+	private templateRow(template: TemplateHeadings, t: SettingsStrings, warned: boolean): Setting {
 		const { app } = this;
 		const setting = new Setting(this.containerEl)
 			.setName(t.template)
@@ -224,7 +235,7 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 		if (canOpenSettingsTab(app, tab)) {
 			setting.addButton((button) => {
 				button.setButtonText(label).onClick(() => openSettingsTab(app, tab));
-				if (template.status !== 'ok') button.setCta();
+				if (template.status !== 'ok' || warned) button.setCta();
 			});
 		}
 		return setting;

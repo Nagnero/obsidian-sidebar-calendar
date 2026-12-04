@@ -191,7 +191,7 @@ test('like the core plugin, no note is created while the template cannot be foun
 
 test('the template is found by a normalized path, and an unreadable one counts as missing', async () => {
 	const { notes } = setup({ files: { 'T/Daily.md': '# Work\n' }, daily: { template: '/T\\Daily' } });
-	assert.deepEqual(await notes.templateHeadings(), { status: 'ok', path: 'T/Daily.md', h1s: ['Work'] });
+	assert.deepEqual(await notes.templateHeadings(), { status: 'ok', path: 'T/Daily.md', h1s: ['Work'], subheadings: [] });
 	const unreadable = setup({ files: { 'T/Daily.md': '# Work\n' }, daily: { template: 'T/Daily' }, unreadable: ['T/Daily.md'] });
 	assert.deepEqual(await unreadable.notes.templateHeadings(), { status: 'missing', path: 'T/Daily.md', h1s: [] });
 	const gone = setup({ files: {}, daily: { template: 'T/Daily' } });

@@ -1,12 +1,15 @@
 import { App, moment, normalizePath, TAbstractFile, TFile, TFolder } from 'obsidian';
 import { DayKey, parseDayKey } from '../date/dayKey';
 import { basenameDate, dailyNoteDate, dailyNoteName, dailyNotePath, fillDailyTemplate, isLocaleDependent, namesDay, normalizeVaultPath } from './dailyNotePath';
-import { templateH1s } from './parseSchedule';
+import { TemplateSubheading, templateH1s, templateSubheadings } from './parseSchedule';
 
-/** What the core Daily notes template offers as kinds. */
+/**
+ * What the core Daily notes template offers as kinds, and the sub-headings under them. Without
+ * `subheadings`, the template has none.
+ */
 export type TemplateHeadings =
-	| { status: 'off' | 'no-template'; h1s: readonly string[] }
-	| { status: 'missing' | 'ok'; path: string; h1s: readonly string[] };
+	| { status: 'off' | 'no-template'; h1s: readonly string[]; subheadings?: readonly TemplateSubheading[] }
+	| { status: 'missing' | 'ok'; path: string; h1s: readonly string[]; subheadings?: readonly TemplateSubheading[] };
 
 /** A mismatch between the core Daily notes settings and the vault, worth a warning. */
 export type DailyNotesIssue =
@@ -161,7 +164,7 @@ export class DailyNotes {
 		return this.options()?.format ?? null;
 	}
 
-	/** The H1s of the daily note template, read from the file itself so edits count at once. */
+	/** The H1s and sub-headings of the daily note template, read from the file itself so edits count at once. */
 	async templateHeadings(): Promise<TemplateHeadings> {
 		const options = this.options();
 		if (!options) return { status: 'off', h1s: [] };
@@ -169,7 +172,8 @@ export class DailyNotes {
 		const file = this.templateFile(options.template);
 		if (!file) return { status: 'missing', path: options.template, h1s: [] };
 		try {
-			return { status: 'ok', path: file.path, h1s: templateH1s(await this.app.vault.read(file)) };
+			const text = await this.app.vault.read(file);
+			return { status: 'ok', path: file.path, h1s: templateH1s(text), subheadings: templateSubheadings(text) };
 		} catch {
 			// A placeholder a sync service has not downloaded yet; treated like a missing file.
 			return { status: 'missing', path: file.path, h1s: [] };

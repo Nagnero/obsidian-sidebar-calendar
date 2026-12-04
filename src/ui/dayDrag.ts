@@ -25,10 +25,13 @@ export interface DayDragHandlers {
 	onEdge: (direction: -1 | 1) => void;
 	/** A drag began. */
 	onBegin: () => void;
-	/** The drag left where it was pressed: a move shows its preview, a range or an end changed. */
+	/** The drag left where it was pressed: a move shows its preview, a range or an end left its day. */
 	onSpread: () => void;
-	/** A drag ended; `acted` is false when it was cancelled or changed nothing. */
-	onEnd: (acted: boolean) => void;
+	/**
+	 * A drag ended; `acted` is false when it was cancelled or changed nothing. `dropDay` is the day
+	 * a move was released on, which the entry now covers, or null.
+	 */
+	onEnd: (acted: boolean, dropDay: DayKey | null) => void;
 }
 
 export interface DayDrag {
@@ -55,6 +58,9 @@ type Drag =
 	/**
 	 * `anchor` is the day pressed, which lands on `current`; null while off the grid. `preview` is
 	 * the card under the pointer, created once the press has travelled far enough to be a move.
+	 * `stillAt` is where a move pressed off the grid (on a day-list row) became one: the grid may
+	 * grow under that point when the drag spreads, and a day that slid under a pointer that has not
+	 * moved since is not one the user chose, so it counts only once the pointer moves on.
 	 */
 	| {
 			kind: 'move';
@@ -64,6 +70,7 @@ type Drag =
 			from: { x: number; y: number };
 			color: string;
 			preview: HTMLElement | null;
+			stillAt: { x: number; y: number } | null;
 	  };
 
 /**
@@ -184,6 +191,13 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 	const stopEdge = () => {
 		if (edge) win.clearInterval(edge.timer);
 		edge = null;
+		showEdge();
+	};
+
+	/** Marks the side of the weeks a held drag slides toward, so the band is seen to do something. */
+	const showEdge = () => {
+		weeksEl?.toggleClass('is-sliding-up', edge?.direction === -1);
+		weeksEl?.toggleClass('is-sliding-down', edge?.direction === 1);
 	};
 
 	/**
@@ -196,6 +210,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		if (direction === (edge?.direction ?? 0)) return;
 		stopEdge();
 		if (direction !== 0) edge = { direction, timer: win.setInterval(() => handlers.onEdge(direction), EDGE_STEP_MS) };
+		showEdge();
 	};
 
 	/** Tells the view, once per drag, that the drag is under way. */
@@ -205,31 +220,51 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		handlers.onSpread();
 	};
 
+	/** How far a pointer travels before it counts as moved, rather than a still press or finger. */
+	const slop = () => (touch ? TOUCH_SLOP_PX : MOVE_THRESHOLD_PX);
+
+	/**
+	 * Follows the pointer. `spread()` may re-render the grid, and the re-render reads the day under
+	 * the pointer again through `attach`, so nothing read before it is used after it.
+	 */
 	const onMove = (evt: { clientX: number; clientY: number }) => {
 		if (!drag) return;
 		pointer = { clientX: evt.clientX, clientY: evt.clientY };
-		const day = dayAt(evt);
 		trackEdge(evt);
 		if (drag.kind === 'move') {
-			if (!drag.preview) {
-				const threshold = touch ? TOUCH_SLOP_PX : MOVE_THRESHOLD_PX;
-				if (Math.hypot(evt.clientX - drag.from.x, evt.clientY - drag.from.y) < threshold) return;
-				showPreview(drag);
-				drag.current = day;
-				highlight();
-				spread();
+			if (drag.preview) {
+				place(drag, evt);
+				return;
 			}
-			if (day !== drag.current) {
-				drag.current = day;
-				highlight();
-			}
-			updatePreview(drag, evt);
+			if (Math.hypot(evt.clientX - drag.from.x, evt.clientY - drag.from.y) < slop()) return;
+			showPreview(drag);
+			if (drag.current === null) drag.stillAt = { x: evt.clientX, y: evt.clientY };
+			place(drag, evt);
+			spread();
 			return;
 		}
-		if (day === null || day === drag.current) return;
+		const day = dayAt(evt);
+		// Off the grid, the drag has left the pressed day: in the one-week view the weeks it may be
+		// headed for must open before the edge band below the one row starts sliding it away.
+		if (day === null) {
+			spread();
+			return;
+		}
+		if (day === drag.current) return;
 		drag.current = day;
 		highlight();
 		spread();
+	};
+
+	/** Puts a move's target on the day under the pointer and its preview card at the pointer. */
+	const place = (d: Extract<Drag, { kind: 'move' }>, evt: { clientX: number; clientY: number }) => {
+		if (d.stillAt && Math.hypot(evt.clientX - d.stillAt.x, evt.clientY - d.stillAt.y) >= slop()) d.stillAt = null;
+		const day = d.stillAt ? null : dayAt(evt);
+		if (day !== d.current) {
+			d.current = day;
+			highlight();
+		}
+		updatePreview(d, evt);
 	};
 
 	/** Another finger on the screen must not steer a touch drag. */
@@ -307,7 +342,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 			}
 		}
 		if (act) swallowNextClick();
-		handlers.onEnd(act !== null);
+		handlers.onEnd(act !== null, act && done.kind === 'move' ? done.current : null);
 		act?.();
 	};
 
@@ -427,6 +462,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 			}
 			listen(el);
 			highlight();
+			showEdge();
 			// The grid under a still pointer changed, so read the day under it again.
 			if (drag && pointer) onMove(pointer);
 		},
@@ -449,7 +485,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 			const day = dayAt(evt);
 			const color = source.style.getPropertyValue('--sidebar-calendar-bar-color');
 			const from = { x: evt.clientX, y: evt.clientY };
-			const begin = (): Drag => ({ kind: 'move', event, anchor: day ?? event.start, current: day, from, color, preview: null });
+			const begin = (): Drag => ({ kind: 'move', event, anchor: day ?? event.start, current: day, from, color, preview: null, stillAt: null });
 			if (evt.pointerType === 'mouse') start(begin());
 			else holdThen(evt, source, onMenu ?? null, begin);
 		},

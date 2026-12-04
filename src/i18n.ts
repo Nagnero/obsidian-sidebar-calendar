@@ -141,7 +141,7 @@ const ko: SettingsStrings = {
 	showOverdue: '지난 할 일 표시',
 	showOverdueDesc: '오늘을 선택하면 이전 날짜에 끝내지 못한 할 일도 함께 보여줍니다.',
 	hiddenSubheading: '할 일 소제목',
-	hiddenSubheadingDesc: '이 이름의 소제목 아래 적은 항목은 할 일이 되어, 막대 없이 그날 목록에만 나옵니다.',
+	hiddenSubheadingDesc: '이 이름의 소제목 아래 적은 체크박스 항목은 할 일이 되어, 막대 없이 그날 목록에만 나옵니다.',
 	subheadingLevel: '할 일 소제목 수준',
 	subheadingLevelDesc: '할 일을 추가하면서 소제목을 새로 만들 때 쓰는 수준입니다.',
 	plainItems: '체크박스 없는 항목도 표시',
@@ -157,6 +157,7 @@ export interface WarningStrings {
 	folderCaseVariant: (folder: string, actual: string) => string;
 	notesElsewhere: (folder: string) => string;
 	templateMissing: (path: string) => string;
+	templateNone: string;
 	localeFormat: (format: string) => string;
 	unrecognizedNotes: (count: number, folder: string, format: string, example: string) => string;
 	coreOff: string;
@@ -175,6 +176,7 @@ export const WARNING_STRINGS: Record<SettingsLanguage, WarningStrings> = {
 		notesElsewhere: (folder) => `Notes that look like daily notes are in ${shown(folder)}.`,
 		templateMissing: (path) =>
 			`The template "${path}" was not found. The calendar keeps its last headings; fix it in Settings → Daily notes.`,
+		templateNone: en.templateNone,
 		localeFormat: (format) =>
 			`The date format "${format}" uses month or weekday names, so notes named in another language are not shown. Use numbers only if you switch Obsidian's language.`,
 		unrecognizedNotes: (count, folder, format, example) =>
@@ -190,6 +192,7 @@ export const WARNING_STRINGS: Record<SettingsLanguage, WarningStrings> = {
 		notesElsewhere: (folder) => `일일 노트로 보이는 노트는 ${shown(folder)}에 있습니다.`,
 		templateMissing: (path) =>
 			`템플릿 "${path}"을(를) 찾을 수 없습니다. 마지막으로 읽은 제목을 그대로 씁니다. 설정 → 일일 노트에서 고치세요.`,
+		templateNone: ko.templateNone,
 		localeFormat: (format) =>
 			`날짜 형식 "${format}"에 월이나 요일 이름이 들어 있어, 다른 언어로 만든 노트는 표시되지 않습니다. Obsidian 언어를 바꿔 가며 쓴다면 숫자로만 된 형식을 고르세요.`,
 		unrecognizedNotes: (count, folder, format, example) =>
@@ -240,5 +243,32 @@ export function dailyNotesWarnings(
 		}
 	}
 	if (show.template && template.status === 'missing') warnings.push(t.templateMissing(template.path));
+	// Every add fails until a template is set, and a new vault starts this way.
+	if (show.template && template.status === 'no-template') warnings.push(t.templateNone);
 	return warnings;
+}
+
+/** The header buttons' labels for one way of stepping through the calendar. */
+export interface NavStrings {
+	previous: string;
+	current: string;
+	next: string;
+}
+
+/**
+ * Words of the calendar itself, its menus and its dialogs. English only for now: another
+ * language adds an entry of the same shape.
+ */
+export const CALENDAR_STRINGS = {
+	en: {
+		month: { previous: 'Previous month', current: 'Current month', next: 'Next month' } satisfies NavStrings,
+		week: { previous: 'Previous week', current: 'This week', next: 'Next week' } satisfies NavStrings,
+		add: 'Add',
+	},
+};
+
+/** The settings language to start with: Obsidian's own when the plugin has it, else English. */
+export function defaultSettingsLanguage(appLocale: string): SettingsLanguage {
+	const language = appLocale.toLowerCase().split(/[-_]/)[0];
+	return isSettingsLanguage(language) ? language : 'en';
 }

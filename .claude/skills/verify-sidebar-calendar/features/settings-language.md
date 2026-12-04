@@ -1,6 +1,6 @@
 # Settings language
 
-The first row of **Settings → Sidebar Calendar** is **Language (언어)** with a dropdown of `English` (the default) and `한국어`. Choosing one saves `settingsLanguage` and redraws the tab at once in that language: section names, descriptions, the template status line, tooltips and the week start options. Category names and the template path are user content and never change. Only the settings tab is translated; the calendar, its menus, the add modal and notices stay English.
+The first row of **Settings → Sidebar Calendar** is **Language (언어)** with a dropdown of `English` (the default) and `한국어`. Choosing one saves `settingsLanguage` and redraws the tab at once in that language: section names, descriptions, the template status line, tooltips and the week start options. Category names and the template path are user content and never change. The settings tab, the day list's group names (`일정`, `없음`, `지난 할 일`, `오늘로 옮기기`) and the calendar's warnings follow it; the day list's sort menu, the entry menus, the dialogs, the header button labels and notices stay English. With no `data.json` yet, the language starts as Obsidian's (`ko` gives `한국어`).
 
 ## Sub-features
 

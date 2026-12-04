@@ -9,6 +9,8 @@ import {
 	setEntryTask,
 	takeEntry,
 	templateH1s,
+	templateSubheadingLevel,
+	templateSubheadings,
 } from '../src/data/parseSchedule';
 
 // Notes as other editors and machines write them: BOM, CRLF, odd headings, Unicode forms.
@@ -205,4 +207,49 @@ test('taking the last to-do takes its sub-heading too, and only then', () => {
 	assert.equal(takeEntry(last, DAY, RULES, 2, '2026-10-21')?.text, '# Work');
 	// An event's heading stays: only the hidden sub-heading is the calendar's to write and remove.
 	assert.equal(takeEntry('# Work\n## Later\n- [ ] a\n', DAY, RULES, 2, '2026-10-21')?.text, '# Work\n## Later\n');
+});
+
+test('a to-do sub-heading keeps its region while a deeper heading or anything else is left in it', () => {
+	const rules = { ...RULES, plainItems: false };
+	const kinds = (text: string) => parseSchedule(text, DAY, rules).map((e) => `${e.title}:${e.onCalendar ? 'event' : 'todo'}`);
+	const nested = `# Work\n## ${HIDDEN}\n- [ ] t\n### Later\n- [ ] u\n- plain\n`;
+	const taken = takeEntry(nested, DAY, rules, 2, '2026-10-21')?.text ?? '';
+	assert.equal(taken, `# Work\n## ${HIDDEN}\n### Later\n- [ ] u\n- plain\n`);
+	assert.deepEqual(kinds(taken), ['u:todo'], 'the to-dos under the deeper heading stay to-dos');
+	// An empty deeper heading is still something in the region.
+	assert.equal(takeEntry(`# Work\n## ${HIDDEN}\n- [ ] t\n### Later\n`, DAY, rules, 2, DAY)?.text, `# Work\n## ${HIDDEN}\n### Later\n`);
+	// A heading of the same level ends the region, so what is under it does not keep the sub-heading.
+	assert.equal(takeEntry(`# Work\n## ${HIDDEN}\n- [ ] t\n\n## Log\nnotes\n`, DAY, rules, 2, DAY)?.text, '# Work\n\n## Log\nnotes\n');
+});
+
+test('template sub-headings are read per H1, outside code blocks', () => {
+	const template = `# Work\n## ${HIDDEN}\n\`\`\`\n### Not\n\`\`\`\n## Log\n# ${'개인'.normalize('NFD')}\n### ${HIDDEN}\n`;
+	const subheadings = templateSubheadings(template);
+	assert.deepEqual(subheadings, [
+		{ kind: 'Work', level: 2, text: HIDDEN },
+		{ kind: 'Work', level: 2, text: 'Log' },
+		{ kind: '개인', level: 3, text: HIDDEN },
+	]);
+	assert.equal(templateSubheadingLevel(subheadings, 'Work', ' to DO '), 2);
+	assert.equal(templateSubheadingLevel(subheadings, '개인', HIDDEN), 3);
+	assert.equal(templateSubheadingLevel(subheadings, 'Life', HIDDEN), null);
+	assert.equal(templateSubheadingLevel(subheadings, 'Work', 'Later'), null);
+});
+
+test('a to-do sub-heading the template has under that category stays when its last to-do moves away', () => {
+	const template = templateSubheadings(`# Work\n## ${HIDDEN}\n## Log\n# Life\n`);
+	const note = `# Work\n- [ ] Meeting\n## ${HIDDEN}\n- [ ] Call Bob\n## Log\nsome notes\n# Life\n###### ${HIDDEN}\n- [ ] gym\n`;
+	const moved = takeEntry(note, DAY, RULES, 3, '2026-10-21', template)?.text ?? '';
+	assert.equal(moved, `# Work\n- [ ] Meeting\n## ${HIDDEN}\n## Log\nsome notes\n# Life\n###### ${HIDDEN}\n- [ ] gym\n`);
+	// The next to-do goes back under it, before the log.
+	const added = appendScheduleLine(moved, 'Work', { title: 'Buy milk', start: DAY, end: DAY }, HIDDEN, false, 6);
+	assert.equal(added, `# Work\n- [ ] Meeting\n## ${HIDDEN}\n- [ ] Buy milk\n## Log\nsome notes\n# Life\n###### ${HIDDEN}\n- [ ] gym\n`);
+	// The template has no sub-heading under Life, so the one the calendar wrote there goes.
+	assert.equal(takeEntry(moved, DAY, RULES, 7, '2026-10-21', template)?.text, `# Work\n- [ ] Meeting\n## ${HIDDEN}\n## Log\nsome notes\n# Life\n`);
+});
+
+test('a note without the to-do sub-heading gets it at the template\'s level for that category', () => {
+	const template = templateSubheadings(`# Work\n### ${HIDDEN}\n`);
+	const level = templateSubheadingLevel(template, 'Work', HIDDEN) ?? 6;
+	assert.equal(appendScheduleLine('# Work\n- [ ] a\n', 'Work', NEW, HIDDEN, false, level), `# Work\n- [ ] a\n### ${HIDDEN}\n- [ ] new\n`);
 });

@@ -1,14 +1,15 @@
 import { EditorView } from '@codemirror/view';
-import { debounce, Menu, Notice, Plugin, TAbstractFile, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
+import { debounce, Menu, moment, Notice, Plugin, TAbstractFile, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
 import { VIEW_TYPE_SIDEBAR_CALENDAR } from './constants';
 import { sanitizeSettings, SidebarCalendarSettings, SidebarCalendarSettingTab } from './settings';
 import { activeKinds, confirmFormat, Kind, kindsTemplate, previousFormat, reconcileKinds } from './settingsData';
 import { DayKey, todayKey } from './date/dayKey';
+import { defaultSettingsLanguage } from './i18n';
 import { DailyNotes, errorText, TemplateHeadings } from './data/DailyNotes';
 import { assertEditable, createEditQueue } from './data/editQueue';
 import { EventStore } from './data/EventStore';
 import { noteText, rewriteLine, rewriteNote } from './data/noteWrites';
-import { appendScheduleLine, NewEntry, parseSchedule, putEntry, ScheduleRules, setEntryEnd, setEntryTask, takeEntry } from './data/parseSchedule';
+import { appendScheduleLine, NewEntry, parseSchedule, putEntry, ScheduleRules, setEntryEnd, setEntryTask, takeEntry, templateSubheadingLevel } from './data/parseSchedule';
 import type { CalendarEvent } from './types';
 import { appLocale, CalendarView } from './ui/CalendarView';
 import { DurationModal } from './ui/DurationModal';
@@ -87,11 +88,12 @@ export default class SidebarCalendarPlugin extends Plugin {
 		}));
 		this.registerAutoRefresh();
 
-		// Open the view the first time the plugin runs; afterwards the workspace layout restores it,
-		// and a user who closed it opens it again from the ribbon or the command.
+		// Open the view the first time the plugin runs, and show it: a new vault's right sidebar is
+		// collapsed, so a view only created there would look like nothing happened. Afterwards the
+		// workspace layout restores it, and a user who closed it opens it again from the ribbon or the command.
 		this.app.workspace.onLayoutReady(() => {
 			void this.refresh();
-			if (!this.settings.viewOpened) void this.activateView(false);
+			if (!this.settings.viewOpened) void this.activateView();
 		});
 	}
 
@@ -180,7 +182,10 @@ export default class SidebarCalendarPlugin extends Plugin {
 	}
 
 	async loadSettings() {
-		this.settings = sanitizeSettings(await this.loadData());
+		const data: unknown = await this.loadData();
+		this.settings = sanitizeSettings(data);
+		// A first run speaks the language Obsidian is set to; a saved choice is kept.
+		if (data === null || data === undefined) this.settings.settingsLanguage = defaultSettingsLanguage(moment.locale());
 	}
 
 	async saveSettings() {
@@ -217,7 +222,8 @@ export default class SidebarCalendarPlugin extends Plugin {
 		await this.queue(`Could not move "${entry.title}"`, async () => {
 			const rules = this.scheduleRules();
 			const source = await noteText(this.app, entry.path);
-			const taken = source !== null && this.holds(source, entry) ? takeEntry(source, entry.start, rules, entry.line, to) : null;
+			const subheadings = this.template.subheadings ?? [];
+			const taken = source !== null && this.holds(source, entry) ? takeEntry(source, entry.start, rules, entry.line, to, subheadings) : null;
 			if (!taken) {
 				new Notice(`"${entry.title}" changed before it could be moved. Try again.`);
 				return;
@@ -234,9 +240,10 @@ export default class SidebarCalendarPlugin extends Plugin {
 			// Checked before anything is written, so a note that cannot take the entry never costs it.
 			const targetText = await noteText(this.app, target.path);
 			if (targetText !== null) assertEditable(target.path, targetText);
-			await rewriteNote(this.app, target.path, (text) => putEntry(assertEditable(target.path, text), taken.block, rules.hiddenSubheading, this.settings.subheadingLevel));
+			const level = this.subheadingLevel(taken.block.kind);
+			await rewriteNote(this.app, target.path, (text) => putEntry(assertEditable(target.path, text), taken.block, rules.hiddenSubheading, level));
 			const removed = await rewriteNote(this.app, entry.path, (text) =>
-				this.holds(text, entry) ? (takeEntry(text, entry.start, rules, entry.line, to)?.text ?? null) : null,
+				this.holds(text, entry) ? (takeEntry(text, entry.start, rules, entry.line, to, subheadings)?.text ?? null) : null,
 			);
 			if (!removed) {
 				new Notice(`"${entry.title}" was copied to ${target.path}, but ${entry.path} changed meanwhile, so it is still there too. Remove one of them.`);
@@ -257,8 +264,8 @@ export default class SidebarCalendarPlugin extends Plugin {
 				new Notice('Turn on the core daily notes plugin to add entries.');
 				return;
 			}
-			const { hiddenSubheading, subheadingLevel } = this.settings;
-			await rewriteNote(this.app, note.path, (text) => appendScheduleLine(assertEditable(note.path, text), kind, entry, hiddenSubheading, onCalendar, subheadingLevel));
+			const level = this.subheadingLevel(kind);
+			await rewriteNote(this.app, note.path, (text) => appendScheduleLine(assertEditable(note.path, text), kind, entry, this.settings.hiddenSubheading, onCalendar, level));
 		});
 	}
 
@@ -279,6 +286,12 @@ export default class SidebarCalendarPlugin extends Plugin {
 	/** Whether `text` still has `entry` on its line; a stale line may now hold another entry or none. */
 	private holds(text: string, entry: EntryRef): boolean {
 		return parseSchedule(text, entry.start, this.scheduleRules()).some((e) => e.line === entry.line && e.title === entry.title);
+	}
+
+	/** The level a new to-do sub-heading under `# kind` gets: the template's, or else the setting's. */
+	private subheadingLevel(kind: string): number {
+		const { hiddenSubheading, subheadingLevel } = this.settings;
+		return templateSubheadingLevel(this.template.subheadings ?? [], kind, hiddenSubheading) ?? subheadingLevel;
 	}
 
 	private scheduleRules(): ScheduleRules {
@@ -306,7 +319,12 @@ export default class SidebarCalendarPlugin extends Plugin {
 			settings.templateH1s = [...read.h1s];
 			save = true;
 		}
-		this.template = kindsTemplate(read, settings.templateH1s);
+		const subheadings = read.subheadings ?? [];
+		if (read.status === 'ok' && JSON.stringify(subheadings) !== JSON.stringify(settings.templateSubheadings)) {
+			settings.templateSubheadings = [...subheadings];
+			save = true;
+		}
+		this.template = kindsTemplate(read, settings.templateH1s, settings.templateSubheadings);
 		const kinds = reconcileKinds(settings.kinds, this.template.h1s);
 		const kindsChanged = kinds.length !== settings.kinds.length || kinds.some((k, i) => k !== settings.kinds[i]);
 		if (kindsChanged) settings.kinds = kinds;

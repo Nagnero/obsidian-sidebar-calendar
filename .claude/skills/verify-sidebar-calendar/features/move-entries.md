@@ -6,7 +6,7 @@ An event or a to-do moves to another day by dragging its bar, or its row in the 
 
 - `p-menu` shows **Move to date…** for events and to-dos, and **Change duration…** only for events, in the calendar and the editor.
 - `p-drag-bar` moves an event by dragging its bar, creating the target note.
-- `p-drag-row` moves a to-do by dragging its day-list row, under `## To do` in the target note.
+- `p-drag-row` moves a to-do by dragging its day-list row, under `###### To do` in the target note.
 - `p-dialog` moves an entry from the dialog, keeping its length.
 
 ## How to get to it (user POV)
@@ -20,12 +20,13 @@ Preconditions: baseline fixtures.
 
 - **Menus.** Click D(10). `node $V rightclick ".sidebar-calendar__event-item[data-event=\"$(node $V day 10).md:3\"]"` shows only `Move to date…`; on `D(10).md:1` it shows `Change duration…` and `Move to date…`. In the open D(10) editor, right-clicking `.cm-line:has-text("메리츠증권")` ends the menu with `Move to date…` alone, and `.cm-line:has-text("18시")` with both.
 - **Drag a bar.** `node $V drag ".sidebar-calendar__bar[data-event=\"$(node $V day 20).md:1\"]" ".sidebar-calendar__day[data-date=\"$(node $V day 21)\"]"` prints `inRangeBeforeRelease` `[D(21)]`. After 1.5 s `D(20).md` no longer has `- Crowded 1`, and the new `D(21).md` is the template with `- Crowded 1` right after `# 업무`.
-- **Drag a row.** With D(10) selected, drag `.sidebar-calendar__event-item[data-event="D(10).md:3"]` onto D(12). The D(10) editor loses `- [ ] 메리츠증권 자소서 작성`, and the new `D(12).md` has `## To do` and the item right after `# 개인`.
+- **Drag a row.** With D(10) selected, drag `.sidebar-calendar__event-item[data-event="D(10).md:3"]` onto D(12). The D(10) editor loses `- [ ] 메리츠증권 자소서 작성` but keeps `## To do` (`### Later` is still under it, and `Renew passport` stays in the list without a bar), and the new `D(12).md` has `###### To do` and the item right after `# 개인`.
 - **Dialog.** Right-click bar `D(27).md:4` (Budget, two days), click `Move to date`, `fill '.modal-container input[type=date]' D(29)`; the preview is `<D(29)> – <D(30)>`. Press Enter. `D(27).md` loses the Budget line and `D(29).md` has `- [ ] Budget ~MM-30` under `# 업무`.
 - **Preview.** `node $V drag-cancel '<bar or row>' '<day>' p-move/preview` saves a screenshot mid-drag: `.sidebar-calendar__drag-preview` shows the title and range, and the source has `is-drag-source`. After Escape neither is left in the page.
 - **Across months.** Create `2026-11-12.md` with `# 업무\n- [ ] November review\n` (`eval` `app.vault.create`), click `Next month`, and run `node $V drag-wheel '.sidebar-calendar__bar[data-event="2026-11-12.md:1"]' '-100|.sidebar-calendar__day[data-date="2026-10-28"]' p-move/across`. While held, the wheel slides the rows up a week so October's last row comes in above November: `title` is `Oct2026`. Drop on a day of that row, such as `2026-10-28`; the preview reads `November review` / `Wed, Oct 28`. After release, `2026-10-28.md` holds `- [ ] November review` and `2026-11-12.md` is `# 업무\n`.
 - **Cancel restores the weeks.** Press on a bar, wheel two notches while holding, then press Escape (or release off the grid). The rows go back to the ones shown when the drag began (`09-27 … 10-25`), and nothing moves. A drop that does move an entry keeps the scrolled rows.
 - **Twice at once.** `eval` two `moveEntry` calls on the same entry with `Promise.all` (what a double click on **Move to today** does). The first moves it; the second finds another entry on that line and shows `"<title>" changed before it could be moved. Try again.` The source loses only the moved line, and only one target note gets it.
+- **One-week view drop.** In the short window of [compact-week.md](./compact-week.md), press a bar of the shown week and drag it to a day of the third row that opens. After release the one row shown is the drop day's week and that day is selected, so the moved entry is in view. A day-list row pressed, nudged a few px and released where it is moves nothing, although the rows opened under it.
 - **Click still opens.** Clicking a bar without dragging opens its note at the line, as in [tooltips-day-list.md](./tooltips-day-list.md). Then `node $V stop`.
 
 ## Gotchas
