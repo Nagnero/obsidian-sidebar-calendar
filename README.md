@@ -7,7 +7,7 @@ A monthly calendar in the [Obsidian](https://obsidian.md) sidebar for the schedu
 ![Daily note and the calendar side by side](docs/images/overview.png)
 
 > [!NOTE]
-> **Beta (0.2).** Tested on desktop (Windows and Linux, Obsidian 1.14 and 1.15). Touch support on mobile is new and experimental. Please report problems in [Issues](https://github.com/Nagnero/obsidian-sidebar-calendar/issues).
+> **Beta (0.3).** Tested on desktop (Windows and Linux, Obsidian 1.14 and 1.15). Touch support on mobile is new and experimental. Please report problems in [Issues](https://github.com/Nagnero/obsidian-sidebar-calendar/issues).
 
 - [Features](#features)
 - [Quick start](#quick-start)

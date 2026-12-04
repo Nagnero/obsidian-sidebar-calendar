@@ -7,7 +7,7 @@
 ![일일 노트와 캘린더를 나란히 띄운 화면](docs/images/overview.png)
 
 > [!NOTE]
-> **베타 (0.2)입니다.** 데스크톱(윈도우와 리눅스, 옵시디언 1.14와 1.15)에서 확인했습니다. 모바일 터치 지원은 새로 들어간 실험 기능입니다. 문제가 있으면 [Issues](https://github.com/Nagnero/obsidian-sidebar-calendar/issues)에 남겨 주세요.
+> **베타 (0.3)입니다.** 데스크톱(윈도우와 리눅스, 옵시디언 1.14와 1.15)에서 확인했습니다. 모바일 터치 지원은 새로 들어간 실험 기능입니다. 문제가 있으면 [Issues](https://github.com/Nagnero/obsidian-sidebar-calendar/issues)에 남겨 주세요.
 
 - [기능](#기능)
 - [빠르게 시작하기](#빠르게-시작하기)
