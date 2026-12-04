@@ -208,9 +208,13 @@ export const WARNING_STRINGS: Record<SettingsLanguage, WarningStrings> = {
 /** Words of the list under the calendar and its sort and filter menu. */
 export interface DayListStrings {
 	events: string;
-	none: string;
+	todos: string;
+	/** Shown instead of the groups for a day with nothing in them: how to add to it. */
+	addHint: string;
+	addHintTouch: string;
 	overdue: string;
 	moveToToday: string;
+	moreOverdue: (count: number) => string;
 	sortAndFilter: string;
 	sorts: Record<ListSort, string>;
 	showCompleted: string;
@@ -219,18 +223,24 @@ export interface DayListStrings {
 export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 	en: {
 		events: 'Events',
-		none: 'None',
+		todos: 'To-dos',
+		addHint: 'Double-click a day, or drag across days, to add an entry.',
+		addHintTouch: 'Touch and hold a day to add an entry.',
 		overdue: 'Overdue',
 		moveToToday: 'Move to today',
+		moreOverdue: (count) => `Show ${count} more`,
 		sortAndFilter: 'Sort and filter',
 		sorts: { start: 'Start date', note: 'Note order', unchecked: 'Unchecked first', kind: 'Category' },
 		showCompleted: 'Show completed',
 	},
 	ko: {
 		events: '일정',
-		none: '없음',
+		todos: '할 일',
+		addHint: '날짜를 두 번 클릭하거나 여러 날짜에 걸쳐 끌면 일정을 추가할 수 있습니다.',
+		addHintTouch: '날짜를 길게 누르면 일정을 추가할 수 있습니다.',
 		overdue: '지난 할 일',
 		moveToToday: '오늘로 옮기기',
+		moreOverdue: (count) => `${count}개 더 보기`,
 		sortAndFilter: '정렬과 필터',
 		sorts: { start: '시작일순', note: '노트 순서', unchecked: '끝내지 않은 항목 먼저', kind: '분류순' },
 		showCompleted: '끝낸 항목 표시',
@@ -286,9 +296,14 @@ export interface CalendarStrings {
 	commandReload: string;
 	month: NavStrings;
 	week: NavStrings;
+	openNote: string;
+	markDone: string;
+	markNotDone: string;
 	changeDuration: string;
 	moveToDate: string;
 	titlePlaceholder: string;
+	/** Under the title of a one-day entry: `token` (`~12-10`) at the end makes it last until `until`. */
+	rangeHint: (token: string, until: string) => string;
 	category: string;
 	type: string;
 	event: string;
@@ -316,9 +331,13 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		commandReload: 'Reload entries',
 		month: { previous: 'Previous month', current: 'Current month', next: 'Next month' },
 		week: { previous: 'Previous week', current: 'This week', next: 'Next week' },
+		openNote: 'Open note',
+		markDone: 'Mark done',
+		markNotDone: 'Mark not done',
 		changeDuration: 'Change duration…',
 		moveToDate: 'Move to date…',
-		titlePlaceholder: 'Title',
+		titlePlaceholder: 'Title, e.g. 10:00 Standup',
+		rangeHint: (token, until) => `End the title with ${token} to make it last until ${until}.`,
 		category: 'Category',
 		type: 'Type',
 		event: 'Event',
@@ -343,9 +362,13 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		commandReload: '일정 다시 읽기',
 		month: { previous: '이전 달', current: '이번 달', next: '다음 달' },
 		week: { previous: '이전 주', current: '이번 주', next: '다음 주' },
+		openNote: '노트 열기',
+		markDone: '완료로 표시',
+		markNotDone: '완료 표시 해제',
 		changeDuration: '기간 바꾸기…',
 		moveToDate: '다른 날짜로 옮기기…',
-		titlePlaceholder: '제목',
+		titlePlaceholder: '제목 (예: 10:00 회의)',
+		rangeHint: (token, until) => `제목 끝에 ${token}을(를) 붙이면 ${until}까지 이어지는 일정이 됩니다.`,
 		category: '분류',
 		type: '종류',
 		event: '일정',
@@ -377,6 +400,8 @@ export interface MessageStrings {
 	couldNotMove: (title: string) => string;
 	couldNotChange: (title: string) => string;
 	changedBeforeMove: (title: string) => string;
+	/** A move that went through; `range` is where the entry is now. */
+	moved: (title: string, range: string) => string;
 	coreOffMove: string;
 	coreOffAdd: string;
 	sameNote: (title: string) => string;
@@ -393,6 +418,8 @@ export interface MessageStrings {
 	folderIsFile: (path: string) => string;
 	templateNotFound: (path: string, day: string) => string;
 	templateUnreadable: (path: string, error: string, day: string) => string;
+	/** The template leaves a code block (`mark` ```) or frontmatter (`---`) open, so a note made from it cannot be written to. */
+	templateNotEditable: (path: string, mark: string, day: string) => string;
 	noteNotFound: (path: string) => string;
 	noteChanged: (path: string) => string;
 	unclosedCodeBlock: (path: string) => string;
@@ -410,6 +437,7 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		couldNotMove: (title) => `Could not move "${title}"`,
 		couldNotChange: (title) => `Could not change "${title}"`,
 		changedBeforeMove: (title) => `"${title}" changed before it could be moved. Try again.`,
+		moved: (title, range) => `Moved "${title}" to ${range}.`,
 		coreOffMove: 'Turn on the core Daily notes plugin to move entries.',
 		coreOffAdd: 'Turn on the core Daily notes plugin to add entries.',
 		sameNote: (title) => `"${title}" stays where it is: with this daily note format, one note holds both dates.`,
@@ -431,6 +459,8 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 			`the daily notes template "${path}" was not found, so no daily note was made for ${day}. Fix the template in Settings → Daily notes.`,
 		templateUnreadable: (path, error, day) =>
 			`the daily notes template "${path}" could not be read (${error}), so no daily note was made for ${day}. Fix the template in Settings → Daily notes.`,
+		templateNotEditable: (path, mark, day) =>
+			`the daily notes template "${path}" leaves a ${mark === '---' ? 'frontmatter' : 'code block'} (${mark}) unclosed, so no daily note was made for ${day}: entries could not be added to it. Close it in the template and try again.`,
 		noteNotFound: (path) => `${path} was not found`,
 		noteChanged: (path) => `${path} changed since the calendar showed it. Try again.`,
 		unclosedCodeBlock: (path) => `${path} has an unclosed code block (\`\`\`); close it and try again`,
@@ -446,6 +476,7 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		couldNotMove: (title) => `"${title}"을(를) 옮기지 못했습니다`,
 		couldNotChange: (title) => `"${title}"을(를) 바꾸지 못했습니다`,
 		changedBeforeMove: (title) => `옮기기 전에 "${title}"이(가) 바뀌었습니다. 다시 시도하세요.`,
+		moved: (title, range) => `"${title}"을(를) ${range}(으)로 옮겼습니다.`,
 		coreOffMove: "일정을 옮기려면 코어 플러그인 '일일 노트'를 켜세요.",
 		coreOffAdd: "일정을 추가하려면 코어 플러그인 '일일 노트'를 켜세요.",
 		sameNote: (title) => `"${title}"은(는) 그대로 둡니다. 지금 날짜 형식에서는 두 날짜가 같은 노트에 들어갑니다.`,
@@ -467,6 +498,8 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 			`일일 노트 템플릿 "${path}"을(를) 찾을 수 없어 ${day} 일일 노트를 만들지 않았습니다. 설정 → 일일 노트에서 템플릿을 고치세요.`,
 		templateUnreadable: (path, error, day) =>
 			`일일 노트 템플릿 "${path}"을(를) 읽지 못해(${error}) ${day} 일일 노트를 만들지 않았습니다. 설정 → 일일 노트에서 템플릿을 고치세요.`,
+		templateNotEditable: (path, mark, day) =>
+			`일일 노트 템플릿 "${path}"에 닫히지 않은 ${mark === '---' ? '프런트매터' : '코드 블록'}(${mark})이(가) 있어, 일정을 넣을 수 없으므로 ${day} 일일 노트를 만들지 않았습니다. 템플릿에서 닫은 뒤 다시 시도하세요.`,
 		noteNotFound: (path) => `${path}을(를) 찾을 수 없습니다`,
 		noteChanged: (path) => `캘린더에 표시된 뒤 ${path}이(가) 바뀌었습니다. 다시 시도하세요.`,
 		unclosedCodeBlock: (path) => `${path}에 닫히지 않은 코드 블록(\`\`\`)이 있습니다. 닫은 뒤 다시 시도하세요`,

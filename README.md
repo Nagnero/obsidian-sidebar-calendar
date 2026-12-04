@@ -56,9 +56,9 @@ Each top-level heading of the template (an H1 like `# Work`) is a **category**. 
 | You write | You get |
 | --- | --- |
 | `- [ ] Title` under `# Work` | An **event**, drawn on the calendar |
-| `- [ ] Title` under a `To do` sub-heading | A **to-do**, listed for its day only. Any level from `##` to `######` works. The template does not need the sub-heading: adding a to-do from the calendar writes it (at the template's level when the template has it under that category, otherwise at the level chosen in the settings, `######` by default). Moving the last to-do away removes a sub-heading the calendar wrote once nothing else is left under it; one your template has is kept |
+| `- [ ] Title` under a `To do` sub-heading | A **to-do**, listed for its day only. Any level from `##` to `######` works. The template does not need the sub-heading: adding a to-do from the calendar writes it (at the template's level when the template has it under that category, otherwise at the level chosen in the settings, `######` by default). Moving the last to-do away removes the sub-heading once nothing else is left under it, but only one at the level set in the settings that your template does not have: one your template has, or one you wrote at another level, is kept |
 | `~10-23` at the end | An entry that lasts until Oct 23 (`~10/23` and `~2026-10-23` work too) |
-| `10:00`, `9:30`, `18시`, `3pm` at the start | Ordering by time in the day's list |
+| `10:00`, `9:30`, `18시`, `3pm` at the start | Ordering by time in the day's list. A bar shows the title without it, since a narrow bar would show only the time |
 | An indented line | A note about the entry, not an entry |
 | `- Title` without a checkbox | Nothing, unless **Show items without a checkbox** is on |
 
@@ -66,13 +66,13 @@ Each top-level heading of the template (an H1 like `# Work`) is a **category**. 
 
 ### Add an entry
 
-Drag across days, or double-click one. Pick a category and **Event** or **To do**, type a title, and press Enter or **Add**. A daily note that does not exist yet is created from your template. In the template, `{{date}}` and `{{date:FORMAT}}` give that note's own date (the core plugin gives the current date, which is the same for the only note it creates, today's).
+Drag across days, or double-click one. Pick a category and **Event** or **To do**, type a title, and press Enter or **Add**. When you add to one day, ending the title with `~12-20` makes the entry last until Dec 20; the dialog shows how under the title. A daily note that does not exist yet is created from your template. In the template, `{{date}}` and `{{date:FORMAT}}` give that note's own date (the core plugin gives the current date, which is the same for the only note it creates, today's).
 
 <img src="docs/images/add.png" width="560" alt="Adding an entry">
 
 ### Move an entry
 
-Drag a bar, or a row from the list, onto another day. To reach other weeks while dragging, wheel over the calendar, or hold the drag just above or below the weeks and they slide one at a time (that edge of the weeks lights up). Press Escape, or release outside the weeks, to cancel.
+Drag a bar, or a row from the list, onto another day. To reach other weeks while dragging, wheel over the calendar, or hold the drag just above or below the weeks and they slide one at a time (that edge of the weeks lights up). Press Escape, or release outside the weeks, to cancel. After a move, a notice says where the entry went.
 
 <img src="docs/images/move.png" width="320" alt="Moving an entry by dragging">
 
@@ -86,13 +86,13 @@ Drag the right end of a bar, or right-click an event and choose **Change duratio
 
 ### Check off and open notes
 
-- Click the circle of a to-do, or double-click any task in the list, to check it.
-- Click a bar or a row to open the daily note at that line.
+- Click the circle next to an event or a to-do in the list to check it, or right-click it (on a bar too) and choose **Mark done** or **Mark not done**.
+- Click a bar or a row to open the daily note at that line, or choose **Open note** in its menu.
 - A dot under a date marks a day with a daily note, and a ring next to it unchecked tasks in that note. Click the date to open the note.
 
 ### Overdue to-dos
 
-When today is selected, **Overdue** lists unchecked to-dos from earlier days. The arrow next to one moves it to today.
+When today is selected, **Overdue** lists unchecked to-dos from earlier days, the most recent first. The arrow next to one moves it to today. Only the 10 most recent show at first; **Show N more** lists the rest.
 
 ### Moving between dates
 
@@ -136,7 +136,7 @@ A heading removed from the template stays in the list with its color, so putting
 
 - **Show overdue to-dos** [default: on]: List earlier days' unfinished to-dos on today.
 - **To-do sub-heading** [default: To do]: Tasks under a sub-heading (`##` or deeper) with this name are to-dos. The name is not case-sensitive. The section ends at the next heading of the same or a higher level. Items without a checkbox there are ignored.
-- **To-do sub-heading level** [default: `######`]: The level used when adding a to-do writes the sub-heading into a category that has none, unless the template has the sub-heading under that category: then the template's level is used. Moving the last to-do away removes a sub-heading the template does not have, once nothing else (text, or a deeper heading) is left under it. An existing sub-heading is used at any level.
+- **To-do sub-heading level** [default: `######`]: The level used when adding a to-do writes the sub-heading into a category that has none, unless the template has the sub-heading under that category: then the template's level is used. Moving the last to-do away removes a sub-heading at this level that the template does not have, once nothing else (text, or a deeper heading) is left under it; a sub-heading at another level is yours and stays. An existing sub-heading is used at any level.
 - **Show items without a checkbox** [default: off]: Also read plain list items (`- …`) outside the to-do sub-heading as entries.
 
 The button at the right of the list header sorts the list and can hide completed entries.
@@ -157,7 +157,7 @@ Click the calendar icon in the left ribbon, or run **Sidebar Calendar: Open cale
 
 ### Can I undo a change?
 
-Changes to a note that is open go through its editor, so Ctrl+Z works there. Moving an entry changes two notes, so undo it in each.
+Changes to a note that is open go through its editor, so Ctrl+Z works there. Moving an entry changes two notes, so undo it in each, or move it back: the notice after a move says where it went. A daily note created for a move or an add that is then refused is removed again.
 
 ### Does it work on mobile?
 
@@ -193,7 +193,7 @@ Touch support is new in 0.2 and has not been tested much on real devices yet; pl
 
 - **Add an entry:** touch and hold a day for half a second, then drag across days and lift. Holding a day and lifting without moving adds an entry for that day (double-tap is not reliable on touch screens).
 - **Move an entry:** touch and hold its bar or its row in the list, then drag it to another day.
-- **Open an entry's menu** (**Change duration…**, **Move to date…**): touch and hold its bar or row and lift without moving.
+- **Open an entry's menu** (**Open note**, **Mark done**, **Change duration…**, **Move to date…**): touch and hold its bar or row and lift without moving.
 - **Change how long an entry lasts:** drag the right end of its bar; it moves at once, without a hold. The menu's **Change duration…** is easier on a narrow bar.
 - Tapping a day or an entry works as a click does on desktop. Week-by-week scrolling with the mouse wheel has no touch gesture. On a phone the calendar usually shows one week, and the arrows in the header step one week at a time. To see more weeks there, set **Weeks shown on phone** to a number; the list below then scrolls on its own, and if the pane is too short for both, swipe the pane up to reach it.
 - **Reach another week while dragging:** hold the drag just above or below the weeks; they slide one week at a time, and that edge of the weeks lights up. When the pane is short and shows one week, a drag under way opens the two weeks after it as well, and the list moves down until you let go.

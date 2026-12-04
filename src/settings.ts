@@ -1,4 +1,4 @@
-import { App, Platform, PluginSettingTab, Setting } from 'obsidian';
+import { App, debounce, Platform, PluginSettingTab, Setting } from 'obsidian';
 import type { TemplateHeadings } from './data/DailyNotes';
 import { Around, dailyNotesWarnings, isSettingsLanguage, LANGUAGE_NAMES, SETTINGS_LANGUAGES, SETTINGS_STRINGS, SettingsStrings, WARNING_STRINGS } from './i18n';
 import {
@@ -183,19 +183,22 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 
 		// The level options show the sub-heading as it would be written, so they follow its name.
 		let levelOptions = () => {};
+		// Saved, and the notes read with it, once typing pauses or the field is left, not with every half-typed name.
+		const saveName = debounce(() => void plugin.saveSettings(), 500, true);
 		new Setting(containerEl)
 			.setName(t.hiddenSubheading)
 			.setDesc(t.hiddenSubheadingDesc)
-			.addText((text) =>
+			.addText((text) => {
 				text
 					.setPlaceholder(DEFAULT_SETTINGS.hiddenSubheading)
 					.setValue(settings.hiddenSubheading)
-					.onChange(async (value) => {
+					.onChange((value) => {
 						settings.hiddenSubheading = sanitizeSubheading(value);
 						levelOptions();
-						await plugin.saveSettings();
-					}),
-			);
+						saveName();
+					});
+				text.inputEl.addEventListener('blur', () => saveName.run());
+			});
 
 		new Setting(containerEl)
 			.setName(t.subheadingLevel)

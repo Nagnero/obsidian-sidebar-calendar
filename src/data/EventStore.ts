@@ -17,6 +17,10 @@ export class EventStore {
 	private events: CalendarEvent[] | null = [];
 	/** Bumped by every reload, so a slower earlier reload never overwrites a later one. */
 	private generation = 0;
+	/** The reload under way when `updateNote` last replaced each note, so that reload keeps the newer text. */
+	private updatedDuring = new Map<string, number>();
+	/** The rules of the last reload, as JSON; null before the first. */
+	private readWith: string | null = null;
 
 	constructor(
 		private app: App,
@@ -29,10 +33,23 @@ export class EventStore {
 		return this.events;
 	}
 
-	/** Rebuilds the event list. A reload that a later one overtook leaves the list alone. */
+	/**
+	 * Whether the rules for reading notes changed since the last `reload` (the categories, the
+	 * to-do sub-heading, plain items), so the entries must be read again; other settings only
+	 * change how they are drawn.
+	 */
+	isStale(): boolean {
+		return JSON.stringify(this.getRules()) !== this.readWith;
+	}
+
+	/**
+	 * Rebuilds the event list. A reload that a later one overtook leaves the list alone, and a note
+	 * that `updateNote` replaced while it read keeps that newer text.
+	 */
 	async reload(): Promise<void> {
 		const generation = ++this.generation;
 		const rules = this.getRules();
+		this.readWith = JSON.stringify(rules);
 		const { vault, metadataCache } = this.app;
 
 		const notes = vault.getMarkdownFiles().flatMap((file) => {
@@ -55,10 +72,13 @@ export class EventStore {
 		const editing = this.editorTexts();
 		const byNote = new Map<string, CalendarEvent[]>();
 		notes.forEach(({ file, day }, i) => {
+			const updated = this.updatedDuring.get(file.path) === generation ? this.byNote.get(file.path) : undefined;
 			const text = editing.get(file.path) ?? saved[i];
-			if (text != null) byNote.set(file.path, toEvents(file.path, day, text, rules));
+			if (updated) byNote.set(file.path, updated);
+			else if (text != null) byNote.set(file.path, toEvents(file.path, day, text, rules));
 		});
 		this.byNote = byNote;
+		this.updatedDuring.clear();
 		this.events = null;
 	}
 
@@ -70,6 +90,7 @@ export class EventStore {
 		const next = toEvents(path, day, text, this.getRules());
 		if (JSON.stringify(next) === JSON.stringify(this.byNote.get(path) ?? [])) return false;
 		this.byNote.set(path, next);
+		this.updatedDuring.set(path, this.generation);
 		this.events = null;
 		return true;
 	}

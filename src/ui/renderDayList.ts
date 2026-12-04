@@ -5,18 +5,18 @@ import { LIST_SORTS, ListSort } from '../data/sortEntries';
 import type { CalendarEvent } from '../types';
 import { formatLongDay, formatRange } from './renderMonth';
 
-const DOUBLE_CLICK_MS = 250;
-
 export interface DayListModel {
 	day: DayKey;
 	/** Already in `sort` order. */
 	events: readonly CalendarEvent[];
 	sort: ListSort;
 	showDone: boolean;
-	/** Heading of the group of entries that are not on the grid: the hidden sub-heading's name. */
-	offCalendarLabel: string;
-	/** Open to-dos of earlier days, listed when the day is today; empty otherwise. */
+	/** Open to-dos of earlier days to list, when the day is today; empty otherwise. See `overdueEntries`. */
 	overdue: readonly CalendarEvent[];
+	/** How many more overdue to-dos there are than `overdue` lists. */
+	moreOverdue: number;
+	/** Whether entries are added by a long press, rather than by a double-click or a drag. */
+	touch: boolean;
 	strings: DayListStrings;
 	locale: string;
 	colorFor: (event: CalendarEvent) => string | null;
@@ -32,6 +32,7 @@ export interface DayListHandlers {
 	 */
 	onStartMove: (event: CalendarEvent, evt: PointerEvent, onMenu: (evt: MouseEvent) => void) => void;
 	onMoveToToday: (event: CalendarEvent) => void;
+	onShowAllOverdue: () => void;
 	onSort: (sort: ListSort) => void;
 	onShowDone: (showDone: boolean) => void;
 }
@@ -58,14 +59,23 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 		menu.showAtMouseEvent(evt);
 	});
 
+	// A day with nothing to list says how to add to it, the one place a gesture can be taught.
+	if (model.events.length === 0) {
+		list.createDiv({ cls: 'sidebar-calendar__day-list-empty', text: model.touch ? model.strings.addHintTouch : model.strings.addHint });
+	}
 	renderGroup(list, model.strings.events, model.events.filter((event) => event.onCalendar), model, handlers);
-	renderGroup(list, model.offCalendarLabel, model.events.filter((event) => !event.onCalendar), model, handlers);
+	renderGroup(list, model.strings.todos, model.events.filter((event) => !event.onCalendar), model, handlers);
 	if (model.overdue.length > 0) {
 		list.createDiv({ cls: 'sidebar-calendar__day-list-group mod-overdue', text: model.strings.overdue });
 		renderItems(list, model.overdue, model, handlers, true);
+		if (model.moreOverdue > 0) {
+			const more = list.createDiv({ cls: 'sidebar-calendar__day-list-more', text: model.strings.moreOverdue(model.moreOverdue) });
+			more.addEventListener('click', handlers.onShowAllOverdue);
+		}
 	}
 }
 
+/** A group's heading and rows; nothing for an empty group. */
 function renderGroup(
 	list: HTMLElement,
 	label: string,
@@ -73,12 +83,16 @@ function renderGroup(
 	model: DayListModel,
 	handlers: DayListHandlers,
 ): void {
+	if (events.length === 0) return;
 	list.createDiv({ cls: 'sidebar-calendar__day-list-group', text: label });
-	if (events.length === 0) list.createDiv({ cls: 'sidebar-calendar__day-list-empty', text: model.strings.none });
-	else renderItems(list, events, model, handlers, false);
+	renderItems(list, events, model, handlers, false);
 }
 
-/** `overdue` rows show their day and a button that moves them to today. */
+/**
+ * A task has a box to check it with, an event too; a plain item has its color. A click opens the
+ * entry and the menu has the rest, so nothing checks an entry but its box or "Mark done".
+ * `overdue` rows show their day and a button that moves them to today.
+ */
 function renderItems(
 	list: HTMLElement,
 	events: readonly CalendarEvent[],
@@ -91,41 +105,28 @@ function renderItems(
 		if (event.task === 'done') item.addClass('is-done');
 		const color = model.colorFor(event);
 		if (color) item.setCssProps({ '--sidebar-calendar-bar-color': color });
-		if (event.onCalendar) {
+		if (event.task === null) {
 			item.createSpan({ cls: 'sidebar-calendar__event-swatch' });
 		} else {
 			const check = item.createSpan({
 				cls: 'sidebar-calendar__event-check',
-				attr: { role: 'checkbox', 'aria-checked': String(event.task === 'done') },
+				attr: { role: 'checkbox', 'aria-checked': String(event.task === 'done'), 'aria-label': event.title },
 			});
 			setIcon(check, 'check');
 			check.addEventListener('click', (evt) => {
 				evt.stopPropagation();
+				// The second click of a double-click would undo the first.
 				if (evt.detail <= 1) handlers.onToggleTask(event, event.task !== 'done');
 			});
-			check.addEventListener('dblclick', (evt) => evt.stopPropagation());
 		}
 
 		const text = item.createDiv({ cls: 'sidebar-calendar__event-text' });
 		text.createDiv({ cls: 'sidebar-calendar__event-title', text: event.title });
-		// A to-do is meant for its own day, so only one that runs longer, or is late, shows its dates.
-		if (event.onCalendar || overdue || event.start !== event.end) {
+		// The list's header names the day, so only an entry that runs longer, or is late, shows its dates.
+		if (overdue || event.start !== event.end) {
 			text.createDiv({ cls: 'sidebar-calendar__event-range', text: formatRange(event.start, event.end, model.locale) });
 		}
-		if (event.task === null) {
-			item.addEventListener('click', (evt) => handlers.onOpenEvent(event, evt));
-		} else {
-			// A task's double-click toggles it, so its single click waits to see whether a second one follows.
-			let pendingOpen: number | undefined;
-			item.addEventListener('click', (evt) => {
-				if (evt.detail > 1) return;
-				pendingOpen = window.setTimeout(() => handlers.onOpenEvent(event, evt), DOUBLE_CLICK_MS);
-			});
-			item.addEventListener('dblclick', () => {
-				window.clearTimeout(pendingOpen);
-				handlers.onToggleTask(event, event.task !== 'done');
-			});
-		}
+		item.addEventListener('click', (evt) => handlers.onOpenEvent(event, evt));
 		if (overdue) {
 			const toToday = item.createDiv({ cls: 'clickable-icon sidebar-calendar__event-action', attr: { 'aria-label': model.strings.moveToToday } });
 			setIcon(toToday, 'arrow-down-to-line');
@@ -133,7 +134,6 @@ function renderItems(
 				evt.stopPropagation();
 				handlers.onMoveToToday(event);
 			});
-			toToday.addEventListener('dblclick', (evt) => evt.stopPropagation());
 			toToday.addEventListener('pointerdown', (evt) => evt.stopPropagation());
 		}
 		item.addEventListener('contextmenu', (evt) => handlers.onEventMenu(event, evt));

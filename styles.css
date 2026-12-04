@@ -397,6 +397,18 @@ body.sidebar-calendar-is-moving * {
 	color: var(--text-faint);
 }
 
+/* "Show N more" under the overdue to-dos */
+.sidebar-calendar__day-list-more {
+	padding: var(--size-4-1) var(--size-4-2);
+	font-size: var(--font-ui-small);
+	color: var(--text-accent);
+	cursor: pointer;
+}
+
+.sidebar-calendar__day-list-more:hover {
+	text-decoration: underline;
+}
+
 .sidebar-calendar__event-item {
 	display: flex;
 	align-items: flex-start;

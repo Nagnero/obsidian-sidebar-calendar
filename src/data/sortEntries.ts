@@ -10,7 +10,12 @@ export function isListSort(value: unknown): value is ListSort {
 	return LIST_SORTS.some((sort) => sort === value);
 }
 
-const TIME_RE = /^(오전|오후|am|pm)?\s*(\d{1,2})(?::(\d{2})|\s*시(?!간)(?:\s*(\d{1,2})\s*분|\s*반)?)?\s*(am|pm)?/i;
+// `am` or `pm` after the number only as a word of its own, so `10:00 amazing` is not 10 am and `azing`.
+const TIME_RE = /^(오전|오후|am|pm)?\s*(\d{1,2})(?::(\d{2})|\s*시(?!간)(?:\s*(\d{1,2})\s*분|\s*반)?)?(?:\s*(am|pm)(?![a-z]))?/i;
+/** Between the two times of a range such as `09:00 - 10:30`. */
+const TIME_RANGE_DASH_RE = /^\s*[-–~]\s*/;
+/** Spaces and punctuation between a leading time and the rest of the title. */
+const TIME_SEPARATOR_RE = /^[\s,:|·\-–—]+/;
 
 /**
  * Minutes after midnight of a time at the start of a title, such as `9:30`, `14:00`, `18시`,
@@ -28,6 +33,27 @@ export function timeOfDay(title: string): number | null {
 	if ((half === '오후' || half === 'pm') && hours < 12) hours += 12;
 	if ((half === '오전' || half === 'am') && hours === 12) hours = 0;
 	return hours < 24 && minutes < 60 ? hours * 60 + minutes : null;
+}
+
+/**
+ * `title` without the time or time range it starts with (`10:00 Standup`, `09:00 - 10:30 Review`),
+ * for a bar too narrow to show both, where only the time would fit. The title itself when it starts
+ * with no time, or is nothing but one.
+ */
+export function withoutLeadingTime(title: string): string {
+	let rest = afterTime(title.trim());
+	if (rest === null) return title;
+	const dash = TIME_RANGE_DASH_RE.exec(rest);
+	const end = dash ? afterTime(rest.slice(dash[0].length)) : null;
+	if (end !== null) rest = end;
+	rest = rest.replace(TIME_SEPARATOR_RE, '');
+	return rest === '' ? title : rest;
+}
+
+/** What follows the time `text` starts with, or null when it starts with none. */
+function afterTime(text: string): string | null {
+	const match = TIME_RE.exec(text);
+	return match && timeOfDay(text) !== null ? text.slice(match[0].length) : null;
 }
 
 /** By start date, then longer events first, then entries without a time before timed ones in time order, then title. */

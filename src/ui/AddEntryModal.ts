@@ -8,12 +8,14 @@ import type { Kind } from '../settingsData';
  * Add button submits, the button for a soft keyboard whose Enter is hard to find or first ends an
  * IME composition; Escape or an empty title adds nothing. Clicking a button or moving with the arrow keys on a row
  * of buttons selects it. A to-do is meant for one day, so a range of days can only be an event.
+ * The placeholder and `hint` show what a title can say besides its name: a time, and a range.
  */
 export class AddEntryModal extends Modal {
 	constructor(
 		app: App,
 		private t: CalendarStrings,
 		private range: string,
+		private hint: string | null,
 		private kinds: readonly Kind[],
 		private kind: string,
 		private multiDay: boolean,
@@ -29,6 +31,7 @@ export class AddEntryModal extends Modal {
 			cls: 'sidebar-calendar__entry-input',
 			attr: { placeholder: this.t.titlePlaceholder },
 		});
+		if (this.hint) this.contentEl.createDiv({ cls: 'setting-item-description sidebar-calendar__entry-hint', text: this.hint });
 		const kindIndex = Math.max(0, this.kinds.findIndex((k) => k.name === this.kind));
 		// With no kind remembered yet, or one that is gone, the first is the one shown as chosen.
 		this.kind = this.kinds[kindIndex]?.name ?? this.kind;

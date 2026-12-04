@@ -1,5 +1,24 @@
+import type { DayKey } from '../date/dayKey';
 import type { CalendarEvent } from '../types';
-import { compareForGrid } from './sortEntries';
+import { compareByStart, compareForGrid } from './sortEntries';
+
+/** Overdue to-dos listed before a "Show N more" row. */
+export const OVERDUE_SHOWN = 10;
+
+/**
+ * The open to-dos of days before `today`, most recent first: the first `OVERDUE_SHOWN` unless `all`,
+ * and how many more there are. Years of unchecked to-dos would be thousands of rows, slow to draw on
+ * every keystroke in a daily note and too many to read.
+ */
+export function overdueEntries(
+	events: readonly CalendarEvent[],
+	today: DayKey,
+	all: boolean,
+): { shown: CalendarEvent[]; more: number } {
+	const overdue = events.filter((e) => !e.onCalendar && e.task === 'open' && e.start < today).sort((a, b) => compareByStart(b, a));
+	const shown = all ? overdue : overdue.slice(0, OVERDUE_SHOWN);
+	return { shown, more: overdue.length - shown.length };
+}
 
 export interface Visibility {
 	/** Show done tasks on the grid and in the day list. */

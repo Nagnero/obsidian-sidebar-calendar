@@ -60,6 +60,29 @@ export function resizeWindow(window: WeekWindow, selected: DayKey, from: number 
 	return { top: from === null ? startOfWeek(selected, weekStart) : window.top, rows: to };
 }
 
+/** What the view measures, in pixels, to decide whether all of a window's rows fit. */
+export interface PaneHeights {
+	/** The pane's inner height. */
+	pane: number;
+	/** The month as drawn now: header, weekday names and weeks. */
+	month: number;
+	/** The weeks as drawn now. */
+	weeks: number;
+	/** One week row. */
+	row: number;
+}
+
+/**
+ * Whether the pane is too short for `rows` week rows and `listRoom` pixels of day list below them.
+ * Null when it cannot tell: a hidden pane, or one not laid out yet, measures nothing, and folding
+ * the calendar to one week then would bring back another month when it is shown again.
+ */
+export function tooShortFor(heights: PaneHeights, rows: number, listRoom: number): boolean | null {
+	const { pane, month, weeks, row } = heights;
+	if (pane <= 0 || row <= 0) return null;
+	return pane < month - weeks + row * rows + listRoom;
+}
+
 /** How many of the window's rows are drawn: one in the one-week view, and at least `DRAG_ROWS` during a drag. */
 export function drawnRows(window: WeekWindow, compact: boolean, dragging: boolean): number {
 	const shown = compact ? 1 : window.rows;

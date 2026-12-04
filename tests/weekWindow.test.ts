@@ -9,6 +9,7 @@ import {
 	shiftMonth,
 	slideWindow,
 	startOfWeek,
+	tooShortFor,
 	windowMonth,
 	windowOf,
 	windowWeeks,
@@ -125,4 +126,17 @@ test('a drop outside the rows left after a drag brings its week to the top; one 
 	const compact = { top: '2026-11-29', rows: 5 };
 	assert.deepEqual(revealDay(compact, 1, '2026-12-03', 0), compact);
 	assert.deepEqual(revealDay(compact, 1, '2026-12-10', 0), { top: '2026-12-06', rows: 5 });
+});
+
+test('the month folds to one week only when a laid-out pane is too short for its rows and the list', () => {
+	// Settled sizes from the real app: a 960 px pane, 104 px rows, 56 px of header and weekday names.
+	const settled = { pane: 960, month: 56 + 5 * 104, weeks: 5 * 104, row: 104 };
+	assert.equal(tooShortFor(settled, 5, 200), false);
+	assert.equal(tooShortFor({ ...settled, pane: 560 }, 5, 200), true);
+	// Folded to one row, the decision still counts all five, so it does not flip back.
+	assert.equal(tooShortFor({ ...settled, pane: 560, month: 56 + 104, weeks: 104 }, 5, 200), true);
+	// A hidden pane, or rows not laid out yet, says nothing.
+	assert.equal(tooShortFor({ ...settled, pane: 0 }, 5, 200), null);
+	assert.equal(tooShortFor({ pane: 0, month: 0, weeks: 0, row: 0 }, 5, 200), null);
+	assert.equal(tooShortFor({ ...settled, row: 0 }, 5, 200), null);
 });

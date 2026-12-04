@@ -141,6 +141,13 @@ export function mockApp(opts: MockOptions) {
 			const folder = byPath.get(opts.newFileFolder ?? '');
 			return folder instanceof TFolder ? folder : root;
 		},
+		async trashFile(file: TAbstractFile) {
+			await tick();
+			byPath.delete(file.path);
+			contents.delete(file.path);
+			if (file.parent) file.parent.children = file.parent.children.filter((child) => child !== file);
+			log.push(`trash ${file.path}`);
+		},
 	};
 	const app = {
 		vault,

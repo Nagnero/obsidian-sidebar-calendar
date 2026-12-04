@@ -1,6 +1,6 @@
 import { ItemView, Keymap, Menu, moment, Notice, Platform, setIcon, TFile, WorkspaceLeaf } from 'obsidian';
 import { VIEW_TYPE_SIDEBAR_CALENDAR } from '../constants';
-import { DayKey, todayKey } from '../date/dayKey';
+import { addDays, DayKey, todayKey } from '../date/dayKey';
 import {
 	DRAG_ROWS,
 	drawnRows,
@@ -10,6 +10,7 @@ import {
 	shiftMonth,
 	slideWindow,
 	startOfWeek,
+	tooShortFor,
 	WeekWindow,
 	windowMonth,
 	windowOf,
@@ -19,8 +20,9 @@ import { eventsOnDay } from '../layout/weekLayout';
 import type { TemplateHeadings } from '../data/DailyNotes';
 import { DAY_LIST_STRINGS, dailyNotesWarnings, MessageStrings, WARNING_STRINGS } from '../i18n';
 import { kindColorCss } from '../kindColor';
-import { compareByStart, sortEntries } from '../data/sortEntries';
-import { visibleEvents } from '../data/visibleEvents';
+import { rangeToken } from '../data/parseSchedule';
+import { sortEntries } from '../data/sortEntries';
+import { overdueEntries, visibleEvents } from '../data/visibleEvents';
 import type SidebarCalendarPlugin from '../main';
 import type { SidebarCalendarSettings } from '../settingsData';
 import type { CalendarEvent } from '../types';
@@ -52,6 +54,12 @@ export class CalendarView extends ItemView {
 	 */
 	private compact = false;
 	private weeksEl: HTMLElement | null = null;
+	/** The month as last drawn, watched for its rows' heights (see `onOpen`). */
+	private monthEl: HTMLElement | null = null;
+	/** A render was skipped while the view was hidden; the next sight of it draws it. */
+	private stale = false;
+	/** The user asked to see every overdue to-do, not only the most recent ones. */
+	private allOverdue = false;
 	private wheelDistance = 0;
 	private lastWheel = -Infinity;
 	/** The window when the current drag began, shown again if the drag ends without doing anything. */
@@ -112,10 +120,18 @@ export class CalendarView extends ItemView {
 		return 'calendar-range';
 	}
 
+	/**
+	 * Watches the pane, to fit the weeks to it and to draw a view that was hidden, and the month,
+	 * whose rows settle after the first render once the plugin's styles, fonts or theme apply.
+	 */
 	async onOpen(): Promise<void> {
-		this.render();
-		this.resizeObserver = new ResizeObserver(() => this.fitToPane());
+		this.resizeObserver = new ResizeObserver(() => {
+			if (this.isHidden()) return;
+			if (this.stale) this.render();
+			else this.fitToPane();
+		});
 		this.resizeObserver.observe(this.contentEl);
+		this.render();
 	}
 
 	async onClose(): Promise<void> {
@@ -131,7 +147,20 @@ export class CalendarView extends ItemView {
 		this.render();
 	}
 
+	/** Whether the view is out of sight: another tab of its sidebar is shown, or the sidebar is collapsed. */
+	private isHidden(): boolean {
+		const el = this.contentEl;
+		return !el.isShown() || el.clientHeight === 0 || el.clientWidth === 0;
+	}
+
 	render(): void {
+		// Nobody sees a hidden view, and it measures nothing, which would fold it to one week; it is
+		// drawn when it is shown again (`onOpen`).
+		if (this.isHidden()) {
+			this.stale = true;
+			return;
+		}
+		this.stale = false;
 		const root = this.contentEl;
 		root.empty();
 		root.addClass('sidebar-calendar');
@@ -150,7 +179,7 @@ export class CalendarView extends ItemView {
 		const eventMenu = (event: CalendarEvent, evt: MouseEvent) => {
 			evt.preventDefault();
 			const menu = new Menu();
-			this.plugin.addEntryItems(menu, event);
+			this.plugin.addEntryItems(menu, event, (at) => void this.openEvent(event, at));
 			menu.showAtMouseEvent(evt);
 		};
 		const today = todayKey();
@@ -175,6 +204,9 @@ export class CalendarView extends ItemView {
 		// too; they open below the rows, which stay under the pointer.
 		const weeks = windowWeeks({ ...this.window, rows: drawnRows(this.window, this.compact, this.dragging) });
 		const monthEl = root.createDiv({ cls: 'sidebar-calendar__month' });
+		if (this.monthEl) this.resizeObserver?.unobserve(this.monthEl);
+		this.monthEl = monthEl;
+		this.resizeObserver?.observe(monthEl);
 		this.weeksEl = renderMonth(
 			monthEl,
 			{
@@ -203,6 +235,7 @@ export class CalendarView extends ItemView {
 				},
 				onSelectDay: (day, evt) => {
 					this.selectedDay = day;
+					this.allOverdue = false;
 					this.render();
 					// Like the Calendar plugin, a click opens that day's note, but only one that
 					// already exists; a note is created by adding an entry to its day.
@@ -215,6 +248,9 @@ export class CalendarView extends ItemView {
 			this.drag,
 		);
 
+		const overdue = settings.showOverdue && this.selectedDay === today
+			? overdueEntries(events, today, this.allOverdue)
+			: { shown: [], more: 0 };
 		renderDayList(
 			root,
 			{
@@ -222,10 +258,9 @@ export class CalendarView extends ItemView {
 				events: sortEntries(eventsOnDay(visible.list, this.selectedDay), settings.listSort, kinds.map((k) => k.name)),
 				sort: settings.listSort,
 				showDone: settings.showDone,
-				offCalendarLabel: settings.hiddenSubheading,
-				overdue: settings.showOverdue && this.selectedDay === today
-					? events.filter((e) => !e.onCalendar && e.task === 'open' && e.start < today).sort(compareByStart)
-					: [],
+				overdue: overdue.shown,
+				moreOverdue: overdue.more,
+				touch: Platform.isMobile,
 				strings: DAY_LIST_STRINGS[settings.settingsLanguage],
 				locale,
 				colorFor,
@@ -236,6 +271,10 @@ export class CalendarView extends ItemView {
 				onToggleTask: (event, done) => void this.plugin.setEntryTask(event, done),
 				onStartMove: this.drag.startMove,
 				onMoveToToday: (event) => void this.plugin.moveEntry(event, today),
+				onShowAllOverdue: () => {
+					this.allOverdue = true;
+					this.render();
+				},
 				onSort: (sort) => {
 					settings.listSort = sort;
 					void this.plugin.saveData(settings);
@@ -288,6 +327,7 @@ export class CalendarView extends ItemView {
 	 */
 	private fitToPane(): void {
 		const short = this.tooShort();
+		if (short === null) return;
 		this.contentEl.toggleClass('is-fixed-weeks', this.fixedRows !== null && !short);
 		const compact = this.fixedRows === null && short;
 		this.contentEl.toggleClass('is-compact', compact);
@@ -306,14 +346,17 @@ export class CalendarView extends ItemView {
 		this.render();
 	}
 
-	/** Whether the pane is too short for all of the window's rows and some room for the day list. */
-	private tooShort(): boolean {
+	/**
+	 * Whether the pane is too short for all of the window's rows and some room for the day list, or
+	 * null when it cannot tell (see `tooShortFor`).
+	 */
+	private tooShort(): boolean | null {
 		const weeks = this.weeksEl;
 		const month = weeks?.parentElement;
 		const row = weeks?.querySelector<HTMLElement>('.sidebar-calendar__week');
-		if (!weeks || !month || !row) return this.compact;
-		const fullHeight = month.offsetHeight - weeks.offsetHeight + row.offsetHeight * this.window.rows;
-		return this.contentEl.clientHeight < fullHeight + MIN_LIST_HEIGHT;
+		if (!weeks || !month || !row) return null;
+		const heights = { pane: this.contentEl.clientHeight, month: month.offsetHeight, weeks: weeks.offsetHeight, row: row.offsetHeight };
+		return tooShortFor(heights, this.window.rows, MIN_LIST_HEIGHT);
 	}
 
 	/** Rows shown when no drag is under way: one in the one-week view, else all of the window's. */
@@ -361,7 +404,7 @@ export class CalendarView extends ItemView {
 		this.render();
 	}
 
-	private async openEvent(event: CalendarEvent, evt: MouseEvent): Promise<void> {
+	private async openEvent(event: CalendarEvent, evt: MouseEvent | KeyboardEvent): Promise<void> {
 		const file = this.app.vault.getAbstractFileByPath(event.path);
 		if (!(file instanceof TFile)) return;
 		await this.app.workspace.getLeaf(Keymap.isModEvent(evt)).openFile(file, { eState: { line: event.line } });
@@ -377,8 +420,12 @@ export class CalendarView extends ItemView {
 			return;
 		}
 		const { settings } = plugin;
-		const range = formatRange(start, end, plugin.dateLocale());
-		new AddEntryModal(this.app, plugin.strings(), range, kinds, settings.lastKind, start !== end, (title, kind, onCalendar) => {
+		const locale = plugin.dateLocale();
+		const range = formatRange(start, end, locale);
+		// A range dragged across already has its end; one day can be given one in the title.
+		const until = addDays(start, 2);
+		const hint = start === end ? plugin.strings().rangeHint(rangeToken(start, until).trim(), formatRange(until, until, locale)) : null;
+		new AddEntryModal(this.app, plugin.strings(), range, hint, kinds, settings.lastKind, start !== end, (title, kind, onCalendar) => {
 			settings.lastKind = kind;
 			void plugin.saveData(settings);
 			void plugin.addEntry({ title, start, end }, kind, onCalendar);

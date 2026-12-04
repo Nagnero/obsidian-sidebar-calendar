@@ -3,6 +3,7 @@ import type { CalendarEvent } from '../types';
 import { createLongPress, LongPress, TOUCH_SLOP_PX } from './longPress';
 
 const DAY_SELECTOR = '.sidebar-calendar__day';
+const BAR_SELECTOR = '.sidebar-calendar__bar';
 /** A press must travel this far before it becomes a move, so a click never flashes the preview. */
 const MOVE_THRESHOLD_PX = 4;
 /** How far above or below the weeks a held drag slides them, and how long each week takes. */
@@ -10,7 +11,7 @@ const EDGE_BAND_PX = 36;
 const EDGE_STEP_MS = 600;
 
 export interface DayDragHandlers {
-	/** A range of days was dragged across, or one day double-clicked (or held, on touch). */
+	/** A range of days was dragged across, or one day double-clicked outside its bars (or held, on touch). */
 	onSelect: (start: DayKey, end: DayKey) => void;
 	/** An entry's end handle was dragged to another day. `end` is never before the entry's start. */
 	onResize: (event: CalendarEvent, end: DayKey) => void;
@@ -439,14 +440,15 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 
 		// Not `dblclick`: the first click re-renders the grid, so `dblclick` would target a detached
 		// cell. The second click itself carries the count, and stopping it here keeps the day from
-		// being selected (and its note opened) a second time.
+		// being selected (and its note opened) a second time. A double-click on an entry's bar is
+		// meant for the entry, which its first click opened, not for the day under it.
 		el.addEventListener(
 			'click',
 			(evt) => {
 				const day = evt.detail === 2 ? dayAt(evt) : null;
 				if (day === null) return;
 				evt.stopPropagation();
-				handlers.onSelect(day, day);
+				if (!(evt.target as HTMLElement | null)?.closest?.(BAR_SELECTOR)) handlers.onSelect(day, day);
 			},
 			{ capture: true },
 		);

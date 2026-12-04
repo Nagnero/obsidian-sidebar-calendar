@@ -3,6 +3,7 @@ import type { NavStrings } from '../i18n';
 import { DayKey, makeDayKey, Weekday, yearMonth } from '../date/dayKey';
 import { weekdayOrder } from '../date/monthGrid';
 import { layoutWeek } from '../layout/weekLayout';
+import { withoutLeadingTime } from '../data/sortEntries';
 import type { BarStyle } from '../settingsData';
 import type { CalendarEvent } from '../types';
 import type { DayDrag } from './dayDrag';
@@ -129,7 +130,7 @@ function renderWeek(
 		if (bar.continuesBefore) barEl.addClass('is-continued-before');
 		if (bar.continuesAfter) barEl.addClass('is-continued-after');
 		if (bar.event.task === 'done') barEl.addClass('is-done');
-		if (model.barStyle === 'title') barEl.createSpan({ cls: 'sidebar-calendar__bar-title', text: bar.event.title });
+		if (model.barStyle === 'title') barEl.createSpan({ cls: 'sidebar-calendar__bar-title', text: withoutLeadingTime(bar.event.title) });
 		const color = model.colorFor(bar.event);
 		if (color) barEl.setCssProps({ '--sidebar-calendar-bar-color': color });
 		barEl.setCssStyles({ gridColumn: `${bar.startCol + 1} / ${bar.endCol + 2}`, gridRow: String(bar.lane + 2) });
@@ -154,16 +155,12 @@ function renderWeek(
 
 /** Short English month name ("Oct") regardless of app language. */
 function formatMonthShort(year: number, month: number): string {
-	return new Intl.DateTimeFormat('en', { month: 'short', timeZone: 'UTC' }).format(
-		utcDate(makeDayKey(year, month, 1)),
-	);
+	return dateFormat('en', { month: 'short', timeZone: 'UTC' }).format(utcDate(makeDayKey(year, month, 1)));
 }
 
 function formatWeekday(weekday: Weekday, locale: string): string {
 	// 2026-10-18 is a Sunday.
-	return new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' }).format(
-		utcDate(makeDayKey(2026, 10, 18 + weekday)),
-	);
+	return dateFormat(locale, { weekday: 'short', timeZone: 'UTC' }).format(utcDate(makeDayKey(2026, 10, 18 + weekday)));
 }
 
 function formatToday(locale: string): string {
@@ -173,21 +170,27 @@ function formatToday(locale: string): string {
 
 /** "10월 20일 (화)" or "10월 20일 (화) – 10월 23일 (금)", in the app language. */
 export function formatRange(start: DayKey, end: DayKey, locale: string): string {
-	const format = new Intl.DateTimeFormat(locale, {
-		month: 'short',
-		day: 'numeric',
-		weekday: 'short',
-		timeZone: 'UTC',
-	});
+	const format = dateFormat(locale, { month: 'short', day: 'numeric', weekday: 'short', timeZone: 'UTC' });
 	const from = format.format(utcDate(start));
 	return start === end ? from : `${from} – ${format.format(utcDate(end))}`;
 }
 
 /** "10월 20일 화요일" in the app language. */
 export function formatLongDay(day: DayKey, locale: string): string {
-	return new Intl.DateTimeFormat(locale, { month: 'long', day: 'numeric', weekday: 'long', timeZone: 'UTC' }).format(
-		utcDate(day),
-	);
+	return dateFormat(locale, { month: 'long', day: 'numeric', weekday: 'long', timeZone: 'UTC' }).format(utcDate(day));
+}
+
+/** Formatters by locale and options. Making one costs about 50 times formatting with it, and a list may show hundreds of dates. */
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+
+function dateFormat(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+	const key = `${locale}|${JSON.stringify(options)}`;
+	let format = dateFormats.get(key);
+	if (!format) {
+		format = new Intl.DateTimeFormat(locale, options);
+		dateFormats.set(key, format);
+	}
+	return format;
 }
 
 function utcDate(key: DayKey): Date {
