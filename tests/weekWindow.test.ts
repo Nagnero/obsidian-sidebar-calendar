@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { monthWindow, startOfWeek, windowMonth, windowWeeks } from '../src/date/weekWindow';
+import {
+	dayForKey,
+	DRAG_ROWS,
+	drawnRows,
+	monthWindow,
+	resizeWindow,
+	restartWeeks,
+	revealDay,
+	shiftMonth,
+	slideWindow,
+	startOfWeek,
+	tooShortFor,
+	windowMonth,
+	windowOf,
+	windowShowing,
+	windowWeeks,
+} from '../src/date/weekWindow';
 
 test('a month window holds the rows with days of that month', () => {
 	assert.deepEqual(monthWindow(2026, 10, 0), { top: '2026-09-27', rows: 5 });
@@ -37,4 +53,132 @@ test('the first row always holds the 1st and the last row the last day, in every
 	}
 	assert.ok(windowWeeks(monthWindow(2028, 2, 0)).flat().includes('2028-02-29'));
 	assert.equal(windowWeeks(monthWindow(2026, 12, 0)).at(-1)?.[6], '2027-01-02');
+});
+
+const firstDays = (window: { top: string; rows: number }) => windowWeeks(window).map((week) => week[0]);
+
+test('a set number of weeks starts at the week of the day, whatever its month', () => {
+	assert.deepEqual(windowOf('2026-12-04', 2, false, 0), { top: '2026-11-29', rows: 2 });
+	assert.deepEqual(windowOf('2026-12-04', 4, false, 1), { top: '2026-11-30', rows: 4 });
+	assert.deepEqual(windowOf('2026-12-31', 6, false, 0), { top: '2026-12-27', rows: 6 });
+	// The one-week view only applies to the whole month, so `compact` changes nothing here.
+	assert.deepEqual(windowOf('2026-12-04', 3, true, 0), { top: '2026-11-29', rows: 3 });
+});
+
+test("the whole month is its own rows, with the day's week on top in the one-week view", () => {
+	assert.deepEqual(windowOf('2026-12-16', null, false, 0), monthWindow(2026, 12, 0));
+	assert.deepEqual(windowOf('2026-12-16', null, true, 0), { top: '2026-12-13', rows: 5 });
+});
+
+test('with a set number of weeks the arrows and the wheel step one week and the header follows the top row', () => {
+	let window = windowOf('2026-12-04', 2, false, 0);
+	assert.deepEqual(firstDays(window), ['2026-11-29', '2026-12-06']);
+	assert.deepEqual(windowMonth(window), { year: 2026, month: 12 });
+	window = slideWindow(window, 1);
+	assert.deepEqual(firstDays(window), ['2026-12-06', '2026-12-13']);
+	window = slideWindow(slideWindow(slideWindow(window, 1), 1), 1);
+	// The row of Dec 27 to Jan 2 is January's first.
+	assert.deepEqual(firstDays(window), ['2026-12-27', '2027-01-03']);
+	assert.deepEqual(windowMonth(window), { year: 2027, month: 1 });
+	window = slideWindow(window, -1);
+	assert.deepEqual(windowMonth(window), { year: 2026, month: 12 });
+	assert.equal(window.rows, 2);
+	// Today goes back to today's week, still two weeks.
+	assert.deepEqual(windowOf('2026-12-04', window.rows, false, 0), { top: '2026-11-29', rows: 2 });
+});
+
+test("in the whole month the arrows show the next or previous month's own rows", () => {
+	const december = monthWindow(2026, 12, 0);
+	assert.deepEqual(shiftMonth(december, 1, 0), monthWindow(2027, 1, 0));
+	assert.deepEqual(shiftMonth(december, -1, 0), monthWindow(2026, 11, 0));
+	assert.deepEqual(shiftMonth(monthWindow(2027, 1, 0), -1, 0), december);
+	// Named after the top row: a window slid into January steps to February.
+	assert.deepEqual(shiftMonth(slideWindow(december, 4), 1, 0), monthWindow(2027, 2, 0));
+});
+
+test('changing the weeks shown keeps the place: the selected week, then the top row, then its month', () => {
+	const december = monthWindow(2026, 12, 0);
+	const two = resizeWindow(december, '2026-12-16', null, 2, 0);
+	assert.deepEqual(two, { top: '2026-12-13', rows: 2 });
+	const four = resizeWindow(two, '2026-12-16', 2, 4, 0);
+	assert.deepEqual(four, { top: '2026-12-13', rows: 4 });
+	assert.deepEqual(resizeWindow(four, '2026-12-16', 4, null, 0), december);
+	assert.deepEqual(resizeWindow({ top: '2026-12-27', rows: 3 }, '2026-12-16', 3, null, 0), monthWindow(2027, 1, 0));
+});
+
+test('a drag shows at least three rows, so only views of fewer weeks open more', () => {
+	assert.equal(DRAG_ROWS, 3);
+	const month = monthWindow(2026, 12, 0);
+	assert.equal(drawnRows(month, false, false), 5);
+	assert.equal(drawnRows(month, false, true), 5);
+	assert.equal(drawnRows(month, true, false), 1);
+	assert.equal(drawnRows(month, true, true), 3);
+	assert.equal(drawnRows({ top: '2026-11-29', rows: 1 }, false, true), 3);
+	assert.equal(drawnRows({ top: '2026-11-29', rows: 2 }, false, false), 2);
+	assert.equal(drawnRows({ top: '2026-11-29', rows: 2 }, false, true), 3);
+	assert.equal(drawnRows({ top: '2026-11-29', rows: 3 }, false, true), 3);
+	assert.equal(drawnRows({ top: '2026-11-29', rows: 4 }, false, true), 4);
+});
+
+test('a drop outside the rows left after a drag brings its week to the top; one inside them moves nothing', () => {
+	const two = { top: '2026-11-29', rows: 2 };
+	assert.deepEqual(revealDay(two, 2, '2026-12-08', 0), two);
+	assert.deepEqual(revealDay(two, 2, '2026-12-16', 0), { top: '2026-12-13', rows: 2 });
+	assert.deepEqual(revealDay(two, 2, '2026-11-25', 0), { top: '2026-11-22', rows: 2 });
+	// The one-week view shows one row of a month's window.
+	const compact = { top: '2026-11-29', rows: 5 };
+	assert.deepEqual(revealDay(compact, 1, '2026-12-03', 0), compact);
+	assert.deepEqual(revealDay(compact, 1, '2026-12-10', 0), { top: '2026-12-06', rows: 5 });
+});
+
+test('the month folds to one week only when a laid-out pane is too short for its rows and the list', () => {
+	// Settled sizes from the real app: a 960 px pane, 104 px rows, 56 px of header and weekday names.
+	const settled = { pane: 960, month: 56 + 5 * 104, weeks: 5 * 104, row: 104 };
+	assert.equal(tooShortFor(settled, 5, 200), false);
+	assert.equal(tooShortFor({ ...settled, pane: 560 }, 5, 200), true);
+	// Folded to one row, the decision still counts all five, so it does not flip back.
+	assert.equal(tooShortFor({ ...settled, pane: 560, month: 56 + 104, weeks: 104 }, 5, 200), true);
+	// A hidden pane, or rows not laid out yet, says nothing.
+	assert.equal(tooShortFor({ ...settled, pane: 0 }, 5, 200), null);
+	assert.equal(tooShortFor({ pane: 0, month: 0, weeks: 0, row: 0 }, 5, 200), null);
+	assert.equal(tooShortFor({ ...settled, row: 0 }, 5, 200), null);
+});
+
+test('the keys move the focus a day, a week, to the week\'s ends, or a month', () => {
+	const from = '2026-12-04';
+	const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'];
+	assert.deepEqual(keys.map((key) => dayForKey(key, from, 0)), [
+		'2026-12-03', '2026-12-05', '2026-11-27', '2026-12-11', '2026-11-29', '2026-12-05', '2026-11-04', '2027-01-04',
+	]);
+	assert.equal(dayForKey('Home', from, 1), '2026-11-30', 'weeks starting on Monday');
+	assert.equal(dayForKey('End', from, 1), '2026-12-06');
+	assert.equal(dayForKey('PageDown', '2027-01-31', 0), '2027-02-28');
+	for (const key of ['Enter', ' ', 'a', 'Tab']) assert.equal(dayForKey(key, from, 0), null, key);
+});
+
+test('a month\'s rows follow the focus into another month, and stay for a day of the next month already shown', () => {
+	const december = monthWindow(2026, 12, 0);
+	assert.equal(windowShowing(december, december.rows, '2027-01-02', false, 0), december, 'January 2 is in December\'s last row');
+	assert.deepEqual(windowShowing(december, december.rows, '2027-01-03', false, 0), monthWindow(2027, 1, 0));
+	assert.deepEqual(windowShowing(december, december.rows, '2026-11-28', false, 0), monthWindow(2026, 11, 0));
+});
+
+test('weeks shown a few at a time slide only as far as the focus goes', () => {
+	const two = { top: '2026-11-29', rows: 2 };
+	assert.equal(windowShowing(two, 2, '2026-12-12', true, 0), two);
+	assert.deepEqual(windowShowing(two, 2, '2026-12-13', true, 0), { top: '2026-12-06', rows: 2 }, 'down a row: the day lands in the last row');
+	assert.deepEqual(windowShowing(two, 2, '2026-11-28', true, 0), { top: '2026-11-22', rows: 2 }, 'up a row: the day lands in the first row');
+	assert.deepEqual(windowShowing(two, 2, '2027-01-04', true, 0), { top: '2026-12-27', rows: 2 }, 'a month on');
+	const compact = { ...monthWindow(2026, 12, 0), top: '2026-11-29' };
+	assert.deepEqual(windowShowing(compact, 1, '2026-12-07', true, 0), { ...compact, top: '2026-12-06' }, 'the one-week view shows the day\'s week');
+});
+
+test('a changed week start keeps the month whole and the shown week in view', () => {
+	const december = restartWeeks(monthWindow(2026, 12, 0), true, 1);
+	assert.deepEqual(windowMonth(december), { year: 2026, month: 12 });
+	assert.ok(windowWeeks(december).flat().includes('2026-12-31'));
+	const oneWeek = restartWeeks(windowOf('2026-12-04', 1, false, 0), false, 1);
+	assert.ok(windowWeeks(oneWeek).flat().includes('2026-12-04'));
+	const same = monthWindow(2026, 12, 1);
+	assert.equal(restartWeeks(same, true, 1), same);
 });

@@ -180,3 +180,27 @@ test('a drag held in an edge band marks that edge until it leaves', () => {
 	assert.equal(classes.get('is-sliding-up'), false);
 	drag.cancel();
 });
+
+test('a double-click on a day adds to it, and one on an entry\'s bar does not', () => {
+	const { grid, gridListeners } = setup();
+	const log: string[] = [];
+	const drag = createDayDrag(handlers(log));
+	drag.attach(grid(1, 6));
+	const click = (target: object) => ({ detail: 2, clientX: 60, clientY: 125, target, stopPropagation: () => log.push('stopped') });
+	gridListeners.get('click')?.(click({ closest: () => null }));
+	gridListeners.get('click')?.(click({ closest: (selector: string) => (selector === '.sidebar-calendar__bar' ? {} : null) }));
+	assert.deepEqual(log, ['stopped', 'select 2026-12-07..2026-12-07', 'stopped']);
+});
+
+test('a double-click adds to the day its first click hit, even when the grid shifted under the pointer in between', () => {
+	const { grid, gridListeners } = setup();
+	const log: string[] = [];
+	const drag = createDayDrag(handlers(log));
+	drag.attach(grid(1, 6));
+	const click = (detail: number) => ({ detail, clientX: 60, clientY: 125, target: { closest: () => null }, stopPropagation: () => {} });
+	gridListeners.get('click')?.(click(1));
+	// The first click re-rendered the grid, and a scrollbar going away moved each day right under the pointer.
+	drag.attach(grid(1, 5));
+	gridListeners.get('click')?.(click(2));
+	assert.deepEqual(log, ['select 2026-12-07..2026-12-07']);
+});

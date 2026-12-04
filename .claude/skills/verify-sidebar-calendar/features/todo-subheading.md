@@ -7,7 +7,7 @@ Inside an enabled category's H1 section, a sub-heading (`##` or deeper) whose te
 - `l-todo` keeps `## To do` items (and deeper headings inside it) off the grid while listing them and keeping the ring.
 - `l-add` writes a dragged entry above `## To do`.
 - `l-setting` changes the hidden name in the settings tab.
-- `l-level` writes a missing sub-heading at the **To-do sub-heading level** (or at the template's level when the template has it under that category) and removes it when its last to-do moves away, unless the template has it or anything is left in its region.
+- `l-level` writes a missing sub-heading at the **To-do sub-heading level** (or at the template's level when the template has it under that category) and removes it when its last to-do moves away, but only when it is at that level and the template does not have it, and nothing is left in its region: a sub-heading at another level is taken for one the user wrote.
 
 ## How to get to it (user POV)
 

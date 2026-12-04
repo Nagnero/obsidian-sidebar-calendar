@@ -62,3 +62,13 @@ export function yearMonth(key: DayKey): { year: number; month: number } {
 export function todayKey(now: Date = new Date()): DayKey {
 	return makeDayKey(now.getFullYear(), now.getMonth() + 1, now.getDate());
 }
+
+/** The same day `months` months later, or the month's last day when it is shorter (Jan 31 → Feb 28). */
+export function addMonths(key: DayKey, months: number): DayKey {
+	const [y, m, d] = key.split('-').map(Number) as [number, number, number];
+	const index = y * 12 + (m - 1) + months;
+	const year = Math.floor(index / 12);
+	const month = (index % 12) + 1;
+	const last = Number(makeDayKey(year, month + 1, 0).slice(8));
+	return makeDayKey(year, month, Math.min(d, last));
+}

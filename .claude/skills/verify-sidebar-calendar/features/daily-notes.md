@@ -29,11 +29,11 @@ Preconditions:
 - **Open on click.** Run `node $V click ".sidebar-calendar__day[data-date=\"$(node $V day 15)\"]"` and `node $V snapshot g-daily/open-15`. `activeFile` is `D(15).md`.
 - **No create on click.** Run `node $V click ".sidebar-calendar__day[data-date=\"$(node $V day 16)\"]"` and `node $V snapshot g-daily/select-16`. `selected` is D(16) and `activeFile` is still `D(15).md`. Run `node $V eval "return app.vault.getAbstractFileByPath('$(node $V day 16).md') === null"`; it prints `true`.
 - **No button.** Run `node $V eval "return document.querySelectorAll('[aria-label=\"Open daily note\"], [aria-label=\"Create daily note\"]').length"`; it prints `0`. `dayList.headerButtons` in the snapshot is `["Sort and filter"]`.
-- **Off.** Open Settings with `node $V click '.clickable-icon:has(svg.lucide-settings)'`, `node $V click --settings '.vertical-tab-nav-item:has-text("Sidebar Calendar")'`, `node $V click --settings '.setting-item:has(.setting-item-name:text-is("Mark days with a daily note")) .checkbox-container'`, then `node $V snapshot g-ring/off`. `noteDots` and `taskRings` are both empty.
+- **Always on.** Open Settings with `node $V click '.clickable-icon:has(svg.lucide-settings)'` and `node $V click --settings '.vertical-tab-nav-item:has-text("Sidebar Calendar")'`. No row is named `Mark days with a daily note`: dots and rings have no switch.
 - **Proof.** Run `node $V screenshot g-daily/select-16`, then `node $V stop`.
 
 ## Gotchas
 
 - These paths need core Daily notes on. With it off, there are no dots or rings. That is the intended behavior, not a failure.
 - Daily notes follow the core plugin's folder and date format. The fixtures use the vault root and `YYYY-MM-DD`. A run that changes them must change the expected paths too.
-- `g-ring` mutates the vault and the settings. Run `stop` before the next recipe so it starts from the baseline.
+- `g-ring` mutates the vault. Run `stop` before the next recipe so it starts from the baseline.

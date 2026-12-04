@@ -213,13 +213,23 @@ test('a to-do sub-heading keeps its region while a deeper heading or anything el
 	const rules = { ...RULES, plainItems: false };
 	const kinds = (text: string) => parseSchedule(text, DAY, rules).map((e) => `${e.title}:${e.onCalendar ? 'event' : 'todo'}`);
 	const nested = `# Work\n## ${HIDDEN}\n- [ ] t\n### Later\n- [ ] u\n- plain\n`;
-	const taken = takeEntry(nested, DAY, rules, 2, '2026-10-21')?.text ?? '';
+	const taken = takeEntry(nested, DAY, rules, 2, '2026-10-21', [], 2)?.text ?? '';
 	assert.equal(taken, `# Work\n## ${HIDDEN}\n### Later\n- [ ] u\n- plain\n`);
 	assert.deepEqual(kinds(taken), ['u:todo'], 'the to-dos under the deeper heading stay to-dos');
 	// An empty deeper heading is still something in the region.
-	assert.equal(takeEntry(`# Work\n## ${HIDDEN}\n- [ ] t\n### Later\n`, DAY, rules, 2, DAY)?.text, `# Work\n## ${HIDDEN}\n### Later\n`);
+	assert.equal(takeEntry(`# Work\n## ${HIDDEN}\n- [ ] t\n### Later\n`, DAY, rules, 2, DAY, [], 2)?.text, `# Work\n## ${HIDDEN}\n### Later\n`);
 	// A heading of the same level ends the region, so what is under it does not keep the sub-heading.
-	assert.equal(takeEntry(`# Work\n## ${HIDDEN}\n- [ ] t\n\n## Log\nnotes\n`, DAY, rules, 2, DAY)?.text, '# Work\n\n## Log\nnotes\n');
+	assert.equal(takeEntry(`# Work\n## ${HIDDEN}\n- [ ] t\n\n## Log\nnotes\n`, DAY, rules, 2, DAY, [], 2)?.text, '# Work\n\n## Log\nnotes\n');
+});
+
+test('a to-do sub-heading at another level than the calendar writes is the user\'s, and stays when its last to-do moves away', () => {
+	// README's own example: `## To do` written by hand under `# Work`, with the setting at `######`.
+	const note = `# Work\n- [ ] Gym\n## ${HIDDEN}\n- [ ] Buy milk\n`;
+	assert.equal(takeEntry(note, DAY, RULES, 3, '2026-10-21', [], 6)?.text, `# Work\n- [ ] Gym\n## ${HIDDEN}\n`);
+	// The default level is the setting's default, `######`.
+	assert.equal(takeEntry(note, DAY, RULES, 3, '2026-10-21')?.text, `# Work\n- [ ] Gym\n## ${HIDDEN}\n`);
+	// With the setting at `##`, the same heading is one the calendar could have written, so it goes.
+	assert.equal(takeEntry(note, DAY, RULES, 3, '2026-10-21', [], 2)?.text, '# Work\n- [ ] Gym\n');
 });
 
 test('template sub-headings are read per H1, outside code blocks', () => {

@@ -150,6 +150,58 @@ test('a note that appears between the lookup and the create (sync, the core plug
 	assert.equal((await notes.noteFor('2026-10-15'))?.path, 'Daily/2026-10-15.md');
 });
 
+test('a note made for an edit that writes nothing, or fails, is trashed again; one that was there, or changed since, stays', async () => {
+	const template = { 'T/Daily.md': '# Work\n' };
+	const daily = { folder: 'Daily', template: 'T/Daily' };
+
+	// The new note could not take the entry, so the move is refused.
+	const refused = setup({ files: template, folders: ['Daily'], daily });
+	await assert.rejects(refused.notes.withNote('2026-10-15', async () => {
+		throw new Error('refused');
+	}), /refused/);
+	assert.deepEqual(refused.log, ['create Daily/2026-10-15.md', 'trash Daily/2026-10-15.md']);
+	assert.equal(refused.notes.find('2026-10-15'), null);
+
+	const unwritten = setup({ files: template, folders: ['Daily'], daily });
+	assert.equal(await unwritten.notes.withNote('2026-10-15', async () => false), false);
+	assert.deepEqual(unwritten.log, ['create Daily/2026-10-15.md', 'trash Daily/2026-10-15.md']);
+
+	const written = setup({ files: template, folders: ['Daily'], daily });
+	assert.equal(await written.notes.withNote('2026-10-15', async (note) => {
+		written.contents.set(note.path, '# Work\n- [ ] Moved\n');
+		return true;
+	}), true);
+	assert.deepEqual(written.log, ['create Daily/2026-10-15.md']);
+
+	const existing = setup({ files: { ...template, 'Daily/2026-10-15.md': '' }, daily });
+	assert.equal(await existing.notes.withNote('2026-10-15', async () => false), false);
+	assert.deepEqual(existing.log, []);
+	assert.ok(existing.notes.find('2026-10-15'));
+
+	// Something filled the new note in before the edit gave up (a template plugin, a sync).
+	const filled = setup({ files: template, folders: ['Daily'], daily });
+	await assert.rejects(filled.notes.withNote('2026-10-15', async (note) => {
+		filled.contents.set(note.path, 'written by another plugin');
+		throw new Error('refused');
+	}));
+	assert.deepEqual(filled.log, ['create Daily/2026-10-15.md']);
+
+	assert.equal(await setup({ files: {}, daily: null }).notes.withNote('2026-10-15', async () => true), null);
+});
+
+test('a template that leaves a code block or frontmatter open makes no note, and the error names the template', async () => {
+	const cases: [string, string][] = [['# Work\n```\nnot closed\n', '```'], ['---\ntags: daily\n# Work\n', '---']];
+	for (const [text, mark] of cases) {
+		const { notes, log } = setup({ files: { 'T/Daily.md': text }, folders: ['Daily'], daily: { folder: 'Daily', template: 'T/Daily' } });
+		let edited = false;
+		const err = await notes.withNote('2026-10-15', async () => (edited = true)).catch((e: unknown) => e);
+		assert.equal(edited, false, mark);
+		assert.deepEqual(log, [], mark);
+		assert.match(errorText(err), new RegExp(`template "T/Daily\\.md" leaves .*\\(${mark.replace(/[`-]/g, '\\$&')}\\) unclosed, so no daily note was made for 2026-10-15`), mark);
+		assert.match(errorText(err, MESSAGE_STRINGS.ko), /템플릿 "T\/Daily\.md"에 닫히지 않은/, mark);
+	}
+});
+
 test('a create that fails for another reason rejects with the path, for the caller to show', async () => {
 	const { notes, vault } = setup({ files: {}, folders: ['Daily'], daily: { folder: 'Daily' } });
 	vault.create = async () => {
@@ -368,4 +420,11 @@ test('notes in another language are found for the day being added even when the 
 	const issue = notes.issues().find((i) => i.kind === 'unrecognized-notes');
 	assert.equal(issue?.kind === 'unrecognized-notes' ? issue.count : 0, 2, 'once found, the language is counted in the warning');
 	assert.deepEqual(log, []);
+});
+
+test('a path is read as a daily note the way a file is, so a renamed note\'s old path can be checked', () => {
+	const { notes } = setup({ files: {}, folders: ['Daily'], daily: { folder: 'Daily' } });
+	assert.equal(notes.dayAt('Daily/2026-10-15.md'), '2026-10-15');
+	assert.equal(notes.dayAt('Projects/2026-10-15.md'), null);
+	assert.equal(setup({ files: {}, daily: null }).notes.dayAt('Daily/2026-10-15.md'), null);
 });

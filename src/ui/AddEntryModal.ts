@@ -6,14 +6,18 @@ import type { Kind } from '../settingsData';
 /**
  * Asks for one schedule entry's title, kind, and whether it is an event or a to-do. Enter or the
  * Add button submits, the button for a soft keyboard whose Enter is hard to find or first ends an
- * IME composition; Escape or an empty title adds nothing. Clicking a button or moving with the arrow keys on a row
- * of buttons selects it. A to-do is meant for one day, so a range of days can only be an event.
+ * IME composition; both wait for a title, and Escape adds nothing. Clicking a button or moving with
+ * the arrow keys on a row of buttons selects it, and a kind shows chosen in its own color, the one
+ * its entry will have. A to-do is meant for one day, so a range of days can only be an event.
+ * The placeholder and `hint` show what a title can say besides its name: a time, and a range.
  */
 export class AddEntryModal extends Modal {
 	constructor(
 		app: App,
 		private t: CalendarStrings,
 		private range: string,
+		/** For one day: the `token` that, ending a title, makes the entry last `until` a later day. */
+		private hint: { token: string; until: string } | null,
 		private kinds: readonly Kind[],
 		private kind: string,
 		private multiDay: boolean,
@@ -29,6 +33,7 @@ export class AddEntryModal extends Modal {
 			cls: 'sidebar-calendar__entry-input',
 			attr: { placeholder: this.t.titlePlaceholder },
 		});
+		if (this.hint) renderHint(this.contentEl.createDiv({ cls: 'sidebar-calendar__entry-hint' }), this.t.rangeHint(this.hint.token, this.hint.until), this.hint.token);
 		const kindIndex = Math.max(0, this.kinds.findIndex((k) => k.name === this.kind));
 		// With no kind remembered yet, or one that is gone, the first is the one shown as chosen.
 		this.kind = this.kinds[kindIndex]?.name ?? this.kind;
@@ -52,8 +57,9 @@ export class AddEntryModal extends Modal {
 
 		const submit = () => {
 			const title = input.value.trim();
+			if (!title) return;
 			this.close();
-			if (title) this.onSubmit(title, this.kind, onCalendar);
+			this.onSubmit(title, this.kind, onCalendar);
 		};
 		input.addEventListener('keydown', (evt) => {
 			// Enter also confirms a Korean or Japanese IME composition; only a plain Enter submits.
@@ -62,7 +68,13 @@ export class AddEntryModal extends Modal {
 			submit();
 		});
 		const buttons = this.contentEl.createDiv({ cls: 'modal-button-container' });
-		buttons.createEl('button', { cls: 'mod-cta', text: this.t.add }).addEventListener('click', submit);
+		const add = buttons.createEl('button', { cls: 'mod-cta', text: this.t.add });
+		add.addEventListener('click', submit);
+		const update = () => {
+			add.disabled = input.value.trim() === '';
+		};
+		input.addEventListener('input', update);
+		update();
 		input.focus();
 	}
 
@@ -79,25 +91,41 @@ interface ButtonSpec {
 	disabled?: boolean;
 }
 
-/** A row of buttons of which one is selected, by click or by the arrow keys on the row. */
+/** `text` with its `token` set apart as code, so it reads as what to type. */
+function renderHint(el: HTMLElement, text: string, token: string): void {
+	const at = text.indexOf(token);
+	if (at < 0) {
+		el.setText(text);
+		return;
+	}
+	el.appendText(text.slice(0, at));
+	el.createEl('code', { text: token });
+	el.appendText(text.slice(at + token.length));
+}
+
+/** Tells the captions apart, so each row of buttons is named by its own. */
+let captions = 0;
+
+/**
+ * A captioned row of buttons of which one is selected, by click or by the arrow keys on the row.
+ * The one selected is marked by `aria-pressed`, in its own color when it has one; the dialog's
+ * accent color is for its Add button alone.
+ */
 function buttonRow(parent: HTMLElement, label: string, specs: ButtonSpec[], initial: number, onSelect: (index: number) => void): void {
-	const group = parent.createDiv({ cls: 'sidebar-calendar__kind-buttons', attr: { role: 'group', 'aria-label': label } });
+	const id = `sidebar-calendar-caption-${++captions}`;
+	parent.createDiv({ cls: 'sidebar-calendar__caption', text: label, attr: { id } });
+	const group = parent.createDiv({ cls: 'sidebar-calendar__kind-buttons', attr: { role: 'group', 'aria-labelledby': id } });
 	const buttons = specs.map((spec) => {
 		const button = group.createEl('button', { cls: 'sidebar-calendar__kind-btn', attr: spec.attr });
-		if (spec.color !== undefined) {
-			const swatch = button.createSpan({ cls: 'sidebar-calendar__kind-swatch' });
-			if (spec.color) swatch.style.setProperty('--sidebar-calendar-bar-color', spec.color);
-		}
+		if (spec.color !== undefined) button.createSpan({ cls: 'sidebar-calendar__kind-swatch' });
+		if (spec.color) button.setCssProps({ '--sidebar-calendar-bar-color': spec.color });
 		button.appendText(spec.label);
 		button.disabled = spec.disabled ?? false;
 		return button;
 	});
 	const enabled = buttons.map((_, i) => i).filter((i) => !specs[i]?.disabled);
 	const select = (index: number) => {
-		buttons.forEach((button, i) => {
-			button.setAttr('aria-pressed', String(i === index));
-			button.toggleClass('mod-cta', i === index);
-		});
+		buttons.forEach((button, i) => button.setAttr('aria-pressed', String(i === index)));
 	};
 	select(initial);
 	buttons.forEach((button, i) => {

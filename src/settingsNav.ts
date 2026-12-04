@@ -5,6 +5,7 @@ import type { App } from 'obsidian';
  * guarded and a missing one hides the button that needs it.
  */
 interface InternalSettings {
+	open?: unknown;
 	close?: unknown;
 	openTabById?: unknown;
 	settingTabs?: unknown;
@@ -35,4 +36,12 @@ export function openSettingsTab(app: App, id: string): void {
 export function closeSettings(app: App): void {
 	const setting = internalSettings(app);
 	if (typeof setting?.close === 'function') (setting.close as () => unknown).call(setting);
+}
+
+/** Opens Settings on the tab `id`, from outside it, such as from the calendar's warnings. */
+export function showSettingsTab(app: App, id: string): void {
+	const setting = internalSettings(app);
+	if (typeof setting?.open !== 'function') return;
+	(setting.open as () => unknown).call(setting);
+	openSettingsTab(app, id);
 }

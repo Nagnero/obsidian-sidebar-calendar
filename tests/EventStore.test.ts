@@ -105,3 +105,32 @@ test('reload reads a note whose heading the cache reports decomposed (NFD), or r
 	await store.reload();
 	assert.deepEqual(titles(store), ['Dentist:open', 'Bom:open']);
 });
+
+test('a reload under way when a closed note was saved keeps the saved text, not what it read before', async () => {
+	const { store, release } = fakeVault({ '2026-10-20.md': '# 업무\n- [ ] Report\n' });
+	const reloading = store.reload();
+	// The metadata cache reports the save of a note no editor has open.
+	store.updateNote('2026-10-20.md', '2026-10-20', '# 업무\n- [x] Report\n');
+	release();
+	await reloading;
+	assert.deepEqual(titles(store), ['Report:done']);
+});
+
+test('the entries are stale only when the rules for reading them changed since the last reload', async () => {
+	let rules = { kinds: KINDS, hiddenSubheading: 'To do', plainItems: true };
+	const { store, release } = fakeVault({});
+	const app = (store as unknown as { app: App }).app;
+	const dailyNotes = { dayOf: () => null } as unknown as DailyNotes;
+	const fresh = new EventStore(app, dailyNotes, () => rules);
+	release();
+	assert.equal(fresh.isStale(), true, 'never read');
+	await fresh.reload();
+	assert.equal(fresh.isStale(), false);
+	rules = { ...rules };
+	assert.equal(fresh.isStale(), false, 'the same rules in a new object');
+	rules = { ...rules, hiddenSubheading: 'Tasks' };
+	assert.equal(fresh.isStale(), true);
+	await fresh.reload();
+	rules = { ...rules, kinds: [...KINDS, '개인'] };
+	assert.equal(fresh.isStale(), true);
+});

@@ -2,7 +2,7 @@ import { App, moment, normalizePath, TAbstractFile, TFile, TFolder } from 'obsid
 import { DayKey, parseDayKey } from '../date/dayKey';
 import { errorText, LocalizedError } from '../i18n';
 import { basenameDate, dailyNoteDate, dailyNoteName, dailyNotePath, fillDailyTemplate, isLocaleDependent, namesDay, normalizeVaultPath } from './dailyNotePath';
-import { TemplateSubheading, templateH1s, templateSubheadings } from './parseSchedule';
+import { editBlocker, TemplateSubheading, templateH1s, templateSubheadings } from './parseSchedule';
 
 /**
  * What the core Daily notes template offers as kinds, and the sub-headings under them. Without
@@ -94,7 +94,7 @@ export class DailyNotes {
 	/** `basenameDate` by path, for finding where daily notes went when the folder is missing. */
 	private basenameDays = new Map<string, DayKey | null>();
 	/** Notes being created, by path, so two adds to a missing note create it once. */
-	private creating = new Map<string, Promise<TFile>>();
+	private creating = new Map<string, Promise<{ file: TFile; made: string | null }>>();
 	/**
 	 * Other languages a note in the folder was found named in (by `otherLocaleNote`). The index
 	 * looks for notes named in these and in English only: trying every language moment knows (136 in
@@ -203,8 +203,13 @@ export class DailyNotes {
 
 	/** The date of a daily note, or null when `file` is not one (or the core plugin is off). */
 	dayOf(file: TFile): DayKey | null {
+		return file.extension === 'md' ? this.dayAt(file.path) : null;
+	}
+
+	/** The date of a daily note at the vault path of a markdown note, such as where one was before a rename. */
+	dayAt(path: string): DayKey | null {
 		const options = this.options();
-		return options && file.extension === 'md' ? dayIn(options, file.path) : null;
+		return options ? dayIn(options, path) : null;
 	}
 
 	/**
@@ -433,13 +438,52 @@ export class DailyNotes {
 	 * target path are looked up directly, so they are never stale.
 	 */
 	async noteFor(day: DayKey): Promise<TFile | null> {
+		return (await this.openNote(day))?.file ?? null;
+	}
+
+	/**
+	 * Runs `edit` on the daily note of `day`, made by `noteFor` when there is none, and returns what
+	 * it returned: whether it wrote. When it wrote nothing to a note made for it, or threw, that note
+	 * is trashed again while it still holds only what it was made with, so a refused move or add
+	 * leaves no empty note behind. Null when core daily notes is off. Throws what `edit` throws.
+	 */
+	async withNote(day: DayKey, edit: (file: TFile) => Promise<boolean>): Promise<boolean | null> {
+		const note = await this.openNote(day);
+		if (!note) return null;
+		let wrote = false;
+		try {
+			wrote = await edit(note.file);
+			return wrote;
+		} finally {
+			if (!wrote && note.made !== null) await this.discard(note.file, note.made);
+		}
+	}
+
+	/**
+	 * Trashes `file`, made with the text `made` a moment ago, unless something changed it since: the
+	 * user, a sync, or a plugin that fills new notes in.
+	 */
+	private async discard(file: TFile, made: string): Promise<void> {
+		try {
+			if ((await this.app.vault.read(file)) !== made) return;
+			await this.app.fileManager.trashFile(file);
+			this.invalidate();
+		} catch (err) {
+			// It stays an ordinary daily note.
+			console.error(err);
+		}
+	}
+
+	/** `noteFor`, with the text the note was made with when this call made it, else null. */
+	private async openNote(day: DayKey): Promise<{ file: TFile; made: string | null } | null> {
 		const options = this.options();
 		if (!options) return null;
 		const path = this.pathFor(day, options);
 		const found = this.find(day) ?? this.lookup(path, true);
-		if (found instanceof TFile) return found;
+		if (found instanceof TFile) return { file: found, made: null };
 		const pending = this.creating.get(path);
-		if (pending) return pending;
+		// The call that is making it decides whether it stays.
+		if (pending) return { file: (await pending).file, made: null };
 		const index = this.noteIndex(options);
 		const stray = index.strays.get(day)?.[0] ?? this.otherLocaleNote(day, options, index);
 		if (stray) {
@@ -454,18 +498,29 @@ export class DailyNotes {
 		return created;
 	}
 
-	private async create(day: DayKey, path: string, options: DailyNoteOptions): Promise<TFile> {
+	/**
+	 * The new note, with the text it was made with; null for one that turned up meanwhile instead.
+	 * A template the calendar may not write into (an unclosed code block or frontmatter) makes no
+	 * note: every note made from it would refuse the entry it is made for, and it is the template
+	 * that needs fixing.
+	 */
+	private async create(day: DayKey, path: string, options: DailyNoteOptions): Promise<{ file: TFile; made: string | null }> {
 		// Read before any folder is made, so a missing template leaves the vault as it was.
 		const content = await this.templateContent(day, options);
+		const blocker = editBlocker(content);
+		if (blocker !== null) {
+			const template = this.templateFile(options.template)?.path ?? options.template;
+			throw new LocalizedError((m) => m.templateNotEditable(template, blocker === 'unclosed-code-block' ? '```' : '---', day));
+		}
 		const slash = path.lastIndexOf('/');
 		const folder = await this.ensureFolder(slash < 0 ? '' : path.slice(0, slash));
 		const target = folder ? `${folder}/${path.slice(slash + 1)}` : path;
 		try {
-			return await this.app.vault.create(target, content);
+			return { file: await this.app.vault.create(target, content), made: content };
 		} catch (err) {
 			// Sync, the core plugin or another add may have created it since the lookup.
 			const existing = this.lookup(target, true);
-			if (existing instanceof TFile) return existing;
+			if (existing instanceof TFile) return { file: existing, made: null };
 			const error = errorText(err);
 			throw new LocalizedError((m) => m.createFailed(target, error));
 		}
