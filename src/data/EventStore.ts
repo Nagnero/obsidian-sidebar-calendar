@@ -1,5 +1,6 @@
 import type { App, MarkdownView } from 'obsidian';
 import type { DayKey } from '../date/dayKey';
+import { MESSAGE_STRINGS, MessageStrings } from '../i18n';
 import type { CalendarEvent } from '../types';
 import type { DailyNotes } from './DailyNotes';
 import { parseSchedule, sameName, ScheduleRules } from './parseSchedule';
@@ -85,12 +86,12 @@ export class EventStore {
 		return texts;
 	}
 
-	/** One-line summary, e.g. for a notice. */
-	summary(): string {
-		if (!this.dailyNotes.isAvailable()) return 'turn on the core Daily notes plugin to read schedules';
+	/** One-line summary in `m`'s language, e.g. for a notice. */
+	summary(m: MessageStrings = MESSAGE_STRINGS.en): string {
+		if (!this.dailyNotes.isAvailable()) return m.summaryCoreOff;
 		const { kinds } = this.getRules();
-		if (kinds.length === 0) return 'no kinds: add an H1 heading to the daily note template';
-		return `${this.getEvents().length} event(s) in ${this.byNote.size} daily note(s) under ${kinds.map((k) => `"# ${k}"`).join(', ')}`;
+		if (kinds.length === 0) return m.summaryNoKinds;
+		return m.summary(this.getEvents().length, this.byNote.size, kinds);
 	}
 
 	/** Prints every event at debug level (shown when the console's "Verbose" level is on). */

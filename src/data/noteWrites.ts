@@ -1,4 +1,5 @@
 import type { App, Editor, MarkdownView, TFile } from 'obsidian';
+import { LocalizedError } from '../i18n';
 
 /**
  * Writes to notes the way an edit from the calendar should: a note open in an editor is changed in
@@ -43,7 +44,7 @@ export async function rewriteNote(app: App, path: string, rewrite: (text: string
 		return true;
 	}
 	const file = app.vault.getFileByPath(path);
-	if (!file) throw new Error(`${path} was not found`);
+	if (!file) throw new LocalizedError((m) => m.noteNotFound(path));
 	return processNote(app, file, rewrite);
 }
 
@@ -54,7 +55,7 @@ export async function rewriteNote(app: App, path: string, rewrite: (text: string
  * the edit doing nothing without a word.
  */
 export async function rewriteLine(app: App, path: string, line: number, rewrite: (text: string) => string | null): Promise<void> {
-	const changed = new Error(`${path} changed since the calendar showed it. Try again.`);
+	const changed = new LocalizedError((m) => m.noteChanged(path));
 	const editor = openEditor(app, path);
 	if (editor) {
 		const next = rewrite(editor.getValue());
@@ -63,7 +64,7 @@ export async function rewriteLine(app: App, path: string, line: number, rewrite:
 		return;
 	}
 	const file = app.vault.getFileByPath(path);
-	if (!file) throw new Error(`${path} was not found`);
+	if (!file) throw new LocalizedError((m) => m.noteNotFound(path));
 	if (!(await processNote(app, file, rewrite))) throw changed;
 }
 

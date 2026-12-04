@@ -1,17 +1,17 @@
 # One-day events
 
-A top-level list item under a kind H1 of a daily note (an enabled H1 of the daily note template), with no `~end`, is a one-day entry on that note's date. Deeper headings inside the section do not end it; the next H1 does. It shows as a short bar under that day's number, in the first free lane of its week. List items under any other H1 are not entries.
+A top-level list item under a category H1 of a daily note (an enabled H1 of the daily note template), with no `~end`, is a one-day entry on that note's date. Deeper headings inside the section do not end it; the next H1 does. It shows as a short bar under that day's number, in the first free lane of its week. List items under any other H1 are not entries.
 
 ## Sub-features
 
 - `c-bar` draws one bar spanning exactly one column on the entry's day.
 - `c-no-continuation` gives the bar no continued-before or continued-after styling.
 - `c-day-list` lists the entry under that day without a date range.
-- `c-section` reads only kind sections: `- Dentist` under `## Morning` inside `# 개인` is read, and `- not an entry` under `# Notes` in the same note has no bar.
+- `c-section` reads only category sections: `- Dentist` under `## Morning` inside `# 개인` is read, and `- not an entry` under `# Notes` in the same note has no bar.
 
 ## How to get to it (user POV)
 
-- In a daily note, write a kind H1 such as `# 개인` and a list item such as `- Dentist` under it, then look at that date in the calendar.
+- In a daily note, write a category H1 such as `# 개인` and a list item such as `- Dentist` under it, then look at that date in the calendar.
 - Click the date to see the entry in the list below the calendar.
 
 ## Driving it with verify.cjs

@@ -4,7 +4,7 @@ import { addDays, DayKey, todayKey, yearMonth } from '../date/dayKey';
 import { monthWindow, startOfWeek, WeekWindow, windowMonth, windowWeeks } from '../date/weekWindow';
 import { eventsOnDay } from '../layout/weekLayout';
 import type { TemplateHeadings } from '../data/DailyNotes';
-import { DAY_LIST_STRINGS, dailyNotesWarnings, WARNING_STRINGS } from '../i18n';
+import { DAY_LIST_STRINGS, dailyNotesWarnings, MessageStrings, WARNING_STRINGS } from '../i18n';
 import { kindColorCss } from '../kindColor';
 import { compareByStart, sortEntries } from '../data/sortEntries';
 import { visibleEvents } from '../data/visibleEvents';
@@ -19,6 +19,8 @@ import { formatRange, NoteMark, renderMonth } from './renderMonth';
 const MIN_LIST_HEIGHT = 200;
 /** Wheel distance in pixels that slides the calendar one week. A mouse wheel notch is about 100. */
 const WHEEL_STEP_PX = 50;
+/** Rows the one-week view shows while a drag is under way. */
+const COMPACT_DRAG_ROWS = 3;
 /** A pause this long between wheel events drops distance left over from the last scroll. */
 const WHEEL_IDLE_MS = 300;
 
@@ -44,6 +46,8 @@ export class CalendarView extends ItemView {
 	private drag: DayDrag;
 	/** Whether the warnings callout is expanded; kept across renders, which rebuild it. */
 	private warningsOpen = true;
+	/** Whether a drag is under way; see `COMPACT_DRAG_ROWS`. */
+	private dragging = false;
 
 	constructor(leaf: WorkspaceLeaf, plugin: SidebarCalendarPlugin) {
 		super(leaf);
@@ -52,16 +56,28 @@ export class CalendarView extends ItemView {
 			onSelect: (start, end) => void this.promptEntry(start, end),
 			onResize: (event, end) => void this.plugin.setEntryEnd(event, end),
 			onMove: (event, start) => void this.plugin.moveEntry(event, start),
-			describe: (start, end) => formatRange(start, end, appLocale()),
+			describe: (start, end) => formatRange(start, end, this.plugin.dateLocale()),
+			onEdge: (direction) => this.slideWeeks(direction),
 			onBegin: () => {
 				this.windowAtDragStart = this.window;
 			},
-			onEnd: (acted) => {
+			onSpread: () => {
+				this.dragging = true;
+				if (this.compact) this.render();
+			},
+			onEnd: (acted, dropDay) => {
 				const before = this.windowAtDragStart;
+				const spread = this.dragging && this.compact;
 				this.windowAtDragStart = null;
-				if (acted || !before || before.top === this.window.top) return;
-				this.window = before;
-				this.render();
+				this.dragging = false;
+				const moved = !acted && before !== null && before.top !== this.window.top;
+				if (moved) this.window = before;
+				// The one row left must be the one the entry went to, or it would vanish from view.
+				if (spread && dropDay !== null) {
+					this.window = { ...this.window, top: startOfWeek(dropDay, this.plugin.settings.weekStart) };
+					this.selectedDay = dropDay;
+				}
+				if (moved || spread) this.render();
 			},
 		});
 		this.selectedDay = todayKey();
@@ -73,7 +89,7 @@ export class CalendarView extends ItemView {
 	}
 
 	getDisplayText(): string {
-		return 'Sidebar calendar';
+		return this.plugin.strings().viewTitle;
 	}
 
 	getIcon(): string {
@@ -92,6 +108,13 @@ export class CalendarView extends ItemView {
 		this.contentEl.empty();
 	}
 
+	/** Redraws the view in the language just chosen, its tab's title included. */
+	applyLanguage(): void {
+		// Not in the API's types, but every leaf has it: it reads `getDisplayText` again.
+		(this.leaf as WorkspaceLeaf & { updateHeader?: () => void }).updateHeader?.();
+		this.render();
+	}
+
 	render(): void {
 		const root = this.contentEl;
 		root.empty();
@@ -100,8 +123,9 @@ export class CalendarView extends ItemView {
 		const kinds = this.plugin.activeKinds();
 		const colors = new Map(kinds.map((k) => [k.name, kindColorCss(k.color)]));
 		const colorFor = (event: CalendarEvent) => colors.get(event.kind) ?? null;
-		const locale = appLocale();
+		const locale = this.plugin.dateLocale();
 		const { settings } = this.plugin;
+		const t = this.plugin.strings();
 		this.renderWarnings(root);
 		const events = this.plugin.eventStore.getEvents();
 		const visible = visibleEvents(events, settings);
@@ -125,7 +149,9 @@ export class CalendarView extends ItemView {
 		// A changed week start would leave the window starting mid-week.
 		this.window = { ...this.window, top: startOfWeek(this.window.top, settings.weekStart) };
 		const { year, month } = windowMonth(this.window);
-		const weeks = windowWeeks(this.compact ? { ...this.window, rows: 1 } : this.window);
+		// One row leaves a drag nowhere to go, so a drag under way gets the two weeks after it too;
+		// they open below the row, which stays under the pointer.
+		const weeks = windowWeeks(this.compact ? { ...this.window, rows: this.dragging ? COMPACT_DRAG_ROWS : 1 } : this.window);
 		const monthEl = root.createDiv({ cls: 'sidebar-calendar__month' });
 		this.weeksEl = renderMonth(
 			monthEl,
@@ -142,10 +168,12 @@ export class CalendarView extends ItemView {
 				colorFor,
 				selectedDay: this.selectedDay,
 				noteMark,
+				nav: this.compact ? t.week : t.month,
 			},
 			{
-				onPrev: () => this.shiftMonth(-1),
-				onNext: () => this.shiftMonth(1),
+				// The one-week view steps a week, or the weeks between a month's first rows are out of reach.
+				onPrev: () => (this.compact ? this.slideWeeks(-1) : this.shiftMonth(-1)),
+				onNext: () => (this.compact ? this.slideWeeks(1) : this.shiftMonth(1)),
 				onToday: () => {
 					this.selectedDay = todayKey();
 					this.window = this.monthOf(this.selectedDay);
@@ -279,6 +307,10 @@ export class CalendarView extends ItemView {
 		if (Math.abs(this.wheelDistance) < WHEEL_STEP_PX) return;
 		const weeks = Math.sign(this.wheelDistance);
 		this.wheelDistance = 0;
+		this.slideWeeks(weeks);
+	}
+
+	private slideWeeks(weeks: number): void {
 		this.window = { ...this.window, top: addDays(this.window.top, 7 * weeks) };
 		this.render();
 	}
@@ -313,12 +345,12 @@ export class CalendarView extends ItemView {
 		if (await plugin.syncKinds()) void plugin.reloadEvents();
 		const kinds = plugin.activeKinds();
 		if (kinds.length === 0) {
-			new Notice(noKindsMessage(plugin.template));
+			new Notice(noKindsMessage(plugin.template, plugin.messages()));
 			return;
 		}
 		const { settings } = plugin;
-		const range = formatRange(start, end, appLocale());
-		new AddEntryModal(this.app, range, kinds, settings.lastKind, start !== end, (title, kind, onCalendar) => {
+		const range = formatRange(start, end, plugin.dateLocale());
+		new AddEntryModal(this.app, plugin.strings(), range, kinds, settings.lastKind, start !== end, (title, kind, onCalendar) => {
 			settings.lastKind = kind;
 			void plugin.saveData(settings);
 			void plugin.addEntry({ title, start, end }, kind, onCalendar);
@@ -335,16 +367,16 @@ export class CalendarView extends ItemView {
 }
 
 /** Why there is no kind to add an entry to, and what to do about it. */
-function noKindsMessage(template: TemplateHeadings): string {
+function noKindsMessage(template: TemplateHeadings, m: MessageStrings): string {
 	switch (template.status) {
 		case 'off':
-			return 'Turn on the core daily notes plugin to add schedule entries.';
+			return m.coreOffAdd;
 		case 'no-template':
-			return 'Set a template in the core daily notes settings. Its top-level headings (# …) are the kinds you add entries to.';
+			return m.noKindsNoTemplate;
 		case 'missing':
-			return `Daily notes template not found: ${template.path}`;
+			return m.noKindsTemplateMissing(template.path);
 		case 'ok':
-			return 'Add a top-level heading (# …) to the daily note template, or turn one on in the Sidebar Calendar settings.';
+			return m.noKindsAllOff;
 	}
 }
 

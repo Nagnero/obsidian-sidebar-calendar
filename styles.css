@@ -95,6 +95,15 @@
 	box-shadow: inset 0 0 0 2px var(--sidebar-calendar-drag-color);
 }
 
+/* A drag held just above or below the weeks slides them; the edge it slides toward lights up. */
+.sidebar-calendar__weeks.is-sliding-up {
+	box-shadow: 0 -3px 0 var(--interactive-accent);
+}
+
+.sidebar-calendar__weeks.is-sliding-down {
+	box-shadow: 0 3px 0 var(--interactive-accent);
+}
+
 .sidebar-calendar .is-drag-source {
 	opacity: 0.35;
 }
@@ -558,12 +567,23 @@ body.sidebar-calendar-is-moving * {
 .sidebar-calendar-color .sidebar-calendar-color__custom,
 .sidebar-calendar-color .sidebar-calendar-color__dot {
 	box-sizing: border-box;
+	flex: none;
 	width: 22px;
+	min-width: 0;
 	height: 22px;
+	min-height: 0;
 	padding: 0;
 	border-radius: 50%;
 	box-shadow: none;
 	cursor: pointer;
+}
+
+/* On phones Obsidian stretches every button of a settings row to the full width; keep these round. */
+.is-phone .modal .setting-item-control .sidebar-calendar-color .sidebar-calendar-color__swatch,
+.is-phone .modal .setting-item-control .sidebar-calendar-color .sidebar-calendar-color__custom,
+.is-phone .modal .setting-item-control .sidebar-calendar-color .sidebar-calendar-color__dot {
+	width: 22px;
+	padding: 0;
 }
 
 .sidebar-calendar-color .sidebar-calendar-color__swatch,
@@ -637,4 +657,16 @@ body.sidebar-calendar-is-moving * {
 
 .sidebar-calendar__warning > .callout-title::-webkit-details-marker {
 	display: none;
+}
+
+/* Extra lines in a settings row: the daily notes warnings and the notes about kinds. */
+.sidebar-calendar-settings-warning,
+.sidebar-calendar-settings-note {
+	padding-top: var(--size-4-2);
+}
+
+/* The template row's buttons wrap under its text on a narrow screen instead of squeezing it. */
+.sidebar-calendar-template-status .setting-item-control {
+	flex-wrap: wrap;
+	justify-content: flex-end;
 }

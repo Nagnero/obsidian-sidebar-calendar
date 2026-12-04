@@ -1,4 +1,5 @@
 import { setIcon, setTooltip } from 'obsidian';
+import type { NavStrings } from '../i18n';
 import { DayKey, makeDayKey, Weekday, yearMonth } from '../date/dayKey';
 import { weekdayOrder } from '../date/monthGrid';
 import { layoutWeek } from '../layout/weekLayout';
@@ -26,6 +27,8 @@ export interface MonthViewModel {
 	colorFor: (event: CalendarEvent) => string | null;
 	selectedDay: DayKey | null;
 	noteMark: (day: DayKey) => NoteMark;
+	/** Labels of the header's buttons, which step a month or, in the one-week view, a week. */
+	nav: NavStrings;
 }
 
 export interface MonthViewHandlers {
@@ -56,18 +59,18 @@ function renderHeader(parent: HTMLElement, model: MonthViewModel, handlers: Mont
 	title.createSpan({ cls: 'sidebar-calendar__title-year', text: String(model.year) });
 
 	const nav = header.createDiv({ cls: 'sidebar-calendar__nav' });
-	const prev = nav.createDiv({ cls: 'clickable-icon', attr: { 'aria-label': 'Previous month' } });
+	const prev = nav.createDiv({ cls: 'clickable-icon', attr: { 'aria-label': model.nav.previous } });
 	setIcon(prev, 'chevron-left');
 	prev.addEventListener('click', handlers.onPrev);
 
 	const today = nav.createDiv({
 		cls: 'clickable-icon sidebar-calendar__today-btn',
 		text: formatToday(model.locale),
-		attr: { 'aria-label': 'Current month' },
+		attr: { 'aria-label': model.nav.current },
 	});
 	today.addEventListener('click', handlers.onToday);
 
-	const next = nav.createDiv({ cls: 'clickable-icon', attr: { 'aria-label': 'Next month' } });
+	const next = nav.createDiv({ cls: 'clickable-icon', attr: { 'aria-label': model.nav.next } });
 	setIcon(next, 'chevron-right');
 	next.addEventListener('click', handlers.onNext);
 }

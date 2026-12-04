@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dailyNotesWarnings, WARNING_STRINGS } from '../src/i18n';
+import { dailyNotesWarnings, defaultSettingsLanguage, SETTINGS_STRINGS, WARNING_STRINGS } from '../src/i18n';
 
 const en = WARNING_STRINGS.en;
 const both = { template: true, localeFormat: true };
@@ -15,7 +15,7 @@ test('a missing folder points to the core settings and to where the notes seem t
 });
 
 test('a folder that differs in case says where new entries go', () => {
-	const warnings = dailyNotesWarnings({ status: 'no-template', h1s: [] }, [
+	const warnings = dailyNotesWarnings({ status: 'ok', path: 'T.md', h1s: [] }, [
 		{ kind: 'folder-missing', folder: 'Daily', caseVariant: 'daily', elsewhere: 'daily' },
 	], en, both);
 	assert.equal(warnings.length, 1);
@@ -30,7 +30,7 @@ test('the calendar shows the template warning; the settings tab shows the format
 	assert.equal(view.length, 1);
 	assert.match(view[0] ?? '', /"Templates\/Daily" was not found/);
 	assert.equal(settings.length, 1);
-	assert.match(settings[0] ?? '', /"YYYY-MM-DD ddd" has month or weekday names/);
+	assert.match(settings[0] ?? '', /"YYYY-MM-DD ddd" uses month or weekday names/);
 });
 
 test('every warning exists in Korean too, and nothing is shown when all is well', () => {
@@ -60,4 +60,42 @@ test('core Daily notes turned off is explained on the calendar, in English and K
 	assert.match(dailyNotesWarnings(off, [], en, view)[0] ?? '', /Daily notes plugin is turned off.*Settings → Core plugins/);
 	assert.match(dailyNotesWarnings(off, [], WARNING_STRINGS.ko, view)[0] ?? '', /코어 플러그인/);
 	assert.deepEqual(dailyNotesWarnings(off, [], en, { template: false, localeFormat: true }), []);
+});
+
+test('warnings stay short: two or three sentences, each pointing to where to fix it', () => {
+	const issues = [
+		{ kind: 'folder-missing', folder: 'Daily', caseVariant: null, elsewhere: 'Journal' },
+		{ kind: 'folder-missing', folder: 'Daily', caseVariant: 'daily', elsewhere: 'daily' },
+		{ kind: 'locale-format', format: 'YYYY-MM-DD ddd' },
+		{ kind: 'unrecognized-notes', folder: 'Daily', format: 'YYYYMMDD', count: 1, example: 'Daily/2026-10-15.md' },
+	] as const;
+	for (const language of ['en', 'ko'] as const) {
+		const warnings = [
+			...dailyNotesWarnings({ status: 'missing', path: 'T', h1s: [] }, issues, WARNING_STRINGS[language], both),
+			...dailyNotesWarnings({ status: 'off', h1s: [] }, [], WARNING_STRINGS[language], both),
+		];
+		assert.equal(warnings.length, 6);
+		for (const warning of warnings) {
+			assert.ok(warning.length <= (language === 'en' ? 240 : 160), `${language}: ${warning.length} chars: ${warning}`);
+		}
+	}
+	const [one] = dailyNotesWarnings({ status: 'ok', path: 'T.md', h1s: [] }, [issues[3]], en, both);
+	assert.match(one ?? '', /1 note in "Daily" .* does not match .* so it is not shown and no entries are added to its day/);
+});
+
+test('the calendar says when no template is set, in the words of the settings tab, which says it in its own row', () => {
+	for (const language of ['en', 'ko'] as const) {
+		const none = { status: 'no-template', h1s: [] } as const;
+		assert.deepEqual(dailyNotesWarnings(none, [], WARNING_STRINGS[language], { template: true, localeFormat: false }), [SETTINGS_STRINGS[language].templateNone]);
+		assert.deepEqual(dailyNotesWarnings(none, [], WARNING_STRINGS[language], { template: false, localeFormat: true }), []);
+	}
+});
+
+test('the settings language starts as the language of Obsidian when the plugin has it', () => {
+	assert.equal(defaultSettingsLanguage('ko'), 'ko');
+	assert.equal(defaultSettingsLanguage('ko-KR'), 'ko');
+	assert.equal(defaultSettingsLanguage('en'), 'en');
+	assert.equal(defaultSettingsLanguage('ja'), 'en');
+	assert.equal(defaultSettingsLanguage('zh-TW'), 'en');
+	assert.equal(defaultSettingsLanguage(''), 'en');
 });
