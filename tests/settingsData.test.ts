@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NAMED_COLORS } from '../src/kindColor';
+import { NAMED_COLORS, NEW_KIND_COLORS } from '../src/kindColor';
 import type { TemplateHeadings } from '../src/data/DailyNotes';
 import { activeKinds, DEFAULT_SETTINGS, kindsTemplate, Kind, reconcileKinds, sanitizeSettings, sanitizeWeeks } from '../src/settingsData';
 
@@ -138,24 +138,31 @@ test('kind colors keep the accent, named colors and custom hex, and drop anythin
 	assert.deepEqual(result.kinds.map((k) => k.color), ['', 'green', 'pink', '#0090ff', '#30a46c', '', '', '', '', '', '']);
 });
 
-test('reconcile adds new template H1s, enabled, with the first unused named color', () => {
+test('reconcile adds new template H1s, enabled, with the next unused color, far apart in hue', () => {
 	assert.deepEqual(reconcileKinds([], ['업무', '개인', 'Journaling']), [
-		{ name: '업무', enabled: true, color: 'red' },
+		{ name: '업무', enabled: true, color: 'blue' },
 		{ name: '개인', enabled: true, color: 'orange' },
-		{ name: 'Journaling', enabled: true, color: 'yellow' },
+		{ name: 'Journaling', enabled: true, color: 'green' },
 	]);
 	const stored: Kind[] = [
-		{ name: '업무', enabled: true, color: 'red' },
-		{ name: '옛날', enabled: true, color: 'orange' },
+		{ name: '업무', enabled: true, color: 'blue' },
+		{ name: '옛날', enabled: true, color: 'green' },
 		{ name: '개인', enabled: true, color: '#e5484d' },
 	];
-	assert.deepEqual(reconcileKinds(stored, ['업무', '개인', '공부']).map((k) => k.color), ['red', '#e5484d', 'yellow', 'orange']);
+	assert.deepEqual(reconcileKinds(stored, ['업무', '개인', '공부']).map((k) => k.color), ['blue', '#e5484d', 'orange', 'green']);
+});
+
+test('new categories get the light colors last, and every named color before any comes again', () => {
+	const colors = reconcileKinds([], NAMED_COLORS.map((c) => `#${c}`)).map((k) => k.color);
+	assert.deepEqual(colors, [...NEW_KIND_COLORS]);
+	assert.deepEqual([...colors].sort(), [...NAMED_COLORS].sort());
+	assert.deepEqual(colors.slice(-2), ['pink', 'yellow']);
 });
 
 test('reconcile cycles the named colors once every one is taken', () => {
 	const stored: Kind[] = NAMED_COLORS.map((color) => ({ name: color, enabled: true, color }));
 	const result = reconcileKinds(stored, [...NAMED_COLORS, 'ninth']);
-	assert.equal(result.at(-1)?.color, NAMED_COLORS[0]);
+	assert.equal(result.at(-1)?.color, NEW_KIND_COLORS[0]);
 });
 
 test('reconcile keeps stored settings, follows template order, and keeps stale kinds last', () => {

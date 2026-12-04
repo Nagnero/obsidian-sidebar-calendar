@@ -86,7 +86,7 @@ Drag the right end of a bar, or right-click an event and choose **Change duratio
 
 ### Check off and open notes
 
-- Click the circle next to an event or a to-do in the list to check it, or right-click it (on a bar too) and choose **Mark done** or **Mark not done**.
+- Click the box next to an event (square) or a to-do (round) in the list to check it, or right-click it (on a bar too) and choose **Mark done** or **Mark not done**.
 - Click a bar or a row to open the daily note at that line, or choose **Open note** in its menu.
 - A dot under a date marks a day with a daily note, and a ring next to it unchecked tasks in that note. Click the date to open the note.
 
@@ -105,6 +105,14 @@ When today is selected, **Overdue** lists unchecked to-dos from earlier days, th
 | --- | --- |
 | <img src="docs/images/calendar-light.png" width="300" alt="Light theme"> | <img src="docs/images/calendar-dark.png" width="300" alt="Dark theme"> |
 
+### Keyboard
+
+- **Tab** reaches the header's buttons, one day of the calendar, the list's sort button and each row of the list.
+- In the calendar, the arrow keys move a day or a week, **Home** and **End** go to the ends of the week, and **Page Up** and **Page Down** move a month. The calendar follows into other weeks and months.
+- **Space** selects the day, **Enter** selects it and opens its daily note, and **Shift+Enter** adds an entry to it.
+- In the list, **↑** and **↓** move between rows. **Enter** opens the entry, **Space** checks or unchecks it, and the menu key or **Shift+F10** opens its menu.
+- Commands: **Go to today** (which also moves the keyboard into the calendar), **Show previous month or week**, **Show next month or week**, **Add entry to today** and **Add entry to the selected day**. Give them hotkeys in Settings → Hotkeys.
+
 ## Settings
 
 Settings → **Sidebar Calendar** is grouped the same way as below.
@@ -122,6 +130,8 @@ Each top-level heading of the template is a category. For each one:
 
 - the switch turns it on or off. A category that is off is not shown on the calendar and is not offered when you add an entry;
 - the colored dot picks its color from the theme's colors, and **+** picks any color.
+
+A new category gets the next unused color of blue, orange, green, purple, red, cyan, pink and yellow. Titles on the bars are black or white, whichever reads better on the color.
 
 A heading removed from the template stays in the list with its color, so putting it back restores it. Once the template has been read without it, a trash button deletes it for good. While the template cannot be read (core plugin off, no template set, template not found), nothing is deleted.
 

@@ -3,7 +3,7 @@ import { namesDay } from './data/dailyNotePath';
 import type { TemplateSubheading } from './data/parseSchedule';
 import { isListSort, ListSort } from './data/sortEntries';
 import { isSettingsLanguage, SettingsLanguage } from './i18n';
-import { KindColor, NAMED_COLORS, NamedColor, parseKindColor } from './kindColor';
+import { KindColor, NamedColor, NEW_KIND_COLORS, parseKindColor } from './kindColor';
 
 /** How the grid draws an entry: a filled bar with its title, or a thin line. */
 export const BAR_STYLES = ['title', 'line'] as const;
@@ -166,7 +166,7 @@ export function sanitizeSettings(raw: unknown): SidebarCalendarSettings {
 
 /**
  * The stored kinds matched to the template's H1s: one per H1 in template order (a new H1 gets
- * enabled with the first unused named color), then the stored kinds the template no longer has,
+ * enabled with the next unused color of `NEW_KIND_COLORS`), then the stored kinds the template no longer has,
  * kept so their settings survive a template edit. Existing kinds keep their object identity.
  */
 export function reconcileKinds(stored: readonly Kind[], templateH1s: readonly string[]): Kind[] {
@@ -234,7 +234,7 @@ function sanitizeTemplateSubheadings(raw: unknown): TemplateSubheading[] {
 
 function nextColor(taken: readonly Kind[]): NamedColor {
 	const used = new Set<KindColor>(taken.map((k) => k.color));
-	return NAMED_COLORS.find((c) => !used.has(c)) ?? NAMED_COLORS[taken.length % NAMED_COLORS.length] ?? 'red';
+	return NEW_KIND_COLORS.find((c) => !used.has(c)) ?? NEW_KIND_COLORS[taken.length % NEW_KIND_COLORS.length] ?? 'blue';
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

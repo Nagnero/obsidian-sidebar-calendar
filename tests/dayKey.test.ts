@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addDays, dayOfWeek, diffDays, parseDayKey, todayKey } from '../src/date/dayKey';
+import { addDays, addMonths, dayOfWeek, diffDays, parseDayKey, todayKey } from '../src/date/dayKey';
 
 test('parseDayKey accepts real dates', () => {
 	assert.equal(parseDayKey('2026-10-20'), '2026-10-20');
@@ -32,4 +32,12 @@ test('dayOfWeek', () => {
 
 test('todayKey uses local date parts', () => {
 	assert.equal(todayKey(new Date(2026, 0, 5, 23, 59)), '2026-01-05');
+});
+
+test('addMonths keeps the day, or ends on a shorter month\'s last day', () => {
+	assert.equal(addMonths('2026-12-04', 1), '2027-01-04');
+	assert.equal(addMonths('2027-01-31', 1), '2027-02-28');
+	assert.equal(addMonths('2028-03-31', -1), '2028-02-29');
+	assert.equal(addMonths('2026-01-15', -1), '2025-12-15');
+	assert.equal(addMonths('2026-05-31', 13), '2027-06-30');
 });

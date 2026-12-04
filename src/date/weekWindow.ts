@@ -1,4 +1,4 @@
-import { addDays, dayOfWeek, DayKey, diffDays, makeDayKey, Weekday, yearMonth } from './dayKey';
+import { addDays, addMonths, dayOfWeek, DayKey, diffDays, makeDayKey, Weekday, yearMonth } from './dayKey';
 
 /** The rows the calendar shows: `rows` consecutive weeks, the first starting on `top`. */
 export interface WeekWindow {
@@ -107,4 +107,47 @@ export function shiftMonth(window: WeekWindow, months: number, weekStart: Weekda
 	const { year, month } = windowMonth(window);
 	const index = year * 12 + (month - 1) + months;
 	return monthWindow(Math.floor(index / 12), (index % 12) + 1, weekStart);
+}
+
+/**
+ * The day a key moves the keyboard focus to from `day` in the calendar's grid, or null for a key
+ * that moves nothing: the arrows a day or a week, Home and End to the week's ends, and Page Up and
+ * Page Down a month, as in a date picker.
+ */
+export function dayForKey(key: string, day: DayKey, weekStart: Weekday): DayKey | null {
+	switch (key) {
+		case 'ArrowLeft':
+			return addDays(day, -1);
+		case 'ArrowRight':
+			return addDays(day, 1);
+		case 'ArrowUp':
+			return addDays(day, -7);
+		case 'ArrowDown':
+			return addDays(day, 7);
+		case 'Home':
+			return startOfWeek(day, weekStart);
+		case 'End':
+			return addDays(startOfWeek(day, weekStart), 6);
+		case 'PageUp':
+			return addMonths(day, -1);
+		case 'PageDown':
+			return addMonths(day, 1);
+		default:
+			return null;
+	}
+}
+
+/**
+ * `window` with `day` in its first `rows` rows, for the keyboard focus to follow: unchanged when
+ * it is there, else a month's own rows become that day's month, and weeks shown a few at a time
+ * (`byWeek`) slide only as far as it takes, so the arrows move through the weeks one at a time.
+ */
+export function windowShowing(window: WeekWindow, rows: number, day: DayKey, byWeek: boolean, weekStart: Weekday): WeekWindow {
+	if (windowWeeks({ ...window, rows }).flat().includes(day)) return window;
+	if (!byWeek) {
+		const { year, month } = yearMonth(day);
+		return monthWindow(year, month, weekStart);
+	}
+	const week = startOfWeek(day, weekStart);
+	return { ...window, top: day < window.top ? week : addDays(week, -7 * (rows - 1)) };
 }

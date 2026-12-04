@@ -28,6 +28,8 @@ const ARGS: Record<string, unknown[]> = {
 	weeksCount: [4],
 	unrecognizedNotes: [47, '⟦1⟧', '⟦2⟧', '⟦3⟧'],
 	presetDays: [47],
+	dayEvents: [47],
+	moreOverdue: [47],
 	summary: [47, 48, ['⟦k⟧']],
 };
 
@@ -88,6 +90,9 @@ test('counts read naturally in English, singular and plural', () => {
 	assert.equal(CALENDAR_STRINGS.en.presetDays(3), '3 days');
 	assert.equal(CALENDAR_STRINGS.en.presetDays(7), '1 week');
 	assert.equal(CALENDAR_STRINGS.ko.presetDays(7), '1주');
+	assert.equal(CALENDAR_STRINGS.en.dayEvents(1), '1 event');
+	assert.equal(CALENDAR_STRINGS.en.dayEvents(3), '3 events');
+	assert.equal(CALENDAR_STRINGS.ko.dayEvents(3), '일정 3개');
 	assert.equal(MESSAGE_STRINGS.en.summary(1, 1, ['Work']), '1 entry in 1 daily note under "# Work".');
 	assert.equal(MESSAGE_STRINGS.en.summary(3, 2, ['Work', 'Home']), '3 entries in 2 daily notes under "# Work", "# Home".');
 });

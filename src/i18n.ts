@@ -215,6 +215,9 @@ export interface DayListStrings {
 	overdue: string;
 	moveToToday: string;
 	moreOverdue: (count: number) => string;
+	/** A task's state, read out with its row. */
+	done: string;
+	notDone: string;
 	sortAndFilter: string;
 	sorts: Record<ListSort, string>;
 	showCompleted: string;
@@ -229,6 +232,8 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		overdue: 'Overdue',
 		moveToToday: 'Move to today',
 		moreOverdue: (count) => `Show ${count} more`,
+		done: 'done',
+		notDone: 'not done',
 		sortAndFilter: 'Sort and filter',
 		sorts: { start: 'Start date', note: 'Note order', unchecked: 'Unchecked first', kind: 'Category' },
 		showCompleted: 'Show completed',
@@ -241,6 +246,8 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		overdue: '지난 할 일',
 		moveToToday: '오늘로 옮기기',
 		moreOverdue: (count) => `${count}개 더 보기`,
+		done: '완료',
+		notDone: '미완료',
 		sortAndFilter: '정렬과 필터',
 		sorts: { start: '시작일순', note: '노트 순서', unchecked: '끝내지 않은 항목 먼저', kind: '분류순' },
 		showCompleted: '끝낸 항목 표시',
@@ -294,8 +301,17 @@ export interface CalendarStrings {
 	ribbon: string;
 	commandOpen: string;
 	commandReload: string;
+	commandToday: string;
+	commandPrevious: string;
+	commandNext: string;
+	commandAddToday: string;
+	commandAddSelected: string;
 	month: NavStrings;
 	week: NavStrings;
+	/** What a day of the calendar holds, read out with its date: its daily note, its unchecked tasks, its events. */
+	dayNote: string;
+	dayOpenTasks: string;
+	dayEvents: (count: number) => string;
 	openNote: string;
 	markDone: string;
 	markNotDone: string;
@@ -329,8 +345,16 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		ribbon: 'Open sidebar calendar',
 		commandOpen: 'Open calendar',
 		commandReload: 'Reload entries',
+		commandToday: 'Go to today',
+		commandPrevious: 'Show previous month or week',
+		commandNext: 'Show next month or week',
+		commandAddToday: 'Add entry to today',
+		commandAddSelected: 'Add entry to the selected day',
 		month: { previous: 'Previous month', current: 'Current month', next: 'Next month' },
 		week: { previous: 'Previous week', current: 'This week', next: 'Next week' },
+		dayNote: 'daily note',
+		dayOpenTasks: 'unchecked tasks',
+		dayEvents: (count) => (count === 1 ? '1 event' : `${count} events`),
 		openNote: 'Open note',
 		markDone: 'Mark done',
 		markNotDone: 'Mark not done',
@@ -360,8 +384,16 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		ribbon: '사이드바 캘린더 열기',
 		commandOpen: '캘린더 열기',
 		commandReload: '일정 다시 읽기',
+		commandToday: '오늘로 이동',
+		commandPrevious: '이전 달이나 주 보기',
+		commandNext: '다음 달이나 주 보기',
+		commandAddToday: '오늘에 일정 추가',
+		commandAddSelected: '선택한 날짜에 일정 추가',
 		month: { previous: '이전 달', current: '이번 달', next: '다음 달' },
 		week: { previous: '이전 주', current: '이번 주', next: '다음 주' },
+		dayNote: '일일 노트 있음',
+		dayOpenTasks: '끝내지 않은 할 일 있음',
+		dayEvents: (count) => `일정 ${count}개`,
 		openNote: '노트 열기',
 		markDone: '완료로 표시',
 		markNotDone: '완료 표시 해제',

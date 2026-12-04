@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { App } from 'obsidian';
-import { canOpenSettingsTab, closeSettings, openSettingsTab } from '../src/settingsNav';
+import { canOpenSettingsTab, closeSettings, openSettingsTab, showSettingsTab } from '../src/settingsNav';
 
 const appWith = (setting: unknown) => ({ setting }) as unknown as App;
 
@@ -26,6 +26,7 @@ test('without the internal settings API the buttons are hidden and nothing throw
 		assert.equal(canOpenSettingsTab(app, 'daily-notes'), false);
 		assert.doesNotThrow(() => openSettingsTab(app, 'daily-notes'));
 		assert.doesNotThrow(() => closeSettings(app));
+		assert.doesNotThrow(() => showSettingsTab(app, 'daily-notes'));
 	}
 });
 
@@ -33,4 +34,14 @@ test('closing calls the modal close with the modal as this', () => {
 	const setting = { closed: false, close(this: { closed: boolean }) { this.closed = true; } };
 	closeSettings(appWith(setting));
 	assert.equal(setting.closed, true);
+});
+
+test('from outside Settings, a tab is shown by opening Settings first', () => {
+	const calls: string[] = [];
+	const app = appWith({
+		open() { calls.push('open'); },
+		openTabById(id: string) { calls.push(id); },
+	});
+	showSettingsTab(app, 'daily-notes');
+	assert.deepEqual(calls, ['open', 'daily-notes']);
 });

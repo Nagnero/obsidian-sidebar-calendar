@@ -1,6 +1,6 @@
 # Category colors and settings
 
-The categories are the H1 headings of the core Daily notes template. Each category has an on/off switch and a color in Settings; an entry's bar and day-list swatch take its category's color. A color is the theme accent (`""`), one of Obsidian's named colors (`red`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple`, `pink`, drawn with `var(--color-<name>)` so they follow the light or dark theme), or a custom `#rrggbb`. The row's swatch opens a small popover of color dots; the dashed `+` opens the native color input only when clicked. Only categories that are on and still in the template are read. Settings shows whether the template is linked, follows template edits (a new H1 becomes a category with the next unused named color, a removed one is listed as not in the template with a delete button), and every change re-reads the daily notes at once.
+The categories are the H1 headings of the core Daily notes template. Each category has an on/off switch and a color in Settings; an entry's bar and day-list swatch take its category's color. A color is the theme accent (`""`), one of Obsidian's named colors (`red`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple`, `pink`, drawn with `var(--color-<name>)` so they follow the light or dark theme), or a custom `#rrggbb`. The row's swatch opens a small popover of color dots; the dashed `+` opens the native color input only when clicked. Only categories that are on and still in the template are read. Settings shows whether the template is linked, follows template edits (a new H1 becomes a category with the next unused color in the order blue, orange, green, purple, red, cyan, pink, yellow, a removed one is listed as not in the template with a delete button), and every change re-reads the daily notes at once.
 
 ## Sub-features
 
@@ -10,8 +10,9 @@ The categories are the H1 headings of the core Daily notes template. Each catego
 - `e-toggle` turns a category off, which removes its bars at once and saves it; turning it on brings them back.
 - `e-popover` opens the color popover from a row's swatch: nine dots with no text (theme accent, then the eight named colors), the current one ringed, each with a tooltip; picking one saves it and closes; Escape and an outside click close it without closing Settings.
 - `e-theme` a named color follows the theme: the same `green` category draws with the light theme's `--color-green`, then the dark theme's.
+- `e-text` a bar's title is black or white, whichever reads better on its color, worked out again when the theme changes: black on `yellow`, `cyan` and a custom `#ffd400`, white on a custom `#1e3a8a`, and the theme's own `--text-on-accent` where that reads at 4.5:1 or more.
 - `e-custom` the dashed `+` clicks a hidden `input[type=color]`, opened on the swatch's current color; the hex the user picks is saved and drawn.
-- `e-template` follows a template edit: a new H1 becomes an enabled category with the first unused named color; a removed H1 shows as "Not in the template" and can be deleted.
+- `e-template` follows a template edit: a new H1 becomes an enabled category with the next unused color of blue, orange, green, purple, red, cyan, pink, yellow; a removed H1 shows as "Not in the template" and can be deleted.
 
 ## How to get to it (user POV)
 

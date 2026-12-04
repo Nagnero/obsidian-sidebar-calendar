@@ -1,13 +1,13 @@
 # Tooltips and day list
 
-Hovering a bar shows a tooltip with the entry's title and its date range. Clicking a date selects it and lists that day's entries below the calendar, each with a circle (a task) or a color swatch (a plain item), its title, and its range when it spans several days. Done tasks (`- [x]`) have bars that look like any other and struck-through list items. **Show completed** in the list header's sort and filter menu (on by default) hides them from both the list and the bars when unchecked, and the `+N` counts follow. Clicking a bar or a list item opens the entry's daily note with the cursor on the entry's line.
+Hovering a bar shows a tooltip with the entry's title and its date range. Clicking a date selects it and lists that day's entries below the calendar, each with a box (a task: square for an event, round for a to-do) or a color swatch (a plain item), its title, and its range when it spans several days. Done tasks (`- [x]`) have faded bars (opacity 0.45, in either bar style) and struck-through list items. **Show completed** in the list header's sort and filter menu (on by default) hides them from both the list and the bars when unchecked, and the `+N` counts follow. Clicking a bar or a list item opens the entry's daily note with the cursor on the entry's line.
 
 ## Sub-features
 
 - `f-tooltip` shows `<title>` and the date range (one date for a one-day entry) on hover.
 - `f-select` highlights the clicked date and lists every entry on it, including ones hidden behind `+N`.
 - `f-empty` shows no groups and one hint line, `Double-click a day, or drag across days, to add an entry.`, for a day without entries.
-- `f-done` draws done bars like open ones, strikes through done list items, and follows a task box checked in the file on disk or in the editor.
+- `f-done` draws done bars faded, strikes through done list items, and follows a task box checked in the file on disk or in the editor.
 - `f-hide-done` unchecks **Show completed** to hide done tasks from the list and the bars (`+N` recounts, open-task rings unchanged), hides a task checked while hidden, and saves the choice as `showDone`.
 - `f-open` opens the daily note at the entry's line when a bar or list item is clicked.
 

@@ -70,6 +70,8 @@ type Drag =
 			current: DayKey | null;
 			from: { x: number; y: number };
 			color: string;
+			/** The text color that reads on `color`; see `barTextColor`. */
+			text: string;
 			preview: HTMLElement | null;
 			stillAt: { x: number; y: number } | null;
 	  };
@@ -113,6 +115,12 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 	let edge: { direction: -1 | 1; timer: number } | null = null;
 	/** Whether `onSpread` was called for the current drag. */
 	let spreading = false;
+	/**
+	 * The day under the first click of what may become a double-click. That click selects the day,
+	 * and the render after it can shift the grid under a still pointer (the pane's scrollbar coming
+	 * or going widens every day), so the second click is meant for this day, not the one under it now.
+	 */
+	let firstClick: DayKey | null = null;
 
 	// Cells span every row of their week, so the cell is under the pointer even over a bar.
 	const dayAt = (at: { clientX: number; clientY: number }): DayKey | null => {
@@ -157,6 +165,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 	const showPreview = (d: Extract<Drag, { kind: 'move' }>) => {
 		const card = doc.body.createDiv({ cls: 'sidebar-calendar__drag-preview' });
 		if (d.color) card.setCssProps({ '--sidebar-calendar-bar-color': d.color });
+		if (d.text) card.setCssProps({ '--sidebar-calendar-bar-text': d.text });
 		card.createDiv({ cls: 'sidebar-calendar__drag-preview-title', text: d.event.title });
 		card.createDiv({ cls: 'sidebar-calendar__drag-preview-range' });
 		d.preview = card;
@@ -445,7 +454,8 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		el.addEventListener(
 			'click',
 			(evt) => {
-				const day = evt.detail === 2 ? dayAt(evt) : null;
+				if (evt.detail === 1) firstClick = dayAt(evt);
+				const day = evt.detail === 2 ? (firstClick ?? dayAt(evt)) : null;
 				if (day === null) return;
 				evt.stopPropagation();
 				if (!(evt.target as HTMLElement | null)?.closest?.(BAR_SELECTOR)) handlers.onSelect(day, day);
@@ -482,12 +492,13 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 			if (evt.button !== 0) return;
 			// Keeps the grid's own pointerdown from starting a range select as well.
 			evt.stopPropagation();
-			// The bar or row that was pressed, which carries the entry's color.
+			// The bar or row that was pressed, which carries the entry's colors.
 			const source = evt.currentTarget as HTMLElement;
 			const day = dayAt(evt);
 			const color = source.style.getPropertyValue('--sidebar-calendar-bar-color');
+			const text = source.style.getPropertyValue('--sidebar-calendar-bar-text');
 			const from = { x: evt.clientX, y: evt.clientY };
-			const begin = (): Drag => ({ kind: 'move', event, anchor: day ?? event.start, current: day, from, color, preview: null, stillAt: null });
+			const begin = (): Drag => ({ kind: 'move', event, anchor: day ?? event.start, current: day, from, color, text, preview: null, stillAt: null });
 			if (evt.pointerType === 'mouse') start(begin());
 			else holdThen(evt, source, onMenu ?? null, begin);
 		},

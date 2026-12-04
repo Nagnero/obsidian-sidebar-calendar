@@ -9,8 +9,9 @@ import { DailyNotes, TemplateHeadings } from './data/DailyNotes';
 import { assertEditable, createEditQueue } from './data/editQueue';
 import { EventStore } from './data/EventStore';
 import { noteText, openEditor, rewriteLine, rewriteNote } from './data/noteWrites';
-import { appendScheduleLine, NewEntry, parseSchedule, putEntry, ScheduleRules, setEntryEnd, setEntryTask, takeEntry, templateSubheadingLevel } from './data/parseSchedule';
+import { appendScheduleLine, NewEntry, parseSchedule, putEntry, rangeToken, ScheduleRules, setEntryEnd, setEntryTask, takeEntry, templateSubheadingLevel } from './data/parseSchedule';
 import type { CalendarEvent } from './types';
+import { AddEntryModal } from './ui/AddEntryModal';
 import { appLocale, CalendarView } from './ui/CalendarView';
 import { DurationModal } from './ui/DurationModal';
 import { MoveModal } from './ui/MoveModal';
@@ -204,6 +205,28 @@ export default class SidebarCalendarPlugin extends Plugin {
 				new Notice(`Sidebar Calendar: ${this.eventStore.summary(this.messages())}`);
 			},
 		});
+		// For the keyboard: the calendar's buttons and its way to add an entry, from anywhere.
+		const commands: [string, string, () => unknown][] = [
+			['go-to-today', t.commandToday, () => this.withView((view) => view.goToToday(true))],
+			['show-previous', t.commandPrevious, () => this.withView((view) => view.step(-1))],
+			['show-next', t.commandNext, () => this.withView((view) => view.step(1))],
+			['add-entry-today', t.commandAddToday, () => this.promptEntry(todayKey(), todayKey())],
+			['add-entry-selected', t.commandAddSelected, () => {
+				const day = this.calendarViews()[0]?.selected() ?? todayKey();
+				return this.promptEntry(day, day);
+			}],
+		];
+		for (const [id, name, run] of commands) {
+			this.removeCommand(id);
+			this.addCommand({ id, name, callback: () => void run() });
+		}
+	}
+
+	/** Shows the calendar, opening it first if it is closed, and does `act` with it. */
+	private async withView(act: (view: CalendarView) => void): Promise<void> {
+		await this.activateView();
+		const view = this.calendarViews()[0];
+		if (view) act(view);
 	}
 
 	/** Puts the commands, the ribbon tooltip and the open views in the language just chosen. */
@@ -245,6 +268,30 @@ export default class SidebarCalendarPlugin extends Plugin {
 		await this.saveData(this.settings);
 		if (this.eventStore.isStale()) await this.reloadEvents();
 		else this.refreshViews();
+	}
+
+	/**
+	 * Asks for an entry's title and kind, and writes it under that H1 of the start day's daily note.
+	 * The focus goes back where it was when the dialog closes.
+	 */
+	async promptEntry(start: DayKey, end: DayKey): Promise<void> {
+		if (await this.syncKinds()) void this.reloadEvents();
+		const kinds = this.activeKinds();
+		if (kinds.length === 0) {
+			new Notice(noKindsMessage(this.template, this.messages()));
+			return;
+		}
+		const { settings } = this;
+		const locale = this.dateLocale();
+		const range = formatRange(start, end, locale);
+		// A range dragged across already has its end; one day can be given one in the title.
+		const until = addDays(start, 2);
+		const hint = start === end ? { token: rangeToken(start, until).trim(), until: formatRange(until, until, locale) } : null;
+		new AddEntryModal(this.app, this.strings(), range, hint, kinds, settings.lastKind, start !== end, (title, kind, onCalendar) => {
+			settings.lastKind = kind;
+			void this.saveData(settings);
+			void this.addEntry({ title, start, end }, kind, onCalendar);
+		}).open();
 	}
 
 	/**
@@ -443,6 +490,20 @@ export default class SidebarCalendarPlugin extends Plugin {
 			.getLeavesOfType(VIEW_TYPE_SIDEBAR_CALENDAR)
 			.map((leaf) => leaf.view)
 			.filter((view): view is CalendarView => view instanceof CalendarView);
+	}
+}
+
+/** Why there is no kind to add an entry to, and what to do about it. */
+function noKindsMessage(template: TemplateHeadings, m: MessageStrings): string {
+	switch (template.status) {
+		case 'off':
+			return m.coreOffAdd;
+		case 'no-template':
+			return m.noKindsNoTemplate;
+		case 'missing':
+			return m.noKindsTemplateMissing(template.path);
+		case 'ok':
+			return m.noKindsAllOff;
 	}
 }
 

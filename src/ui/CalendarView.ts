@@ -1,6 +1,6 @@
-import { ItemView, Keymap, Menu, moment, Notice, Platform, setIcon, TFile, WorkspaceLeaf } from 'obsidian';
+import { ItemView, Keymap, Menu, moment, Platform, setIcon, TFile, WorkspaceLeaf } from 'obsidian';
 import { VIEW_TYPE_SIDEBAR_CALENDAR } from '../constants';
-import { addDays, DayKey, todayKey } from '../date/dayKey';
+import { DayKey, makeDayKey, todayKey } from '../date/dayKey';
 import {
 	DRAG_ROWS,
 	drawnRows,
@@ -14,22 +14,21 @@ import {
 	WeekWindow,
 	windowMonth,
 	windowOf,
+	windowShowing,
 	windowWeeks,
 } from '../date/weekWindow';
 import { eventsOnDay } from '../layout/weekLayout';
-import type { TemplateHeadings } from '../data/DailyNotes';
-import { DAY_LIST_STRINGS, dailyNotesWarnings, MessageStrings, WARNING_STRINGS } from '../i18n';
-import { kindColorCss } from '../kindColor';
-import { rangeToken } from '../data/parseSchedule';
+import { DAY_LIST_STRINGS, dailyNotesWarnings, SETTINGS_STRINGS, WARNING_STRINGS } from '../i18n';
+import { barTextColor, isTransparent, kindColorCss, Rgb } from '../kindColor';
+import { canOpenSettingsTab, showSettingsTab } from '../settingsNav';
 import { sortEntries } from '../data/sortEntries';
 import { overdueEntries, visibleEvents } from '../data/visibleEvents';
 import type SidebarCalendarPlugin from '../main';
 import type { SidebarCalendarSettings } from '../settingsData';
 import type { CalendarEvent } from '../types';
-import { AddEntryModal } from './AddEntryModal';
 import { createDayDrag, DayDrag } from './dayDrag';
 import { renderDayList } from './renderDayList';
-import { formatRange, NoteMark, renderMonth } from './renderMonth';
+import { formatRange, KindPaint, NoteMark, renderMonth } from './renderMonth';
 
 /** Below this much room for the day list, the calendar shows one week and the list scrolls on its own. */
 const MIN_LIST_HEIGHT = 200;
@@ -37,6 +36,10 @@ const MIN_LIST_HEIGHT = 200;
 const WHEEL_STEP_PX = 50;
 /** A pause this long between wheel events drops distance left over from the last scroll. */
 const WHEEL_IDLE_MS = 300;
+/** Below this width the header drops the year and the weekdays are a letter long. */
+const NARROW_PX = 240;
+/** CSS for each choice of `barTextColor`. */
+const BAR_TEXT = { theme: 'var(--text-on-accent)', black: 'black', white: 'white' } as const;
 
 export class CalendarView extends ItemView {
 	private plugin: SidebarCalendarPlugin;
@@ -48,6 +51,15 @@ export class CalendarView extends ItemView {
 	/** The number of weeks set for this device when `window` was made, or null for the whole month. */
 	private fixedRows: number | null;
 	private selectedDay: DayKey;
+	/** The day the arrow keys last moved to, or last clicked: the grid's one stop for the Tab key while it is shown. */
+	private focusDay: DayKey;
+	/** The keyboard moved the focus, so the day it moved to is scrolled into sight; see `restoreFocus`. */
+	private revealFocus = false;
+	/** What gets the focus after the next render instead of what has it now; see `restoreFocus`. */
+	private nextFocus: string | null = null;
+	/** Bar text colors by bar color, for the theme shown now; see `barText`. */
+	private barTexts = new Map<string, string>();
+	private canvas: CanvasRenderingContext2D | null = null;
 	/**
 	 * The pane is too short for the month: only the window's top row shows, and the list scrolls on
 	 * its own. A number of weeks set in the settings never folds like this.
@@ -76,7 +88,7 @@ export class CalendarView extends ItemView {
 		super(leaf);
 		this.plugin = plugin;
 		this.drag = createDayDrag({
-			onSelect: (start, end) => void this.promptEntry(start, end),
+			onSelect: (start, end) => void this.plugin.promptEntry(start, end),
 			onResize: (event, end) => void this.plugin.setEntryEnd(event, end),
 			onMove: (event, start) => void this.plugin.moveEntry(event, start),
 			describe: (start, end) => formatRange(start, end, this.plugin.dateLocale()),
@@ -104,6 +116,7 @@ export class CalendarView extends ItemView {
 			},
 		});
 		this.selectedDay = todayKey();
+		this.focusDay = this.selectedDay;
 		this.fixedRows = fixedRows(plugin.settings);
 		this.window = this.windowOf(this.selectedDay);
 	}
@@ -131,6 +144,11 @@ export class CalendarView extends ItemView {
 			else this.fitToPane();
 		});
 		this.resizeObserver.observe(this.contentEl);
+		// A theme, its light or dark mode, the accent or a snippet changed: the bar colors may have too.
+		this.registerEvent(this.app.workspace.on('css-change', () => {
+			this.barTexts.clear();
+			this.render();
+		}));
 		this.render();
 	}
 
@@ -162,25 +180,35 @@ export class CalendarView extends ItemView {
 		}
 		this.stale = false;
 		const root = this.contentEl;
-		root.empty();
-		root.addClass('sidebar-calendar');
-
+		// Read from the view before it goes: what has the focus, and the colors the new one is painted with.
+		const focus = this.focused();
+		const surface = this.surface();
 		const kinds = this.plugin.activeKinds();
-		const colors = new Map(kinds.map((k) => [k.name, kindColorCss(k.color)]));
-		const colorFor = (event: CalendarEvent) => colors.get(event.kind) ?? null;
+		const paints = new Map(kinds.map((k) => [k.name, this.paint(kindColorCss(k.color))]));
+		const accent = this.paint(null);
+		const paint = (event: CalendarEvent) => paints.get(event.kind) ?? accent;
 		const locale = this.plugin.dateLocale();
 		const { settings } = this.plugin;
 		const t = this.plugin.strings();
+		root.empty();
+		root.addClass('sidebar-calendar');
+		// Read out in the plugin's language, which may not be Obsidian's.
+		root.setAttr('lang', settings.settingsLanguage);
+		if (surface) root.setCssProps({ '--sidebar-calendar-surface': surface });
 		this.renderWarnings(root);
 		const events = this.plugin.eventStore.getEvents();
 		const visible = visibleEvents(events, settings);
 		const dailyNotes = this.plugin.dailyNotes.isAvailable() ? this.plugin.dailyNotes : null;
-		const openEvent = (event: CalendarEvent, evt: MouseEvent) => void this.openEvent(event, evt);
-		const eventMenu = (event: CalendarEvent, evt: MouseEvent) => {
-			evt.preventDefault();
+		const openEvent = (event: CalendarEvent, evt: MouseEvent | KeyboardEvent) => void this.openEvent(event, evt);
+		const eventMenu = (event: CalendarEvent, at: MouseEvent | { x: number; y: number }) => {
 			const menu = new Menu();
-			this.plugin.addEntryItems(menu, event, (at) => void this.openEvent(event, at));
-			menu.showAtMouseEvent(evt);
+			this.plugin.addEntryItems(menu, event, (evt) => void this.openEvent(event, evt));
+			if ('preventDefault' in at) {
+				at.preventDefault();
+				menu.showAtMouseEvent(at);
+			} else {
+				menu.showAtPosition(at);
+			}
 		};
 		const today = todayKey();
 		const openTaskDays = new Set(events.filter((e) => e.task === 'open').map((e) => e.start));
@@ -196,13 +224,15 @@ export class CalendarView extends ItemView {
 			// The pane is measured again for the whole month; a number of weeks never folds.
 			this.compact = false;
 		}
-		const byWeek = this.compact || fixed !== null;
+		const byWeek = this.byWeek();
 		// A changed week start would leave the window starting mid-week.
 		this.window = { ...this.window, top: startOfWeek(this.window.top, settings.weekStart) };
 		const { year, month } = windowMonth(this.window);
 		// One or two rows leave a drag nowhere to go, so a drag under way gets the weeks after them
 		// too; they open below the rows, which stay under the pointer.
 		const weeks = windowWeeks({ ...this.window, rows: drawnRows(this.window, this.compact, this.dragging) });
+		const shown = weeks.flat();
+		const focusDay = [this.focusDay, this.selectedDay, today, makeDayKey(year, month, 1)].find((day) => shown.includes(day)) ?? today;
 		const monthEl = root.createDiv({ cls: 'sidebar-calendar__month' });
 		if (this.monthEl) this.resizeObserver?.unobserve(this.monthEl);
 		this.monthEl = monthEl;
@@ -219,29 +249,34 @@ export class CalendarView extends ItemView {
 				events: visible.grid,
 				maxLanes: settings.maxLanes,
 				barStyle: settings.barStyle,
-				colorFor,
+				paint,
 				selectedDay: this.selectedDay,
+				focusDay,
 				noteMark,
 				nav: byWeek ? t.week : t.month,
+				strings: t,
 			},
 			{
-				// A view of a few weeks steps a week, or the weeks between a month's first rows are out of reach.
-				onPrev: () => (byWeek ? this.slideWeeks(-1) : this.stepMonth(-1)),
-				onNext: () => (byWeek ? this.slideWeeks(1) : this.stepMonth(1)),
-				onToday: () => {
-					this.selectedDay = todayKey();
-					this.window = this.windowOf(this.selectedDay);
-					this.render();
-				},
-				onSelectDay: (day, evt) => {
+				onPrev: () => this.step(-1),
+				onNext: () => this.step(1),
+				onToday: () => this.goToToday(false),
+				onSelectDay: (day, evt, open) => {
 					this.selectedDay = day;
+					this.focusDay = day;
 					this.allOverdue = false;
 					this.render();
 					// Like the Calendar plugin, a click opens that day's note, but only one that
 					// already exists; a note is created by adding an entry to its day.
-					const note = dailyNotes?.find(day);
+					const note = open ? dailyNotes?.find(day) : null;
 					if (note) void this.app.workspace.getLeaf(Keymap.isModEvent(evt) !== false).openFile(note);
 				},
+				onFocusDay: (day) => {
+					this.focusDay = day;
+					this.window = windowShowing(this.window, this.shownRows(), day, byWeek, settings.weekStart);
+					this.revealFocus = true;
+					this.render();
+				},
+				onAddEntry: (day) => void this.plugin.promptEntry(day, day),
 				onOpenEvent: openEvent,
 				onEventMenu: eventMenu,
 			},
@@ -263,7 +298,7 @@ export class CalendarView extends ItemView {
 				touch: Platform.isMobile,
 				strings: DAY_LIST_STRINGS[settings.settingsLanguage],
 				locale,
-				colorFor,
+				paint,
 			},
 			{
 				onOpenEvent: openEvent,
@@ -273,6 +308,9 @@ export class CalendarView extends ItemView {
 				onMoveToToday: (event) => void this.plugin.moveEntry(event, today),
 				onShowAllOverdue: () => {
 					this.allOverdue = true;
+					// The focus goes on to the first row it brings.
+					const first = overdueEntries(events, today, true).shown[overdue.shown.length];
+					if (first) this.nextFocus = `entry:${first.id}`;
 					this.render();
 				},
 				onSort: (sort) => {
@@ -289,7 +327,125 @@ export class CalendarView extends ItemView {
 		);
 
 		this.weeksEl.addEventListener('wheel', (evt) => this.onWeeksWheel(evt), { passive: false });
+		this.restoreFocus(focus);
 		this.fitToPane();
+	}
+
+	/** Selects today and shows it, as the Today button does; `focus` also gives it the keyboard focus. */
+	goToToday(focus: boolean): void {
+		this.selectedDay = todayKey();
+		this.focusDay = this.selectedDay;
+		this.window = this.windowOf(this.selectedDay);
+		this.revealFocus = focus;
+		this.render();
+		if (focus) this.tabStop()?.focus();
+	}
+
+	/**
+	 * Shows the month, or the week, before (-1) or after (1), as the header's arrows do. A view of a
+	 * few weeks steps a week, or the weeks between a month's first rows would be out of reach.
+	 */
+	step(direction: -1 | 1): void {
+		if (this.byWeek()) this.slideWeeks(direction);
+		else this.stepMonth(direction);
+	}
+
+	/** The day selected, which the "Add entry to the selected day" command adds to. */
+	selected(): DayKey {
+		return this.selectedDay;
+	}
+
+	/** Whether the view moves by weeks: the one-week view, or a number of weeks set for this device. */
+	private byWeek(): boolean {
+		return this.compact || this.fixedRows !== null;
+	}
+
+	/**
+	 * What has the keyboard focus in the view, as its `data-focus` key and its place among the
+	 * controls of its kind, so a render can give it back.
+	 */
+	private focused(): { key: string; index: number } | null {
+		const el = this.contentEl.ownerDocument.activeElement;
+		if (!el?.instanceOf(HTMLElement) || !this.contentEl.contains(el) || el.dataset.focus === undefined) return null;
+		const key = el.dataset.focus;
+		return { key, index: this.focusables(focusKind(key)).indexOf(el) };
+	}
+
+	private focusables(kind: string): HTMLElement[] {
+		return Array.from(this.contentEl.querySelectorAll<HTMLElement>(`[data-focus^="${kind}"]`));
+	}
+
+	/** The grid's one stop for the Tab key; the arrows move on from it. */
+	private tabStop(): HTMLElement | null {
+		return this.contentEl.querySelector<HTMLElement>('.sidebar-calendar__day[tabindex="0"]');
+	}
+
+	/**
+	 * Gives the keyboard focus back after a render rebuilt the view: to the same control, or for a
+	 * row that left the list, the row now in its place. The days have one stop, which the arrow keys
+	 * moved to the day they went to; only then is it scrolled into sight.
+	 */
+	private restoreFocus(focus: { key: string; index: number } | null): void {
+		const reveal = this.revealFocus;
+		const next = this.nextFocus;
+		this.revealFocus = false;
+		this.nextFocus = null;
+		if (!focus) return;
+		const key = next ?? focus.key;
+		const kind = focusKind(key);
+		const same = this.focusables(kind);
+		const el = kind === 'day:' ? this.tabStop() : (same.find((e) => e.dataset.focus === key) ?? same[Math.min(focus.index, same.length - 1)] ?? this.tabStop());
+		el?.focus({ preventScroll: !reveal });
+	}
+
+	/** The CSS properties a kind's color paints a bar or a row with; null is the theme accent. */
+	private paint(color: string | null): KindPaint {
+		const text = this.barText(color);
+		return color === null ? { '--sidebar-calendar-bar-text': text } : { '--sidebar-calendar-bar-color': color, '--sidebar-calendar-bar-text': text };
+	}
+
+	/**
+	 * The text color for bars of `color` (null: the accent) in the theme shown now, worked out once
+	 * per color until the theme changes; see `barTextColor`.
+	 */
+	private barText(color: string | null): string {
+		const known = this.barTexts.get(color ?? '');
+		if (known !== undefined) return known;
+		// Painted as a bar is, so the theme's colors resolve as they do there.
+		const probe = this.contentEl.createDiv({ cls: 'sidebar-calendar__color-probe' });
+		if (color !== null) probe.setCssProps({ '--sidebar-calendar-bar-color': color });
+		const style = probe.win.getComputedStyle(probe);
+		// Unpainted, the plugin's stylesheet is not applied yet; the next render asks again.
+		const painted = !isTransparent(style.backgroundColor);
+		const bar = painted ? this.toRgb(style.backgroundColor) : null;
+		const text = bar === null ? BAR_TEXT.theme : BAR_TEXT[barTextColor(bar, this.toRgb(style.color))];
+		probe.remove();
+		if (bar !== null) this.barTexts.set(color ?? '', text);
+		return text;
+	}
+
+	/** A computed color as sRGB channels, drawn on a canvas, which reads any color syntax the browser knows. */
+	private toRgb(css: string): Rgb | null {
+		this.canvas ??= this.contentEl.doc.createElement('canvas').getContext('2d', { willReadFrequently: true });
+		const ctx = this.canvas;
+		if (!ctx) return null;
+		ctx.clearRect(0, 0, 1, 1);
+		ctx.fillStyle = css;
+		ctx.fillRect(0, 0, 1, 1);
+		const [r = 0, g = 0, b = 0] = ctx.getImageData(0, 0, 1, 1).data;
+		return [r, g, b];
+	}
+
+	/**
+	 * The color behind the view, for its sticky header to cover what scrolls under it: the
+	 * sidebar's, a phone's drawer's or a tab's in the main area, as the theme paints it.
+	 */
+	private surface(): string | null {
+		for (let el = this.contentEl.parentElement; el; el = el.parentElement) {
+			const color = el.win.getComputedStyle(el).backgroundColor;
+			if (!isTransparent(color)) return color;
+		}
+		return null;
 	}
 
 	/**
@@ -316,6 +472,13 @@ export class CalendarView extends ItemView {
 		});
 		const content = callout.createDiv({ cls: 'callout-content' });
 		for (const warning of warnings) content.createEl('p', { text: warning });
+		// Each warning is fixed in the core plugin's settings, or by turning it on in Core plugins.
+		const s = SETTINGS_STRINGS[plugin.settings.settingsLanguage];
+		const [tab, label] = plugin.template.status === 'off' ? ['plugins', s.openCorePlugins] : ['daily-notes', s.openDailyNotesSettings];
+		if (canOpenSettingsTab(this.app, tab)) {
+			const button = content.createEl('button', { text: label, attr: { 'data-focus': 'warning:settings' } });
+			button.addEventListener('click', () => showSettingsTab(this.app, tab));
+		}
 	}
 
 	/**
@@ -323,9 +486,11 @@ export class CalendarView extends ItemView {
 	 * room. The decision uses the window's full height, so showing one row never flips it back. A
 	 * warning above the month is left out, so it scrolls with the view rather than hiding most of the
 	 * month. A number of weeks set in the settings always shows whole: the list under it scrolls on
-	 * its own when it gets that room, and otherwise the whole pane scrolls down to it.
+	 * its own when it gets that room, and otherwise the whole pane scrolls down to it. A narrow pane
+	 * gets shorter names in the header and over the weekdays (`is-narrow`).
 	 */
 	private fitToPane(): void {
+		this.contentEl.toggleClass('is-narrow', this.contentEl.clientWidth < NARROW_PX);
 		const short = this.tooShort();
 		if (short === null) return;
 		this.contentEl.toggleClass('is-fixed-weeks', this.fixedRows !== null && !short);
@@ -410,28 +575,6 @@ export class CalendarView extends ItemView {
 		await this.app.workspace.getLeaf(Keymap.isModEvent(evt)).openFile(file, { eState: { line: event.line } });
 	}
 
-	/** Asks for an entry's title and kind, and writes it under that H1 of the start day's daily note. */
-	private async promptEntry(start: DayKey, end: DayKey): Promise<void> {
-		const { plugin } = this;
-		if (await plugin.syncKinds()) void plugin.reloadEvents();
-		const kinds = plugin.activeKinds();
-		if (kinds.length === 0) {
-			new Notice(noKindsMessage(plugin.template, plugin.messages()));
-			return;
-		}
-		const { settings } = plugin;
-		const locale = plugin.dateLocale();
-		const range = formatRange(start, end, locale);
-		// A range dragged across already has its end; one day can be given one in the title.
-		const until = addDays(start, 2);
-		const hint = start === end ? plugin.strings().rangeHint(rangeToken(start, until).trim(), formatRange(until, until, locale)) : null;
-		new AddEntryModal(this.app, plugin.strings(), range, hint, kinds, settings.lastKind, start !== end, (title, kind, onCalendar) => {
-			settings.lastKind = kind;
-			void plugin.saveData(settings);
-			void plugin.addEntry({ title, start, end }, kind, onCalendar);
-		}).open();
-	}
-
 	private stepMonth(months: number): void {
 		this.window = shiftMonth(this.window, months, this.plugin.settings.weekStart);
 		this.render();
@@ -447,18 +590,9 @@ function fixedRows(settings: SidebarCalendarSettings): number | null {
 	return weeks === 'month' ? null : weeks;
 }
 
-/** Why there is no kind to add an entry to, and what to do about it. */
-function noKindsMessage(template: TemplateHeadings, m: MessageStrings): string {
-	switch (template.status) {
-		case 'off':
-			return m.coreOffAdd;
-		case 'no-template':
-			return m.noKindsNoTemplate;
-		case 'missing':
-			return m.noKindsTemplateMissing(template.path);
-		case 'ok':
-			return m.noKindsAllOff;
-	}
+/** The kind of control a `data-focus` key names: `day:`, `entry:`, `nav:` and so on. */
+function focusKind(key: string): string {
+	return key.slice(0, key.indexOf(':') + 1);
 }
 
 /** Obsidian sets moment's locale to the app language. */

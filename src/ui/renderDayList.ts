@@ -3,7 +3,7 @@ import type { DayKey } from '../date/dayKey';
 import type { DayListStrings } from '../i18n';
 import { LIST_SORTS, ListSort } from '../data/sortEntries';
 import type { CalendarEvent } from '../types';
-import { formatLongDay, formatRange } from './renderMonth';
+import { formatLongDay, formatRange, KindPaint } from './renderMonth';
 
 export interface DayListModel {
 	day: DayKey;
@@ -19,12 +19,13 @@ export interface DayListModel {
 	touch: boolean;
 	strings: DayListStrings;
 	locale: string;
-	colorFor: (event: CalendarEvent) => string | null;
+	paint: (event: CalendarEvent) => KindPaint;
 }
 
 export interface DayListHandlers {
-	onOpenEvent: (event: CalendarEvent, evt: MouseEvent) => void;
-	onEventMenu: (event: CalendarEvent, evt: MouseEvent) => void;
+	onOpenEvent: (event: CalendarEvent, evt: MouseEvent | KeyboardEvent) => void;
+	/** The entry's menu, at the pointer or, from the keyboard, at its row. */
+	onEventMenu: (event: CalendarEvent, at: MouseEvent | { x: number; y: number }) => void;
 	onToggleTask: (event: CalendarEvent, done: boolean) => void;
 	/**
 	 * A press on a row, which may become a drag onto a day of the calendar. `onMenu` opens the
@@ -42,8 +43,12 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 	const list = parent.createDiv({ cls: 'sidebar-calendar__day-list' });
 
 	const header = list.createDiv({ cls: 'sidebar-calendar__day-list-header' });
-	header.createDiv({ cls: 'sidebar-calendar__day-list-title', text: formatLongDay(model.day, model.locale) });
-	const sortButton = header.createDiv({ cls: 'clickable-icon', attr: { 'aria-label': model.strings.sortAndFilter } });
+	header.createDiv({
+		cls: 'sidebar-calendar__day-list-title',
+		text: formatLongDay(model.day, model.locale),
+		attr: { role: 'heading', 'aria-level': '2' },
+	});
+	const sortButton = header.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': model.strings.sortAndFilter, 'data-focus': 'list:sort' } });
 	setIcon(sortButton, 'arrow-up-down');
 	sortButton.addEventListener('click', (evt) => {
 		const menu = new Menu();
@@ -56,7 +61,9 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 		menu.addItem((item) =>
 			item.setTitle(model.strings.showCompleted).setChecked(model.showDone).onClick(() => handlers.onShowDone(!model.showDone)),
 		);
-		menu.showAtMouseEvent(evt);
+		// Enter or Space on the button clicks it with no pointer to open at.
+		if (evt.detail === 0) menu.showAtPosition(below(sortButton));
+		else menu.showAtMouseEvent(evt);
 	});
 
 	// A day with nothing to list says how to add to it, the one place a gesture can be taught.
@@ -66,13 +73,34 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 	renderGroup(list, model.strings.events, model.events.filter((event) => event.onCalendar), model, handlers);
 	renderGroup(list, model.strings.todos, model.events.filter((event) => !event.onCalendar), model, handlers);
 	if (model.overdue.length > 0) {
-		list.createDiv({ cls: 'sidebar-calendar__day-list-group mod-overdue', text: model.strings.overdue });
-		renderItems(list, model.overdue, model, handlers, true);
+		const heading = list.createDiv({ cls: 'sidebar-calendar__day-list-group mod-overdue', text: model.strings.overdue, attr: { id: groupId() } });
+		renderItems(list, heading.id, model.overdue, model, handlers, true);
 		if (model.moreOverdue > 0) {
-			const more = list.createDiv({ cls: 'sidebar-calendar__day-list-more', text: model.strings.moreOverdue(model.moreOverdue) });
+			const more = list.createEl('button', { cls: 'clickable-icon sidebar-calendar__day-list-more', attr: { 'data-focus': 'list:more' } });
+			setIcon(more.createSpan({ cls: 'sidebar-calendar__day-list-more-icon' }), 'chevron-down');
+			more.createSpan({ text: model.strings.moreOverdue(model.moreOverdue) });
 			more.addEventListener('click', handlers.onShowAllOverdue);
 		}
 	}
+	list.addEventListener('keydown', (evt) => stepRows(list, evt));
+}
+
+/** Where a menu opened from the keyboard goes: under the start of `el`. */
+function below(el: HTMLElement): { x: number; y: number } {
+	const rect = el.getBoundingClientRect();
+	return { x: rect.left, y: rect.bottom };
+}
+
+/** The up and down arrows move the focus from row to row, across the groups. */
+function stepRows(list: HTMLElement, evt: KeyboardEvent): void {
+	const step = evt.key === 'ArrowDown' ? 1 : evt.key === 'ArrowUp' ? -1 : 0;
+	if (step === 0) return;
+	const rows = Array.from(list.querySelectorAll<HTMLElement>('.sidebar-calendar__event-item'));
+	const at = rows.indexOf(evt.target as HTMLElement);
+	const next = at < 0 ? undefined : rows[at + step];
+	if (!next) return;
+	evt.preventDefault();
+	next.focus();
 }
 
 /** A group's heading and rows; nothing for an empty group. */
@@ -84,34 +112,56 @@ function renderGroup(
 	handlers: DayListHandlers,
 ): void {
 	if (events.length === 0) return;
-	list.createDiv({ cls: 'sidebar-calendar__day-list-group', text: label });
-	renderItems(list, events, model, handlers, false);
+	const heading = list.createDiv({ cls: 'sidebar-calendar__day-list-group', text: label, attr: { id: groupId() } });
+	renderItems(list, heading.id, events, model, handlers, false);
+}
+
+/** Tells the groups' headings apart, so each list of rows is named by its own. */
+let groups = 0;
+
+function groupId(): string {
+	return `sidebar-calendar-group-${++groups}`;
 }
 
 /**
- * A task has a box to check it with, an event too; a plain item has its color. A click opens the
- * entry and the menu has the rest, so nothing checks an entry but its box or "Mark done".
- * `overdue` rows show their day and a button that moves them to today.
+ * A task has a box to check it with, a round one for a to-do and a square one for an event; a
+ * plain item has its color. A click opens the entry and the menu has the rest, so nothing checks
+ * an entry but its box or "Mark done". `overdue` rows show their day and a button that moves them
+ * to today.
+ *
+ * Each row is one stop for the Tab key and is read out as its title, state and dates: Enter opens
+ * it, Space checks it, and the menu key or Shift+F10 opens its menu. Its box is for the pointer.
+ * The rows are named by the group heading `headingId`. The words for screen readers are hidden
+ * text, not `aria-label`, which Obsidian shows as a tooltip on hover.
  */
 function renderItems(
 	list: HTMLElement,
+	headingId: string,
 	events: readonly CalendarEvent[],
 	model: DayListModel,
 	handlers: DayListHandlers,
 	overdue: boolean,
 ): void {
+	const group = list.createDiv({ cls: 'sidebar-calendar__day-list-items', attr: { role: 'list', 'aria-labelledby': headingId } });
 	for (const event of events) {
-		const item = list.createDiv({ cls: 'sidebar-calendar__event-item', attr: { 'data-event': event.id } });
+		const range = overdue || event.start !== event.end ? formatRange(event.start, event.end, model.locale) : null;
+		const state = event.task === null ? null : event.task === 'done' ? model.strings.done : model.strings.notDone;
+		const item = group.createDiv({
+			cls: 'sidebar-calendar__event-item',
+			attr: {
+				'data-event': event.id,
+				'data-focus': `entry:${event.id}`,
+				role: 'listitem',
+				tabindex: '0',
+			},
+		});
 		if (event.task === 'done') item.addClass('is-done');
-		const color = model.colorFor(event);
-		if (color) item.setCssProps({ '--sidebar-calendar-bar-color': color });
+		item.setCssProps(model.paint(event));
 		if (event.task === null) {
 			item.createSpan({ cls: 'sidebar-calendar__event-swatch' });
 		} else {
-			const check = item.createSpan({
-				cls: 'sidebar-calendar__event-check',
-				attr: { role: 'checkbox', 'aria-checked': String(event.task === 'done'), 'aria-label': event.title },
-			});
+			const check = item.createSpan({ cls: 'sidebar-calendar__event-check', attr: { 'aria-hidden': 'true' } });
+			if (event.onCalendar) check.addClass('is-event');
 			setIcon(check, 'check');
 			check.addEventListener('click', (evt) => {
 				evt.stopPropagation();
@@ -122,13 +172,29 @@ function renderItems(
 
 		const text = item.createDiv({ cls: 'sidebar-calendar__event-text' });
 		text.createDiv({ cls: 'sidebar-calendar__event-title', text: event.title });
+		if (state !== null) text.createSpan({ cls: 'sidebar-calendar__sr-only', text: `, ${state}` });
 		// The list's header names the day, so only an entry that runs longer, or is late, shows its dates.
-		if (overdue || event.start !== event.end) {
-			text.createDiv({ cls: 'sidebar-calendar__event-range', text: formatRange(event.start, event.end, model.locale) });
-		}
+		if (range !== null) text.createDiv({ cls: 'sidebar-calendar__event-range', text: range });
 		item.addEventListener('click', (evt) => handlers.onOpenEvent(event, evt));
+		item.addEventListener('keydown', (evt) => {
+			if (evt.target !== item) return;
+			if (evt.key === 'Enter') {
+				evt.preventDefault();
+				handlers.onOpenEvent(event, evt);
+			} else if (evt.key === ' ') {
+				evt.preventDefault();
+				if (event.task !== null) handlers.onToggleTask(event, event.task !== 'done');
+			} else if (evt.key === 'F10' && evt.shiftKey) {
+				// Windows and Linux would also fire `contextmenu` for it; macOS fires nothing.
+				evt.preventDefault();
+				handlers.onEventMenu(event, below(item));
+			}
+		});
 		if (overdue) {
-			const toToday = item.createDiv({ cls: 'clickable-icon sidebar-calendar__event-action', attr: { 'aria-label': model.strings.moveToToday } });
+			const toToday = item.createEl('button', {
+				cls: 'clickable-icon sidebar-calendar__event-action',
+				attr: { 'aria-label': model.strings.moveToToday, 'data-focus': `move:${event.id}` },
+			});
 			setIcon(toToday, 'arrow-down-to-line');
 			toToday.addEventListener('click', (evt) => {
 				evt.stopPropagation();
