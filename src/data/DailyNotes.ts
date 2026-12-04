@@ -1,5 +1,6 @@
 import { App, moment, normalizePath, TAbstractFile, TFile, TFolder } from 'obsidian';
 import { DayKey, parseDayKey } from '../date/dayKey';
+import { errorText, LocalizedError } from '../i18n';
 import { basenameDate, dailyNoteDate, dailyNoteName, dailyNotePath, fillDailyTemplate, isLocaleDependent, namesDay, normalizeVaultPath } from './dailyNotePath';
 import { TemplateSubheading, templateH1s, templateSubheadings } from './parseSchedule';
 
@@ -442,12 +443,11 @@ export class DailyNotes {
 		const index = this.noteIndex(options);
 		const stray = index.strays.get(day)?.[0] ?? this.otherLocaleNote(day, options, index);
 		if (stray) {
-			throw new Error(`${stray.path} seems to be the daily note of ${day}, but its name does not match the date format "${options.format}" in the language Obsidian uses now, so no second note was made. Rename it, or set the format back in Settings → Daily notes.`);
+			throw new LocalizedError((m) => m.strayNote(stray.path, day, options.format));
 		}
 		const missing = this.folderMissing(options);
 		if (missing && missing.caseVariant === null) {
-			const elsewhere = missing.elsewhere === null ? '' : ` Notes named like daily notes are in "${missing.elsewhere || '/'}".`;
-			throw new Error(`the daily notes folder "${missing.folder}" does not exist, so no note was made.${elsewhere} Fix the folder in Settings → Daily notes, or create "${missing.folder}".`);
+			throw new LocalizedError((m) => m.folderMissing(missing.folder, missing.elsewhere));
 		}
 		const created = this.create(day, path, options).finally(() => this.creating.delete(path));
 		this.creating.set(path, created);
@@ -466,7 +466,8 @@ export class DailyNotes {
 			// Sync, the core plugin or another add may have created it since the lookup.
 			const existing = this.lookup(target, true);
 			if (existing instanceof TFile) return existing;
-			throw new Error(`Could not create ${target}: ${errorText(err)}`);
+			const error = errorText(err);
+			throw new LocalizedError((m) => m.createFailed(target, error));
 		}
 	}
 
@@ -485,10 +486,11 @@ export class DailyNotes {
 					await this.app.vault.createFolder(next);
 				} catch (err) {
 					node = this.lookup(next, true);
-					if (!(node instanceof TFolder)) throw new Error(`Could not create the folder ${next}: ${errorText(err)}`);
+					const error = errorText(err);
+					if (!(node instanceof TFolder)) throw new LocalizedError((m) => m.createFolderFailed(next, error));
 				}
 			}
-			if (node && !(node instanceof TFolder)) throw new Error(`Could not create the folder ${next}: a file has that name`);
+			if (node && !(node instanceof TFolder)) throw new LocalizedError((m) => m.folderIsFile(next));
 			current = node?.path ?? next;
 		}
 		return current;
@@ -505,12 +507,13 @@ export class DailyNotes {
 		let template = '';
 		if (options.template) {
 			const file = this.templateFile(options.template);
-			const fix = `so no daily note was made for ${day}. Fix the template in Settings → Daily notes.`;
-			if (!file) throw new Error(`the daily notes template "${options.template}" was not found, ${fix}`);
+			const path = options.template;
+			if (!file) throw new LocalizedError((m) => m.templateNotFound(path, day));
 			try {
 				template = await this.app.vault.read(file);
 			} catch (err) {
-				throw new Error(`the daily notes template "${file.path}" could not be read (${errorText(err)}), ${fix}`);
+				const error = errorText(err);
+				throw new LocalizedError((m) => m.templateUnreadable(file.path, error, day));
 			}
 		}
 		// `{{date}}` and `{{date:FORMAT}}` give the note's own date. The core plugin gives the current
@@ -561,8 +564,4 @@ function mostCommonFolder(files: readonly TFile[]): string | null {
 	let best: string | null = null;
 	for (const [folder, count] of counts) if (best === null || count > (counts.get(best) ?? 0)) best = folder;
 	return best;
-}
-
-export function errorText(err: unknown): string {
-	return err instanceof Error ? err.message : String(err);
 }

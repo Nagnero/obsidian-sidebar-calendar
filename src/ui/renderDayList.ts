@@ -5,13 +5,6 @@ import { LIST_SORTS, ListSort } from '../data/sortEntries';
 import type { CalendarEvent } from '../types';
 import { formatLongDay, formatRange } from './renderMonth';
 
-const SORT_LABELS: Record<ListSort, string> = {
-	start: 'Start date',
-	note: 'Note order',
-	unchecked: 'Unchecked first',
-	kind: 'Category',
-};
-
 const DOUBLE_CLICK_MS = 250;
 
 export interface DayListModel {
@@ -49,18 +42,18 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 
 	const header = list.createDiv({ cls: 'sidebar-calendar__day-list-header' });
 	header.createDiv({ cls: 'sidebar-calendar__day-list-title', text: formatLongDay(model.day, model.locale) });
-	const sortButton = header.createDiv({ cls: 'clickable-icon', attr: { 'aria-label': 'Sort and filter' } });
+	const sortButton = header.createDiv({ cls: 'clickable-icon', attr: { 'aria-label': model.strings.sortAndFilter } });
 	setIcon(sortButton, 'arrow-up-down');
 	sortButton.addEventListener('click', (evt) => {
 		const menu = new Menu();
 		for (const sort of LIST_SORTS) {
 			menu.addItem((item) =>
-				item.setTitle(SORT_LABELS[sort]).setChecked(sort === model.sort).onClick(() => handlers.onSort(sort)),
+				item.setTitle(model.strings.sorts[sort]).setChecked(sort === model.sort).onClick(() => handlers.onSort(sort)),
 			);
 		}
 		menu.addSeparator();
 		menu.addItem((item) =>
-			item.setTitle('Show completed').setChecked(model.showDone).onClick(() => handlers.onShowDone(!model.showDone)),
+			item.setTitle(model.strings.showCompleted).setChecked(model.showDone).onClick(() => handlers.onShowDone(!model.showDone)),
 		);
 		menu.showAtMouseEvent(evt);
 	});

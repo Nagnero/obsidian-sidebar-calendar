@@ -8,6 +8,7 @@ import type * as Mock from './helpers/obsidian-mock';
 register('./helpers/obsidian-hooks.ts', import.meta.url);
 const { mockApp, moment, notices, TFile } = (await import('obsidian')) as unknown as typeof Mock;
 const { DailyNotes } = await import('../src/data/DailyNotes');
+const { errorText, MESSAGE_STRINGS } = await import('../src/i18n');
 const { confirmFormat, previousFormat } = await import('../src/settingsData');
 
 type Setup = Parameters<typeof mockApp>[0];
@@ -178,6 +179,10 @@ test('a new note is filled from the template', async () => {
 test('like the core plugin, no note is created while the template cannot be found or read, and the error says where to fix it', async () => {
 	const missing = setup({ files: {}, folders: ['Daily'], daily: { folder: 'Daily', template: 'T/Gone' } });
 	await assert.rejects(missing.notes.noteFor('2026-10-15'), /template "T\/Gone" was not found, so no daily note was made for 2026-10-15\. Fix the template in Settings → Daily notes/);
+	await assert.rejects(missing.notes.noteFor('2026-10-15'), (err) => {
+		assert.equal(errorText(err, MESSAGE_STRINGS.ko), '일일 노트 템플릿 "T/Gone"을(를) 찾을 수 없어 2026-10-15 일일 노트를 만들지 않았습니다. 설정 → 일일 노트에서 템플릿을 고치세요.');
+		return true;
+	}, 'said in Korean when shown in Korean');
 	assert.deepEqual(missing.log, []);
 
 	const nested = setup({ files: {}, folders: ['Daily'], daily: { folder: 'Daily', format: 'YYYY/YYYY-MM-DD', template: 'T/Gone' } });

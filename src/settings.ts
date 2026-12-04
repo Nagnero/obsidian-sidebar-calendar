@@ -42,6 +42,7 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 					if (!isSettingsLanguage(value)) return;
 					settings.settingsLanguage = value;
 					await plugin.saveSettings();
+					plugin.applyLanguage();
 					this.display();
 				});
 			});

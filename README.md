@@ -66,7 +66,7 @@ Each top-level heading of the template (an H1 like `# Work`) is a **category**. 
 
 ### Add an entry
 
-Drag across days, or double-click one. Pick a category and **Event** or **To do**, type a title, and press Enter. A daily note that does not exist yet is created from your template. In the template, `{{date}}` and `{{date:FORMAT}}` give that note's own date (the core plugin gives the current date, which is the same for the only note it creates, today's).
+Drag across days, or double-click one. Pick a category and **Event** or **To do**, type a title, and press Enter or **Add**. A daily note that does not exist yet is created from your template. In the template, `{{date}}` and `{{date:FORMAT}}` give that note's own date (the core plugin gives the current date, which is the same for the only note it creates, today's).
 
 <img src="docs/images/add.png" width="560" alt="Adding an entry">
 
@@ -107,7 +107,7 @@ When today is selected, **Overdue** lists unchecked to-dos from earlier days. Th
 
 Settings → **Sidebar Calendar** is grouped the same way as below.
 
-- **Language (언어)** [default: Obsidian's language if it is Korean, otherwise English]: English or Korean, for the settings tab, the list under the calendar (except its sort menu) and the calendar's warnings. Menus, dialogs and notices are in English.
+- **Language (언어)** [default: Obsidian's language if it is Korean, otherwise English]: English or Korean, for the calendar, the list under it, menus, dialogs, notices, command names, the ribbon button and the settings tab. A change shows in an open calendar at once, and dates in the list and dialogs follow it too.
 
 **Daily notes**
 
@@ -209,7 +209,7 @@ The calendar finds your notes and categories through the core **Daily notes** se
 3. With the option left empty, daily notes go where the core plugin puts them: Obsidian's **Default location for new notes** (Settings → Files and links) when that is a folder that exists, otherwise the vault root. Since other notes share that place, only notes at exactly the path the format gives count there, not ones in its sub-folders; `Meetings/2026-12-03.md` is not a daily note then.
 4. Check **Date format**. Each note's file name must match it exactly, for example `2026-12-03` for `YYYY-MM-DD`. If the format contains day or month names (`ddd`, `MMMM`), the names must be in Obsidian's current language. Like the core plugin, the calendar does not read notes named in a previous format or in another language, but it counts them in a warning and refuses to add an entry to their day (with a notice naming the note), so that day never gets a second note. Set the format back, or rename those notes. Swapping `DD-MM-YYYY` and `MM-DD-YYYY` cannot be detected: old notes are then read as other dates, as in the core plugin.
 5. Check **Template file location**. If you moved or renamed the template, point this option at it again. While the template cannot be found, the calendar keeps using the categories it last read from it and shows a warning; nothing is deleted. No new daily note is created meanwhile, so adding an entry to a day without a note is refused with a notice.
-6. The calendar picks up changes to these settings within a couple of seconds. If it still looks stale, run the command **Reload events**.
+6. The calendar picks up changes to these settings within a couple of seconds. If it still looks stale, run the command **Reload entries**.
 
 ### An entry I added or changed did not appear, or a note was not written
 

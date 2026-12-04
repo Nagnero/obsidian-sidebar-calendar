@@ -1,5 +1,5 @@
 import { App, Modal } from 'obsidian';
-import { CALENDAR_STRINGS } from '../i18n';
+import type { CalendarStrings } from '../i18n';
 import { kindColorCss } from '../kindColor';
 import type { Kind } from '../settingsData';
 
@@ -12,6 +12,7 @@ import type { Kind } from '../settingsData';
 export class AddEntryModal extends Modal {
 	constructor(
 		app: App,
+		private t: CalendarStrings,
 		private range: string,
 		private kinds: readonly Kind[],
 		private kind: string,
@@ -26,12 +27,12 @@ export class AddEntryModal extends Modal {
 		const input = this.contentEl.createEl('input', {
 			type: 'text',
 			cls: 'sidebar-calendar__entry-input',
-			attr: { placeholder: 'Title' },
+			attr: { placeholder: this.t.titlePlaceholder },
 		});
 		const kindIndex = Math.max(0, this.kinds.findIndex((k) => k.name === this.kind));
 		// With no kind remembered yet, or one that is gone, the first is the one shown as chosen.
 		this.kind = this.kinds[kindIndex]?.name ?? this.kind;
-		buttonRow(this.contentEl, 'Category', this.kinds.map((kind) => ({
+		buttonRow(this.contentEl, this.t.category, this.kinds.map((kind) => ({
 			label: kind.name,
 			attr: { 'data-kind': kind.name },
 			color: kindColorCss(kind.color),
@@ -41,9 +42,9 @@ export class AddEntryModal extends Modal {
 		});
 
 		let onCalendar = true;
-		buttonRow(this.contentEl, 'Type', [
-			{ label: 'Event', attr: { 'data-type': 'event' } },
-			{ label: 'To do', attr: { 'data-type': 'todo' }, disabled: this.multiDay },
+		buttonRow(this.contentEl, this.t.type, [
+			{ label: this.t.event, attr: { 'data-type': 'event' } },
+			{ label: this.t.todo, attr: { 'data-type': 'todo' }, disabled: this.multiDay },
 		], 0, (i) => {
 			onCalendar = i === 0;
 			input.focus();
@@ -61,7 +62,7 @@ export class AddEntryModal extends Modal {
 			submit();
 		});
 		const buttons = this.contentEl.createDiv({ cls: 'modal-button-container' });
-		buttons.createEl('button', { cls: 'mod-cta', text: CALENDAR_STRINGS.en.add }).addEventListener('click', submit);
+		buttons.createEl('button', { cls: 'mod-cta', text: this.t.add }).addEventListener('click', submit);
 		input.focus();
 	}
 

@@ -1,7 +1,11 @@
 import type { DailyNotesIssue, TemplateHeadings } from './data/DailyNotes';
+import type { ListSort } from './data/sortEntries';
 import type { NamedColor } from './kindColor';
 
-/** Languages the settings tab can be shown in. The rest of the plugin is English only. */
+/**
+ * Languages the plugin speaks: its settings tab, the calendar, the list, menus, dialogs and
+ * notices. Kept under the name `settingsLanguage` in the saved settings, where it started.
+ */
 export const SETTINGS_LANGUAGES = ['en', 'ko'] as const;
 export type SettingsLanguage = (typeof SETTINGS_LANGUAGES)[number];
 
@@ -20,7 +24,7 @@ export interface Around {
 
 const en = {
 	language: 'Language (언어)',
-	languageDesc: 'For this settings tab and the list under the calendar.',
+	languageDesc: 'For the calendar, the list under it, menus, dialogs, notices and this settings tab.',
 	dailyNotesHeading: 'Daily notes',
 	template: 'Daily note template',
 	templateOk: (headings: number): Around => ({
@@ -86,7 +90,7 @@ export type SettingsStrings = typeof en;
 
 const ko: SettingsStrings = {
 	language: '언어 (Language)',
-	languageDesc: '이 설정 화면과 캘린더 아래 목록에 쓰는 언어입니다.',
+	languageDesc: '캘린더와 아래 목록, 메뉴, 대화 상자, 알림, 이 설정 화면에 쓰는 언어입니다.',
 	dailyNotesHeading: '일일 노트',
 	template: '일일 노트 템플릿',
 	templateOk: (headings) => ({
@@ -201,17 +205,36 @@ export const WARNING_STRINGS: Record<SettingsLanguage, WarningStrings> = {
 	},
 };
 
-/** Words of the list under the calendar that follow the language setting. */
+/** Words of the list under the calendar and its sort and filter menu. */
 export interface DayListStrings {
 	events: string;
 	none: string;
 	overdue: string;
 	moveToToday: string;
+	sortAndFilter: string;
+	sorts: Record<ListSort, string>;
+	showCompleted: string;
 }
 
 export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
-	en: { events: 'Events', none: 'None', overdue: 'Overdue', moveToToday: 'Move to today' },
-	ko: { events: '일정', none: '없음', overdue: '지난 할 일', moveToToday: '오늘로 옮기기' },
+	en: {
+		events: 'Events',
+		none: 'None',
+		overdue: 'Overdue',
+		moveToToday: 'Move to today',
+		sortAndFilter: 'Sort and filter',
+		sorts: { start: 'Start date', note: 'Note order', unchecked: 'Unchecked first', kind: 'Category' },
+		showCompleted: 'Show completed',
+	},
+	ko: {
+		events: '일정',
+		none: '없음',
+		overdue: '지난 할 일',
+		moveToToday: '오늘로 옮기기',
+		sortAndFilter: '정렬과 필터',
+		sorts: { start: '시작일순', note: '노트 순서', unchecked: '끝내지 않은 항목 먼저', kind: '분류순' },
+		showCompleted: '끝낸 항목 표시',
+	},
 };
 
 /**
@@ -255,17 +278,229 @@ export interface NavStrings {
 	next: string;
 }
 
-/**
- * Words of the calendar itself, its menus and its dialogs. English only for now: another
- * language adds an entry of the same shape.
- */
-export const CALENDAR_STRINGS = {
+/** Words of the calendar itself, its menus, its dialogs, its commands and its ribbon button. */
+export interface CalendarStrings {
+	viewTitle: string;
+	ribbon: string;
+	commandOpen: string;
+	commandReload: string;
+	month: NavStrings;
+	week: NavStrings;
+	changeDuration: string;
+	moveToDate: string;
+	titlePlaceholder: string;
+	category: string;
+	type: string;
+	event: string;
+	todo: string;
+	add: string;
+	days: string;
+	oneDayShorter: string;
+	oneDayLonger: string;
+	/** A preset chip's label: 1, 2 and 3 days, and 7 as a week. */
+	presetDays: (days: number) => string;
+	ends: string;
+	invalidDuration: string;
+	starts: string;
+	chooseDate: string;
+	cancel: string;
+	apply: string;
+	move: string;
+}
+
+export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 	en: {
-		month: { previous: 'Previous month', current: 'Current month', next: 'Next month' } satisfies NavStrings,
-		week: { previous: 'Previous week', current: 'This week', next: 'Next week' } satisfies NavStrings,
+		viewTitle: 'Sidebar calendar',
+		ribbon: 'Open sidebar calendar',
+		commandOpen: 'Open calendar',
+		commandReload: 'Reload entries',
+		month: { previous: 'Previous month', current: 'Current month', next: 'Next month' },
+		week: { previous: 'Previous week', current: 'This week', next: 'Next week' },
+		changeDuration: 'Change duration…',
+		moveToDate: 'Move to date…',
+		titlePlaceholder: 'Title',
+		category: 'Category',
+		type: 'Type',
+		event: 'Event',
+		todo: 'To do',
 		add: 'Add',
+		days: 'Days',
+		oneDayShorter: 'One day shorter',
+		oneDayLonger: 'One day longer',
+		presetDays: (days) => (days === 7 ? '1 week' : days === 1 ? '1 day' : `${days} days`),
+		ends: 'Ends',
+		invalidDuration: 'Enter a whole number of days, 1 or more, or an end date on or after the start.',
+		starts: 'Starts',
+		chooseDate: 'Choose a date.',
+		cancel: 'Cancel',
+		apply: 'Apply',
+		move: 'Move',
+	},
+	ko: {
+		viewTitle: '사이드바 캘린더',
+		ribbon: '사이드바 캘린더 열기',
+		commandOpen: '캘린더 열기',
+		commandReload: '일정 다시 읽기',
+		month: { previous: '이전 달', current: '이번 달', next: '다음 달' },
+		week: { previous: '이전 주', current: '이번 주', next: '다음 주' },
+		changeDuration: '기간 바꾸기…',
+		moveToDate: '다른 날짜로 옮기기…',
+		titlePlaceholder: '제목',
+		category: '분류',
+		type: '종류',
+		event: '일정',
+		todo: '할 일',
+		add: '추가',
+		days: '일수',
+		oneDayShorter: '하루 줄이기',
+		oneDayLonger: '하루 늘리기',
+		presetDays: (days) => (days === 7 ? '1주' : `${days}일`),
+		ends: '종료일',
+		invalidDuration: '1 이상의 일수를 입력하거나, 시작일과 같거나 그 뒤인 종료일을 고르세요.',
+		starts: '시작일',
+		chooseDate: '날짜를 고르세요.',
+		cancel: '취소',
+		apply: '적용',
+		move: '옮기기',
 	},
 };
+
+/** Text of the notices, and of the errors that end an edit and are shown in one. */
+export interface MessageStrings {
+	/** The "Reload entries" command's notice, after the plugin's name. */
+	summary: (entries: number, notes: number, kinds: readonly string[]) => string;
+	summaryCoreOff: string;
+	summaryNoKinds: string;
+	/** An edit that failed: `failure` says which, `reason` why. */
+	failed: (failure: string, reason: string) => string;
+	couldNotAdd: (title: string) => string;
+	couldNotMove: (title: string) => string;
+	couldNotChange: (title: string) => string;
+	changedBeforeMove: (title: string) => string;
+	coreOffMove: string;
+	coreOffAdd: string;
+	sameNote: (title: string) => string;
+	copiedTwice: (title: string, target: string, source: string) => string;
+	folderMoved: (path: string) => string;
+	templateMoved: (path: string) => string;
+	noKindsNoTemplate: string;
+	noKindsTemplateMissing: (path: string) => string;
+	noKindsAllOff: string;
+	strayNote: (path: string, day: string, format: string) => string;
+	folderMissing: (folder: string, elsewhere: string | null) => string;
+	createFailed: (path: string, error: string) => string;
+	createFolderFailed: (path: string, error: string) => string;
+	folderIsFile: (path: string) => string;
+	templateNotFound: (path: string, day: string) => string;
+	templateUnreadable: (path: string, error: string, day: string) => string;
+	noteNotFound: (path: string) => string;
+	noteChanged: (path: string) => string;
+	unclosedCodeBlock: (path: string) => string;
+	unclosedFrontmatter: (path: string) => string;
+}
+
+export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
+	en: {
+		summary: (entries, notes, kinds) =>
+			`${entries} ${entries === 1 ? 'entry' : 'entries'} in ${notes} daily ${notes === 1 ? 'note' : 'notes'} under ${kinds.map((k) => `"# ${k}"`).join(', ')}.`,
+		summaryCoreOff: 'Turn on the core Daily notes plugin to read entries.',
+		summaryNoKinds: 'No categories. Add a top-level heading (# …) to the daily note template.',
+		failed: (failure, reason) => `${failure}: ${reason}`,
+		couldNotAdd: (title) => `Could not add "${title}"`,
+		couldNotMove: (title) => `Could not move "${title}"`,
+		couldNotChange: (title) => `Could not change "${title}"`,
+		changedBeforeMove: (title) => `"${title}" changed before it could be moved. Try again.`,
+		coreOffMove: 'Turn on the core Daily notes plugin to move entries.',
+		coreOffAdd: 'Turn on the core Daily notes plugin to add entries.',
+		sameNote: (title) => `"${title}" stays where it is: with this daily note format, one note holds both dates.`,
+		copiedTwice: (title, target, source) =>
+			`"${title}" was copied to ${target}, but ${source} changed meanwhile, so it is still there too. Remove one of them.`,
+		folderMoved: (path) => `The daily notes folder moved to "${path}". Update the folder in Settings → Daily notes so the calendar finds the notes there.`,
+		templateMoved: (path) => `The daily notes template moved to "${path}". Update the template in Settings → Daily notes.`,
+		noKindsNoTemplate: 'Set a template in Settings → Daily notes. Its top-level headings (# …) are the categories you add entries to.',
+		noKindsTemplateMissing: (path) => `The daily notes template "${path}" was not found. Fix it in Settings → Daily notes.`,
+		noKindsAllOff: 'Add a top-level heading (# …) to the daily note template, or turn a category on in the Sidebar Calendar settings.',
+		strayNote: (path, day, format) =>
+			`${path} seems to be the daily note of ${day}, but its name does not match the date format "${format}" in the language Obsidian uses now, so no second note was made. Rename it, or set the format back in Settings → Daily notes.`,
+		folderMissing: (folder, elsewhere) =>
+			`the daily notes folder "${folder}" does not exist, so no note was made.${elsewhere === null ? '' : ` Notes named like daily notes are in "${elsewhere || '/'}".`} Fix the folder in Settings → Daily notes, or create "${folder}".`,
+		createFailed: (path, error) => `Could not create ${path}: ${error}`,
+		createFolderFailed: (path, error) => `Could not create the folder ${path}: ${error}`,
+		folderIsFile: (path) => `Could not create the folder ${path}: a file has that name`,
+		templateNotFound: (path, day) =>
+			`the daily notes template "${path}" was not found, so no daily note was made for ${day}. Fix the template in Settings → Daily notes.`,
+		templateUnreadable: (path, error, day) =>
+			`the daily notes template "${path}" could not be read (${error}), so no daily note was made for ${day}. Fix the template in Settings → Daily notes.`,
+		noteNotFound: (path) => `${path} was not found`,
+		noteChanged: (path) => `${path} changed since the calendar showed it. Try again.`,
+		unclosedCodeBlock: (path) => `${path} has an unclosed code block (\`\`\`); close it and try again`,
+		unclosedFrontmatter: (path) => `${path} has unclosed frontmatter (---); close it and try again`,
+	},
+	ko: {
+		summary: (entries, notes, kinds) =>
+			`일일 노트 ${notes}개에서 일정 ${entries}개를 읽었습니다(분류: ${kinds.map((k) => `"# ${k}"`).join(', ')}).`,
+		summaryCoreOff: "일정을 읽으려면 코어 플러그인 '일일 노트'를 켜세요.",
+		summaryNoKinds: '분류가 없습니다. 일일 노트 템플릿에 최상위 제목(# …)을 추가하세요.',
+		failed: (failure, reason) => `${failure}: ${reason}`,
+		couldNotAdd: (title) => `"${title}"을(를) 추가하지 못했습니다`,
+		couldNotMove: (title) => `"${title}"을(를) 옮기지 못했습니다`,
+		couldNotChange: (title) => `"${title}"을(를) 바꾸지 못했습니다`,
+		changedBeforeMove: (title) => `옮기기 전에 "${title}"이(가) 바뀌었습니다. 다시 시도하세요.`,
+		coreOffMove: "일정을 옮기려면 코어 플러그인 '일일 노트'를 켜세요.",
+		coreOffAdd: "일정을 추가하려면 코어 플러그인 '일일 노트'를 켜세요.",
+		sameNote: (title) => `"${title}"은(는) 그대로 둡니다. 지금 날짜 형식에서는 두 날짜가 같은 노트에 들어갑니다.`,
+		copiedTwice: (title, target, source) =>
+			`"${title}"을(를) ${target}에 복사했지만 그사이 ${source}이(가) 바뀌어 원래 자리에도 남아 있습니다. 둘 중 하나를 지우세요.`,
+		folderMoved: (path) => `일일 노트 폴더가 "${path}"(으)로 옮겨졌습니다. 캘린더가 노트를 찾을 수 있도록 설정 → 일일 노트에서 폴더를 바꾸세요.`,
+		templateMoved: (path) => `일일 노트 템플릿이 "${path}"(으)로 옮겨졌습니다. 설정 → 일일 노트에서 템플릿을 바꾸세요.`,
+		noKindsNoTemplate: '설정 → 일일 노트에서 템플릿을 지정하세요. 템플릿의 최상위 제목(# …)이 일정을 추가할 분류가 됩니다.',
+		noKindsTemplateMissing: (path) => `일일 노트 템플릿 "${path}"을(를) 찾을 수 없습니다. 설정 → 일일 노트에서 고치세요.`,
+		noKindsAllOff: '일일 노트 템플릿에 최상위 제목(# …)을 추가하거나, Sidebar Calendar 설정에서 분류를 켜세요.',
+		strayNote: (path, day, format) =>
+			`${path}이(가) ${day}의 일일 노트로 보이지만, 이름이 지금 Obsidian 언어의 날짜 형식 "${format}"과(와) 맞지 않아 노트를 새로 만들지 않았습니다. 노트 이름을 바꾸거나, 설정 → 일일 노트에서 형식을 되돌리세요.`,
+		folderMissing: (folder, elsewhere) =>
+			`일일 노트 폴더 "${folder}"이(가) 없어 노트를 만들지 않았습니다.${elsewhere === null ? '' : ` 일일 노트 이름의 노트는 "${elsewhere || '/'}"에 있습니다.`} 설정 → 일일 노트에서 폴더를 고치거나 "${folder}" 폴더를 만드세요.`,
+		createFailed: (path, error) => `${path}을(를) 만들지 못했습니다: ${error}`,
+		createFolderFailed: (path, error) => `폴더 ${path}을(를) 만들지 못했습니다: ${error}`,
+		folderIsFile: (path) => `폴더 ${path}을(를) 만들지 못했습니다: 같은 이름의 파일이 있습니다`,
+		templateNotFound: (path, day) =>
+			`일일 노트 템플릿 "${path}"을(를) 찾을 수 없어 ${day} 일일 노트를 만들지 않았습니다. 설정 → 일일 노트에서 템플릿을 고치세요.`,
+		templateUnreadable: (path, error, day) =>
+			`일일 노트 템플릿 "${path}"을(를) 읽지 못해(${error}) ${day} 일일 노트를 만들지 않았습니다. 설정 → 일일 노트에서 템플릿을 고치세요.`,
+		noteNotFound: (path) => `${path}을(를) 찾을 수 없습니다`,
+		noteChanged: (path) => `캘린더에 표시된 뒤 ${path}이(가) 바뀌었습니다. 다시 시도하세요.`,
+		unclosedCodeBlock: (path) => `${path}에 닫히지 않은 코드 블록(\`\`\`)이 있습니다. 닫은 뒤 다시 시도하세요`,
+		unclosedFrontmatter: (path) => `${path}에 닫히지 않은 프런트매터(---)가 있습니다. 닫은 뒤 다시 시도하세요`,
+	},
+};
+
+/** Text in some language, picked when it is shown: a notice says it in the language set then. */
+export type Say = (m: MessageStrings) => string;
+
+/**
+ * An error whose message is said in the language of whoever shows it. `message` is the English,
+ * for the console and for code that does not translate.
+ */
+export class LocalizedError extends Error {
+	constructor(readonly say: Say) {
+		super(say(MESSAGE_STRINGS.en));
+	}
+}
+
+/** `err`'s message in `m`'s language when it has one, else as it came (an error from Obsidian or the OS). */
+export function errorText(err: unknown, m: MessageStrings = MESSAGE_STRINGS.en): string {
+	if (err instanceof LocalizedError) return err.say(m);
+	return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * The locale dates are written in next to text in `language`: Obsidian's own when it is a form of
+ * that language (keeping `en-GB` day-month order), else the language itself, so a Korean list
+ * never shows English weekdays or the other way round.
+ */
+export function dateLocale(language: SettingsLanguage, appLocale: string): string {
+	return appLocale.toLowerCase().split(/[-_]/)[0] === language ? appLocale : language;
+}
 
 /** The settings language to start with: Obsidian's own when the plugin has it, else English. */
 export function defaultSettingsLanguage(appLocale: string): SettingsLanguage {
