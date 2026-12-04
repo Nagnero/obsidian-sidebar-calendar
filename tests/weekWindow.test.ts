@@ -6,6 +6,7 @@ import {
 	drawnRows,
 	monthWindow,
 	resizeWindow,
+	restartWeeks,
 	revealDay,
 	shiftMonth,
 	slideWindow,
@@ -170,4 +171,14 @@ test('weeks shown a few at a time slide only as far as the focus goes', () => {
 	assert.deepEqual(windowShowing(two, 2, '2027-01-04', true, 0), { top: '2026-12-27', rows: 2 }, 'a month on');
 	const compact = { ...monthWindow(2026, 12, 0), top: '2026-11-29' };
 	assert.deepEqual(windowShowing(compact, 1, '2026-12-07', true, 0), { ...compact, top: '2026-12-06' }, 'the one-week view shows the day\'s week');
+});
+
+test('a changed week start keeps the month whole and the shown week in view', () => {
+	const december = restartWeeks(monthWindow(2026, 12, 0), true, 1);
+	assert.deepEqual(windowMonth(december), { year: 2026, month: 12 });
+	assert.ok(windowWeeks(december).flat().includes('2026-12-31'));
+	const oneWeek = restartWeeks(windowOf('2026-12-04', 1, false, 0), false, 1);
+	assert.ok(windowWeeks(oneWeek).flat().includes('2026-12-04'));
+	const same = monthWindow(2026, 12, 1);
+	assert.equal(restartWeeks(same, true, 1), same);
 });

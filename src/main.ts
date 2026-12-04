@@ -1,5 +1,5 @@
 import { EditorView } from '@codemirror/view';
-import { debounce, Menu, moment, Notice, Plugin, TAbstractFile, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
+import { debounce, Menu, moment, Notice, Platform, Plugin, TAbstractFile, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
 import { VIEW_TYPE_SIDEBAR_CALENDAR } from './constants';
 import { sanitizeSettings, SidebarCalendarSettings, SidebarCalendarSettingTab } from './settings';
 import { activeKinds, confirmFormat, Kind, kindsTemplate, previousFormat, reconcileKinds } from './settingsData';
@@ -362,7 +362,9 @@ export default class SidebarCalendarPlugin extends Plugin {
 			const removed = await rewriteNote(this.app, entry.path, (text) => take(text)?.text ?? null);
 			const m = this.messages();
 			const range = formatRange(to, addDays(to, diffDays(entry.start, entry.end)), this.dateLocale());
-			new Notice(removed ? m.moved(entry.title, range) : m.copiedTwice(entry.title, targetPath, entry.path));
+			// On a phone a notice lies over the calendar's header buttons, so the one that only confirms goes quickly.
+			if (removed) new Notice(m.moved(entry.title, range), Platform.isPhone ? 1500 : undefined);
+			else new Notice(m.copiedTwice(entry.title, targetPath, entry.path));
 		});
 	}
 

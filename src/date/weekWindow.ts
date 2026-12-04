@@ -22,6 +22,18 @@ export function monthWindow(year: number, month: number, weekStart: Weekday): We
 	return { top, rows: diffDays(top, lastRow) / 7 + 1 };
 }
 
+/**
+ * `window` for weeks that now start on `weekStart`. A whole month is laid out again, so it keeps
+ * all its days; other windows start with the week holding the old top week's middle day, which
+ * keeps most of what was in view. A window already on that week start is returned as it is.
+ */
+export function restartWeeks(window: WeekWindow, wholeMonth: boolean, weekStart: Weekday): WeekWindow {
+	if (startOfWeek(window.top, weekStart) === window.top) return window;
+	if (!wholeMonth) return { ...window, top: startOfWeek(addDays(window.top, 3), weekStart) };
+	const { year, month } = windowMonth(window);
+	return monthWindow(year, month, weekStart);
+}
+
 /** The window's weeks, 7 days each. */
 export function windowWeeks({ top, rows }: WeekWindow): DayKey[][] {
 	return Array.from({ length: rows }, (_, w) => Array.from({ length: 7 }, (_, d) => addDays(top, w * 7 + d)));

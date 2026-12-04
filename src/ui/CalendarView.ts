@@ -6,6 +6,7 @@ import {
 	drawnRows,
 	monthWindow,
 	resizeWindow,
+	restartWeeks,
 	revealDay,
 	shiftMonth,
 	slideWindow,
@@ -226,7 +227,7 @@ export class CalendarView extends ItemView {
 		}
 		const byWeek = this.byWeek();
 		// A changed week start would leave the window starting mid-week.
-		this.window = { ...this.window, top: startOfWeek(this.window.top, settings.weekStart) };
+		this.window = restartWeeks(this.window, fixed === null && !this.compact, settings.weekStart);
 		const { year, month } = windowMonth(this.window);
 		// One or two rows leave a drag nowhere to go, so a drag under way gets the weeks after them
 		// too; they open below the rows, which stay under the pointer.
