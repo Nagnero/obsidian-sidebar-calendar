@@ -50,7 +50,7 @@ Each feature file starts with an H1 title and one paragraph of user-visible beha
 ## Features
 
 - [One-day events](./one-day-events.md) (`c-*`) covers short bars for single-day entries and which list items count as entries.
-- [Multi-day event bars](./multi-day-bars.md) (`d-*`) covers bars split across weeks, lane stacking, `+N` overflow, and hiding one-day entries.
+- [Multi-day event bars](./multi-day-bars.md) (`d-*`) covers bars split across weeks, lane stacking, and `+N` overflow.
 - [Category colors and settings](./kind-colors.md) (`e-*`) covers category colors and the color popover, the template status line, turning categories on and off, and categories following template edits.
 - [Tooltips and day list](./tooltips-day-list.md) (`f-*`) covers bar tooltips, the selected day's list, done entries (plain bars, struck-through list items, hiding them), and opening an entry at its line.
 - [Daily notes](./daily-notes.md) (`g-*`) covers note dots, open-task rings, opening an existing daily note, and the absence of an open or create button.
@@ -61,7 +61,7 @@ Each feature file starts with an H1 title and one paragraph of user-visible beha
 - [Titled bars](./titled-bars.md) (`m-*`) covers chips with the entry's title at narrow and wide widths, light and dark, events on chips, and the line style.
 - [Day list groups and tasks](./day-list-tasks.md) (`n-*`) covers the Events and To do groups, dates, the to-do circle, double-click toggling, and the plain-items setting.
 - [Moving entries](./move-entries.md) (`p-*`) covers dragging bars and day-list rows to another day, **Move to date…**, and which menu items events and to-dos get.
-- [One-week view](./compact-week.md) (`o-*`) covers the one-week calendar in a short pane and moving it a week per wheel gesture.
+- [One-week view and weeks shown](./compact-week.md) (`o-*`) covers the one-week calendar in a short pane, moving it a week per wheel gesture, and a set number of weeks that never folds.
 - [Changing an entry's duration](./change-duration.md) (`k-*`) covers dragging a bar's end handle, and **Change duration…** in the context menu of bars, day-list items and entry lines in the editor, its dialog, and the open-editor and closed-note write paths.
 
 Not mapped yet: month navigation, week start setting, day rollover. Auto refresh is exercised only through `f-done` (a file edited on disk, and a checkbox clicked in the editor with `task-latency`) `h-*` and `k-*` (files the plugin writes, and an edit through the open editor).

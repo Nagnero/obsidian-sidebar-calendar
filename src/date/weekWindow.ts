@@ -6,6 +6,9 @@ export interface WeekWindow {
 	rows: number;
 }
 
+/** Rows a drag under way shows at least, so a view of one or two weeks leaves it somewhere to go. */
+export const DRAG_ROWS = 3;
+
 /** The first day of the week holding `day`, for weeks starting on `weekStart`. */
 export function startOfWeek(day: DayKey, weekStart: Weekday): DayKey {
 	return addDays(day, -((dayOfWeek(day) - weekStart + 7) % 7));
@@ -30,4 +33,55 @@ export function windowWeeks({ top, rows }: WeekWindow): DayKey[][] {
  */
 export function windowMonth({ top }: WeekWindow): { year: number; month: number } {
 	return yearMonth(addDays(top, 6));
+}
+
+/**
+ * The window showing `day`: `fixed` rows from its week, or else its month's own rows, with `day`'s
+ * week on top in the one-week view (`compact`).
+ */
+export function windowOf(day: DayKey, fixed: number | null, compact: boolean, weekStart: Weekday): WeekWindow {
+	const top = startOfWeek(day, weekStart);
+	if (fixed !== null) return { top, rows: fixed };
+	const { year, month } = yearMonth(day);
+	const window = monthWindow(year, month, weekStart);
+	return compact ? { ...window, top } : window;
+}
+
+/**
+ * The window after the weeks shown change from `from` to `to` (a number of rows, or null for the
+ * whole month). A number of rows starts at the `selected` day's week when the month was shown, and
+ * keeps the top row otherwise; the whole month is the month of the top row.
+ */
+export function resizeWindow(window: WeekWindow, selected: DayKey, from: number | null, to: number | null, weekStart: Weekday): WeekWindow {
+	if (to === null) {
+		const { year, month } = windowMonth(window);
+		return monthWindow(year, month, weekStart);
+	}
+	return { top: from === null ? startOfWeek(selected, weekStart) : window.top, rows: to };
+}
+
+/** How many of the window's rows are drawn: one in the one-week view, and at least `DRAG_ROWS` during a drag. */
+export function drawnRows(window: WeekWindow, compact: boolean, dragging: boolean): number {
+	const shown = compact ? 1 : window.rows;
+	return dragging ? Math.max(shown, DRAG_ROWS) : shown;
+}
+
+/**
+ * `window` with `day` in its first `rows` rows: unchanged when it is there, else with `day`'s week
+ * on top. After a drop into the rows a drag opened, so the entry does not vanish with them.
+ */
+export function revealDay(window: WeekWindow, rows: number, day: DayKey, weekStart: Weekday): WeekWindow {
+	return windowWeeks({ ...window, rows }).flat().includes(day) ? window : { ...window, top: startOfWeek(day, weekStart) };
+}
+
+/** `window` slid by `weeks` weeks, keeping its number of rows. */
+export function slideWindow(window: WeekWindow, weeks: number): WeekWindow {
+	return { ...window, top: addDays(window.top, 7 * weeks) };
+}
+
+/** The own rows of the month `months` after the one `window` is named after. */
+export function shiftMonth(window: WeekWindow, months: number, weekStart: Weekday): WeekWindow {
+	const { year, month } = windowMonth(window);
+	const index = year * 12 + (month - 1) + months;
+	return monthWindow(Math.floor(index / 12), (index % 12) + 1, weekStart);
 }

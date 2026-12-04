@@ -13,6 +13,20 @@ export function isBarStyle(value: unknown): value is BarStyle {
 	return BAR_STYLES.some((style) => style === value);
 }
 
+/**
+ * How many weeks the calendar shows: the month's own rows (one row when the pane is too short for
+ * them and the list), or that many weeks from the selected day's, whatever the pane's height.
+ */
+export type WeeksShown = 'month' | number;
+
+export const MAX_WEEKS = 6;
+
+/** 'month' or a whole number of weeks from 1 to `MAX_WEEKS`; anything else gives the whole month. */
+export function sanitizeWeeks(raw: unknown): WeeksShown {
+	const weeks = typeof raw === 'string' && raw !== 'month' ? Number(raw) : raw;
+	return typeof weeks === 'number' && Number.isInteger(weeks) && weeks >= 1 && weeks <= MAX_WEEKS ? weeks : 'month';
+}
+
 /** An H1 of the daily note template, used as a kind of schedule entry. */
 export interface Kind {
 	/** The H1 text, trimmed. Unique within the settings. */
@@ -28,10 +42,10 @@ export interface SidebarCalendarSettings {
 	weekStart: Weekday;
 	maxLanes: number;
 	barStyle: BarStyle;
-	/** Mark days that have a daily note, and ones with an unchecked task (uses the core Daily notes plugin). */
-	dailyNotes: boolean;
-	/** Draw entries whose `start` equals `end` on the grid. The day list shows them either way. */
-	showOneDay: boolean;
+	/** Weeks the calendar shows on a desktop or a tablet. */
+	weeksShown: WeeksShown;
+	/** Weeks the calendar shows on a phone, set apart because a phone's pane is so much shorter. */
+	phoneWeeksShown: WeeksShown;
 	/** Show done tasks on the grid and in the day list. Chosen from the day list's sort menu. */
 	showDone: boolean;
 	/** Every H1 seen in the template, in template order; ones no longer there come last. */
@@ -78,8 +92,8 @@ export const DEFAULT_SETTINGS: SidebarCalendarSettings = {
 	weekStart: 0,
 	maxLanes: 3,
 	barStyle: 'title',
-	dailyNotes: true,
-	showOneDay: true,
+	weeksShown: 'month',
+	phoneWeeksShown: 'month',
 	showDone: true,
 	kinds: [],
 	lastKind: '',
@@ -127,8 +141,8 @@ export function sanitizeSettings(raw: unknown): SidebarCalendarSettings {
 		weekStart: data.weekStart === 1 || data.weekStart === '1' ? 1 : 0,
 		maxLanes: lanes,
 		barStyle: isBarStyle(data.barStyle) ? data.barStyle : d.barStyle,
-		dailyNotes: typeof data.dailyNotes === 'boolean' ? data.dailyNotes : d.dailyNotes,
-		showOneDay: typeof data.showOneDay === 'boolean' ? data.showOneDay : d.showOneDay,
+		weeksShown: sanitizeWeeks(data.weeksShown),
+		phoneWeeksShown: sanitizeWeeks(data.phoneWeeksShown),
 		showDone: typeof data.showDone === 'boolean' ? data.showDone : d.showDone,
 		kinds,
 		lastKind: typeof data.lastKind === 'string' ? data.lastKind : d.lastKind,

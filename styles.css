@@ -177,17 +177,27 @@ body.sidebar-calendar-is-moving * {
 	display: none;
 }
 
-.sidebar-calendar.is-compact {
+/* The weeks stay put and the list under them scrolls on its own: in the one-week view of a short
+   pane, and with a number of weeks set in the settings when the pane has room for some of the list.
+   A pane without that room scrolls as a whole instead, so the list is never a scroller of its own
+   squeezed below the fold. */
+.sidebar-calendar.is-compact,
+.sidebar-calendar.is-fixed-weeks {
 	display: flex;
 	flex-direction: column;
+}
+
+.sidebar-calendar.is-compact {
 	overflow: hidden;
 }
 
-.sidebar-calendar.is-compact .sidebar-calendar__month {
+.sidebar-calendar.is-compact .sidebar-calendar__month,
+.sidebar-calendar.is-fixed-weeks .sidebar-calendar__month {
 	flex: none;
 }
 
-.sidebar-calendar.is-compact .sidebar-calendar__day-list {
+.sidebar-calendar.is-compact .sidebar-calendar__day-list,
+.sidebar-calendar.is-fixed-weeks .sidebar-calendar__day-list {
 	flex: 1 1 auto;
 	min-height: 0;
 	overflow-y: auto;
@@ -658,4 +668,12 @@ body.sidebar-calendar-is-moving * {
 .sidebar-calendar-template-status .setting-item-control {
 	flex-wrap: wrap;
 	justify-content: flex-end;
+}
+
+/* The bar rows slider's value, beside it, so it shows without touching the slider. */
+.sidebar-calendar-slider-value {
+	min-width: 1.5em;
+	text-align: end;
+	font-variant-numeric: tabular-nums;
+	color: var(--text-normal);
 }

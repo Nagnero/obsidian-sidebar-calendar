@@ -25,7 +25,7 @@ const TABLES = {
  * these take counts or a list.
  */
 const ARGS: Record<string, unknown[]> = {
-	templateOk: [47],
+	weeksCount: [4],
 	unrecognizedNotes: [47, '⟦1⟧', '⟦2⟧', '⟦3⟧'],
 	presetDays: [47],
 	summary: [47, 48, ['⟦k⟧']],

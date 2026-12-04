@@ -88,6 +88,7 @@ Drag the right end of a bar, or right-click an event and choose **Change duratio
 
 - Click the circle of a to-do, or double-click any task in the list, to check it.
 - Click a bar or a row to open the daily note at that line.
+- A dot under a date marks a day with a daily note, and a ring next to it unchecked tasks in that note. Click the date to open the note.
 
 ### Overdue to-dos
 
@@ -98,6 +99,7 @@ When today is selected, **Overdue** lists unchecked to-dos from earlier days. Th
 - The wheel over the calendar scrolls a week at a time. The header shows the month of the top row.
 - **‹** and **›** jump by month, and **Today** comes back.
 - When the Obsidian window is too short to show the whole month and the list below it, the calendar shows one week. The calendar and the list then scroll separately, **‹** and **›** step one week, and **Today** shows this week. After you drop an entry into one of the weeks a drag opens, that week stays in view with the drop day selected.
+- To always see the same number of weeks, set **Weeks shown** in the settings (see [Settings](#settings)). The calendar then shows that many weeks from the selected day's week and never folds to one week; the list below scrolls instead. **‹**, **›** and the wheel step one week, and **Today** shows this week first. With one or two weeks shown, a drag opens the weeks after them as in the one-week view.
 
 | Light | Dark |
 | --- | --- |
@@ -111,7 +113,7 @@ Settings → **Sidebar Calendar** is grouped the same way as below.
 
 **Daily notes**
 
-- **Daily note template**: The template the core **Daily notes** plugin uses, and how many top-level headings it has. **Open template** opens it in a new tab; **Daily notes settings** jumps to the core plugin's settings to choose another one. When the core plugin is off, or no template is set or found, the row says so and offers the matching button (**Core plugins** or **Daily notes settings**).
+- **Daily note template**: The template the core **Daily notes** plugin uses, such as `Templates/Daily`. **Open template** opens it in a new tab; **Daily notes settings** jumps to the core plugin's settings to choose another one. When the core plugin is off, or no template is set or found, the row says so and offers the matching button (**Core plugins** or **Daily notes settings**).
 - Warnings about the core settings appear under it: a missing folder, notes that do not match the date format, or a format with month or weekday names. See [Troubleshooting](#troubleshooting).
 
 **Categories**
@@ -126,10 +128,9 @@ A heading removed from the template stays in the list with its color, so putting
 **Calendar**
 
 - **Start week on** [default: Sunday]: Sunday or Monday.
+- **Weeks shown on desktop and tablet** and **Weeks shown on phone** [default: Whole month]: **Whole month**, or 1 to 6 weeks. A phone has its own setting because its pane is much shorter; both are shown on every device, the one for the device you are on first, so you can set up the phone from the phone. **Whole month** shows the month's weeks, or one week when the pane is too short for the list below. A number always shows that many weeks, starting with the selected day's week, and the list below scrolls instead; on a pane too short even for that, the whole pane scrolls down to the list.
 - **Bar style** [default: Bar with title]: **Bar with title** or **Thin line**.
-- **Bar rows per week** [default: 3]: More entries than this show as `+N`.
-- **Show one-day entries** [default: on]: Off draws only entries that span several days. The list still shows them.
-- **Mark days with a daily note** [default: on]: A dot for days with a note, and a ring when it has unchecked tasks. Clicking such a day opens its note.
+- **Bar rows per week** [default: 3]: More entries than this show as `+N`. The number next to the slider is the current value.
 
 **Entries and to-dos**
 
@@ -194,7 +195,7 @@ Touch support is new in 0.2 and has not been tested much on real devices yet; pl
 - **Move an entry:** touch and hold its bar or its row in the list, then drag it to another day.
 - **Open an entry's menu** (**Change duration…**, **Move to date…**): touch and hold its bar or row and lift without moving.
 - **Change how long an entry lasts:** drag the right end of its bar; it moves at once, without a hold. The menu's **Change duration…** is easier on a narrow bar.
-- Tapping a day or an entry works as a click does on desktop. Week-by-week scrolling with the mouse wheel has no touch gesture. On a phone the calendar usually shows one week, and the arrows in the header step one week at a time.
+- Tapping a day or an entry works as a click does on desktop. Week-by-week scrolling with the mouse wheel has no touch gesture. On a phone the calendar usually shows one week, and the arrows in the header step one week at a time. To see more weeks there, set **Weeks shown on phone** to a number; the list below then scrolls on its own, and if the pane is too short for both, swipe the pane up to reach it.
 - **Reach another week while dragging:** hold the drag just above or below the weeks; they slide one week at a time, and that edge of the weeks lights up. When the pane is short and shows one week, a drag under way opens the two weeks after it as well, and the list moves down until you let go.
 - **Cancel a move:** lift your finger outside the weeks. A range of days or a bar's end lifted there keeps the last day it reached.
 

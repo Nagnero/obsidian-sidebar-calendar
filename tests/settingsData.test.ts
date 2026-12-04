@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NAMED_COLORS } from '../src/kindColor';
 import type { TemplateHeadings } from '../src/data/DailyNotes';
-import { activeKinds, DEFAULT_SETTINGS, kindsTemplate, Kind, reconcileKinds, sanitizeSettings } from '../src/settingsData';
+import { activeKinds, DEFAULT_SETTINGS, kindsTemplate, Kind, reconcileKinds, sanitizeSettings, sanitizeWeeks } from '../src/settingsData';
 
 test('missing or broken data gives the defaults', () => {
 	for (const raw of [null, undefined, 'x', 42, []]) {
@@ -16,8 +16,8 @@ test('valid values are kept', () => {
 		weekStart: 1,
 		maxLanes: 5,
 		barStyle: 'line',
-		dailyNotes: false,
-		showOneDay: false,
+		weeksShown: 2,
+		phoneWeeksShown: 'month',
 		showDone: false,
 		kinds: [
 			{ name: '업무', enabled: true, color: '#0090ff' },
@@ -92,11 +92,26 @@ test('settings language accepts only English or Korean', () => {
 	assert.equal(sanitizeSettings({ settingsLanguage: 1 }).settingsLanguage, 'en');
 });
 
-test('show one-day entries accepts only a boolean', () => {
-	assert.equal(sanitizeSettings({ showOneDay: false }).showOneDay, false);
-	assert.equal(sanitizeSettings({ showOneDay: 'false' }).showOneDay, true);
-	assert.equal(sanitizeSettings({ showOneDay: 0 }).showOneDay, true);
-	assert.equal(sanitizeSettings({}).showOneDay, true);
+test('weeks shown are the whole month or 1 to 6 weeks, per kind of device', () => {
+	assert.equal(sanitizeSettings({}).weeksShown, 'month');
+	assert.equal(sanitizeSettings({}).phoneWeeksShown, 'month');
+	const set = sanitizeSettings({ weeksShown: 4, phoneWeeksShown: 2 });
+	assert.equal(set.weeksShown, 4);
+	assert.equal(set.phoneWeeksShown, 2);
+	// A dropdown gives its value as text.
+	assert.equal(sanitizeWeeks('3'), 3);
+	assert.equal(sanitizeWeeks('month'), 'month');
+	for (const bad of [0, 7, -1, 2.5, '', 'two', null, true, NaN, '6.0x']) assert.equal(sanitizeWeeks(bad), 'month', String(bad));
+	assert.equal(sanitizeWeeks(6), 6);
+	assert.equal(sanitizeWeeks(1), 1);
+});
+
+test('settings from 0.2.1 with the removed one-day and daily note switches load, and the switches are dropped', () => {
+	const old = { showOneDay: false, dailyNotes: false, maxLanes: 4, settingsLanguage: 'ko' };
+	const result = sanitizeSettings(old);
+	assert.deepEqual(result, { ...DEFAULT_SETTINGS, maxLanes: 4, settingsLanguage: 'ko' });
+	assert.equal('showOneDay' in result, false);
+	assert.equal('dailyNotes' in result, false);
 });
 
 test('malformed kinds are dropped or repaired, names trimmed and unique', () => {
