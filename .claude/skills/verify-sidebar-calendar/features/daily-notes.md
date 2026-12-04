@@ -1,6 +1,6 @@
 # Daily notes
 
-With the core Daily notes plugin on, the calendar marks days that have a daily note with a dot, and puts a hollow ring next to the dot when that note has an unchecked task (`- [ ]`) under an enabled kind. The ring belongs to the note's date, not to every day a multi-day task covers; plain items and done tasks never add one. Clicking such a day opens its note. Clicking a day without a note never creates one, and the day list has no button to open or create a note; a missing note is created only by adding an entry to its day (see [add-entries.md](./add-entries.md)).
+With the core Daily notes plugin on, the calendar marks days that have a daily note with a dot, and puts a hollow ring next to the dot when that note has an unchecked task (`- [ ]`) under an enabled category. The ring belongs to the note's date, not to every day a multi-day task covers; plain items and done tasks never add one. Clicking such a day opens its note. Clicking a day without a note never creates one, and the day list has no button to open or create a note; a missing note is created only by adding an entry to its day (see [add-entries.md](./add-entries.md)).
 
 ## Sub-features
 
@@ -29,7 +29,7 @@ Preconditions:
 - **Open on click.** Run `node $V click ".sidebar-calendar__day[data-date=\"$(node $V day 15)\"]"` and `node $V snapshot g-daily/open-15`. `activeFile` is `D(15).md`.
 - **No create on click.** Run `node $V click ".sidebar-calendar__day[data-date=\"$(node $V day 16)\"]"` and `node $V snapshot g-daily/select-16`. `selected` is D(16) and `activeFile` is still `D(15).md`. Run `node $V eval "return app.vault.getAbstractFileByPath('$(node $V day 16).md') === null"`; it prints `true`.
 - **No button.** Run `node $V eval "return document.querySelectorAll('[aria-label=\"Open daily note\"], [aria-label=\"Create daily note\"]').length"`; it prints `0`. `dayList.headerButtons` in the snapshot is `["Sort and filter"]`.
-- **Off.** Open Settings with `node $V click '.clickable-icon:has(svg.lucide-settings)'`, `node $V click --settings '.vertical-tab-nav-item:has-text("Sidebar Calendar")'`, `node $V click --settings '.setting-item:has(.setting-item-name:text-is("Daily notes")) .checkbox-container'`, then `node $V snapshot g-ring/off`. `noteDots` and `taskRings` are both empty.
+- **Off.** Open Settings with `node $V click '.clickable-icon:has(svg.lucide-settings)'`, `node $V click --settings '.vertical-tab-nav-item:has-text("Sidebar Calendar")'`, `node $V click --settings '.setting-item:has(.setting-item-name:text-is("Mark days with a daily note")) .checkbox-container'`, then `node $V snapshot g-ring/off`. `noteDots` and `taskRings` are both empty.
 - **Proof.** Run `node $V screenshot g-daily/select-16`, then `node $V stop`.
 
 ## Gotchas

@@ -1,15 +1,18 @@
 import { App, Modal } from 'obsidian';
+import type { CalendarStrings } from '../i18n';
 import { kindColorCss } from '../kindColor';
 import type { Kind } from '../settingsData';
 
 /**
- * Asks for one schedule entry's title, kind, and whether it is an event or a to-do. Enter submits;
- * Escape or an empty title adds nothing. Clicking a button or moving with the arrow keys on a row
+ * Asks for one schedule entry's title, kind, and whether it is an event or a to-do. Enter or the
+ * Add button submits, the button for a soft keyboard whose Enter is hard to find or first ends an
+ * IME composition; Escape or an empty title adds nothing. Clicking a button or moving with the arrow keys on a row
  * of buttons selects it. A to-do is meant for one day, so a range of days can only be an event.
  */
 export class AddEntryModal extends Modal {
 	constructor(
 		app: App,
+		private t: CalendarStrings,
 		private range: string,
 		private kinds: readonly Kind[],
 		private kind: string,
@@ -24,10 +27,12 @@ export class AddEntryModal extends Modal {
 		const input = this.contentEl.createEl('input', {
 			type: 'text',
 			cls: 'sidebar-calendar__entry-input',
-			attr: { placeholder: 'Title' },
+			attr: { placeholder: this.t.titlePlaceholder },
 		});
 		const kindIndex = Math.max(0, this.kinds.findIndex((k) => k.name === this.kind));
-		buttonRow(this.contentEl, 'Kind', this.kinds.map((kind) => ({
+		// With no kind remembered yet, or one that is gone, the first is the one shown as chosen.
+		this.kind = this.kinds[kindIndex]?.name ?? this.kind;
+		buttonRow(this.contentEl, this.t.category, this.kinds.map((kind) => ({
 			label: kind.name,
 			attr: { 'data-kind': kind.name },
 			color: kindColorCss(kind.color),
@@ -37,22 +42,27 @@ export class AddEntryModal extends Modal {
 		});
 
 		let onCalendar = true;
-		buttonRow(this.contentEl, 'Type', [
-			{ label: 'Event', attr: { 'data-type': 'event' } },
-			{ label: 'To do', attr: { 'data-type': 'todo' }, disabled: this.multiDay },
+		buttonRow(this.contentEl, this.t.type, [
+			{ label: this.t.event, attr: { 'data-type': 'event' } },
+			{ label: this.t.todo, attr: { 'data-type': 'todo' }, disabled: this.multiDay },
 		], 0, (i) => {
 			onCalendar = i === 0;
 			input.focus();
 		});
 
+		const submit = () => {
+			const title = input.value.trim();
+			this.close();
+			if (title) this.onSubmit(title, this.kind, onCalendar);
+		};
 		input.addEventListener('keydown', (evt) => {
 			// Enter also confirms a Korean or Japanese IME composition; only a plain Enter submits.
 			if (evt.key !== 'Enter' || evt.isComposing) return;
 			evt.preventDefault();
-			const title = input.value.trim();
-			this.close();
-			if (title) this.onSubmit(title, this.kind, onCalendar);
+			submit();
 		});
+		const buttons = this.contentEl.createDiv({ cls: 'modal-button-container' });
+		buttons.createEl('button', { cls: 'mod-cta', text: this.t.add }).addEventListener('click', submit);
 		input.focus();
 	}
 

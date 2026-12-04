@@ -5,6 +5,9 @@ import { createLongPress, LongPress, TOUCH_SLOP_PX } from './longPress';
 const DAY_SELECTOR = '.sidebar-calendar__day';
 /** A press must travel this far before it becomes a move, so a click never flashes the preview. */
 const MOVE_THRESHOLD_PX = 4;
+/** How far above or below the weeks a held drag slides them, and how long each week takes. */
+const EDGE_BAND_PX = 36;
+const EDGE_STEP_MS = 600;
 
 export interface DayDragHandlers {
 	/** A range of days was dragged across, or one day double-clicked (or held, on touch). */
@@ -15,10 +18,20 @@ export interface DayDragHandlers {
 	onMove: (event: CalendarEvent, start: DayKey) => void;
 	/** Text for the range an entry would cover, shown on the drag preview. */
 	describe: (start: DayKey, end: DayKey) => string;
+	/**
+	 * A drag was held just above (-1) or below (1) the weeks: show the week before or after, the
+	 * way the wheel does, which a finger cannot do while it drags.
+	 */
+	onEdge: (direction: -1 | 1) => void;
 	/** A drag began. */
 	onBegin: () => void;
-	/** A drag ended; `acted` is false when it was cancelled or changed nothing. */
-	onEnd: (acted: boolean) => void;
+	/** The drag left where it was pressed: a move shows its preview, a range or an end left its day. */
+	onSpread: () => void;
+	/**
+	 * A drag ended; `acted` is false when it was cancelled or changed nothing. `dropDay` is the day
+	 * a move was released on, which the entry now covers, or null.
+	 */
+	onEnd: (acted: boolean, dropDay: DayKey | null) => void;
 }
 
 export interface DayDrag {
@@ -45,6 +58,9 @@ type Drag =
 	/**
 	 * `anchor` is the day pressed, which lands on `current`; null while off the grid. `preview` is
 	 * the card under the pointer, created once the press has travelled far enough to be a move.
+	 * `stillAt` is where a move pressed off the grid (on a day-list row) became one: the grid may
+	 * grow under that point when the drag spreads, and a day that slid under a pointer that has not
+	 * moved since is not one the user chose, so it counts only once the pointer moves on.
 	 */
 	| {
 			kind: 'move';
@@ -54,6 +70,7 @@ type Drag =
 			from: { x: number; y: number };
 			color: string;
 			preview: HTMLElement | null;
+			stillAt: { x: number; y: number } | null;
 	  };
 
 /**
@@ -91,6 +108,10 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 
 	/** Where the pointer was last seen during a drag, to find the day under it after a re-render. */
 	let pointer: { clientX: number; clientY: number } | null = null;
+	/** The edge band a drag is held in, and the timer that slides the weeks while it stays there. */
+	let edge: { direction: -1 | 1; timer: number } | null = null;
+	/** Whether `onSpread` was called for the current drag. */
+	let spreading = false;
 
 	// Cells span every row of their week, so the cell is under the pointer even over a bar.
 	const dayAt = (at: { clientX: number; clientY: number }): DayKey | null => {
@@ -158,28 +179,92 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		doc.body.removeClass('sidebar-calendar-is-moving');
 	};
 
+	/** The edge band the pointer is in: above the weeks, below them, or neither. */
+	const edgeAt = (at: { clientX: number; clientY: number }): -1 | 0 | 1 => {
+		const rect = weeksEl?.getBoundingClientRect();
+		if (!rect || at.clientX < rect.left || at.clientX > rect.right) return 0;
+		if (at.clientY < rect.top && at.clientY >= rect.top - EDGE_BAND_PX) return -1;
+		if (at.clientY > rect.bottom && at.clientY <= rect.bottom + EDGE_BAND_PX) return 1;
+		return 0;
+	};
+
+	const stopEdge = () => {
+		if (edge) win.clearInterval(edge.timer);
+		edge = null;
+		showEdge();
+	};
+
+	/** Marks the side of the weeks a held drag slides toward, so the band is seen to do something. */
+	const showEdge = () => {
+		weeksEl?.toggleClass('is-sliding-up', edge?.direction === -1);
+		weeksEl?.toggleClass('is-sliding-down', edge?.direction === 1);
+	};
+
+	/**
+	 * Slides a week per `EDGE_STEP_MS` while the drag stays in an edge band. The first week also
+	 * waits that long, so a drag that only passes through, as one from the day list does, slides
+	 * nothing. A move counts once its preview shows, so a press on a list row does not slide either.
+	 */
+	const trackEdge = (at: { clientX: number; clientY: number }) => {
+		const direction = drag && (drag.kind !== 'move' || drag.preview) ? edgeAt(at) : 0;
+		if (direction === (edge?.direction ?? 0)) return;
+		stopEdge();
+		if (direction !== 0) edge = { direction, timer: win.setInterval(() => handlers.onEdge(direction), EDGE_STEP_MS) };
+		showEdge();
+	};
+
+	/** Tells the view, once per drag, that the drag is under way. */
+	const spread = () => {
+		if (spreading) return;
+		spreading = true;
+		handlers.onSpread();
+	};
+
+	/** How far a pointer travels before it counts as moved, rather than a still press or finger. */
+	const slop = () => (touch ? TOUCH_SLOP_PX : MOVE_THRESHOLD_PX);
+
+	/**
+	 * Follows the pointer. `spread()` may re-render the grid, and the re-render reads the day under
+	 * the pointer again through `attach`, so nothing read before it is used after it.
+	 */
 	const onMove = (evt: { clientX: number; clientY: number }) => {
 		if (!drag) return;
 		pointer = { clientX: evt.clientX, clientY: evt.clientY };
-		const day = dayAt(evt);
+		trackEdge(evt);
 		if (drag.kind === 'move') {
-			if (!drag.preview) {
-				const threshold = touch ? TOUCH_SLOP_PX : MOVE_THRESHOLD_PX;
-				if (Math.hypot(evt.clientX - drag.from.x, evt.clientY - drag.from.y) < threshold) return;
-				showPreview(drag);
-				drag.current = day;
-				highlight();
+			if (drag.preview) {
+				place(drag, evt);
+				return;
 			}
-			if (day !== drag.current) {
-				drag.current = day;
-				highlight();
-			}
-			updatePreview(drag, evt);
+			if (Math.hypot(evt.clientX - drag.from.x, evt.clientY - drag.from.y) < slop()) return;
+			showPreview(drag);
+			if (drag.current === null) drag.stillAt = { x: evt.clientX, y: evt.clientY };
+			place(drag, evt);
+			spread();
 			return;
 		}
-		if (day === null || day === drag.current) return;
+		const day = dayAt(evt);
+		// Off the grid, the drag has left the pressed day: in the one-week view the weeks it may be
+		// headed for must open before the edge band below the one row starts sliding it away.
+		if (day === null) {
+			spread();
+			return;
+		}
+		if (day === drag.current) return;
 		drag.current = day;
 		highlight();
+		spread();
+	};
+
+	/** Puts a move's target on the day under the pointer and its preview card at the pointer. */
+	const place = (d: Extract<Drag, { kind: 'move' }>, evt: { clientX: number; clientY: number }) => {
+		if (d.stillAt && Math.hypot(evt.clientX - d.stillAt.x, evt.clientY - d.stillAt.y) >= slop()) d.stillAt = null;
+		const day = d.stillAt ? null : dayAt(evt);
+		if (day !== d.current) {
+			d.current = day;
+			highlight();
+		}
+		updatePreview(d, evt);
 	};
 
 	/** Another finger on the screen must not steer a touch drag. */
@@ -218,6 +303,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 	const releaseTouch = (held: TouchDrag | null) => {
 		if (!held) return;
 		held.source.removeClass('is-held');
+		held.source.removeEventListener('touchmove', blockScroll);
 		if (held.source.hasPointerCapture(held.pointerId)) held.source.releasePointerCapture(held.pointerId);
 	};
 
@@ -235,6 +321,8 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		drag = null;
 		touch = null;
 		pointer = null;
+		spreading = false;
+		stopEdge();
 		highlight();
 		if (done) hidePreview(done);
 		releaseTouch(held);
@@ -254,7 +342,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 			}
 		}
 		if (act) swallowNextClick();
-		handlers.onEnd(act !== null);
+		handlers.onEnd(act !== null, act && done.kind === 'move' ? done.current : null);
 		act?.();
 	};
 
@@ -295,6 +383,9 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		}
 		win.addEventListener('contextmenu', blockContextMenu, { capture: true });
 		doc.addEventListener('touchmove', blockScroll, { capture: true, passive: false });
+		// A re-render detaches the pressed element, and the finger's touch events keep going to it
+		// without reaching the document, so it blocks the scroll itself too.
+		held.source.addEventListener('touchmove', blockScroll, { passive: false });
 	};
 
 	const cancelPress = () => {
@@ -371,6 +462,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 			}
 			listen(el);
 			highlight();
+			showEdge();
 			// The grid under a still pointer changed, so read the day under it again.
 			if (drag && pointer) onMove(pointer);
 		},
@@ -393,7 +485,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 			const day = dayAt(evt);
 			const color = source.style.getPropertyValue('--sidebar-calendar-bar-color');
 			const from = { x: evt.clientX, y: evt.clientY };
-			const begin = (): Drag => ({ kind: 'move', event, anchor: day ?? event.start, current: day, from, color, preview: null });
+			const begin = (): Drag => ({ kind: 'move', event, anchor: day ?? event.start, current: day, from, color, preview: null, stillAt: null });
 			if (evt.pointerType === 'mouse') start(begin());
 			else holdThen(evt, source, onMenu ?? null, begin);
 		},

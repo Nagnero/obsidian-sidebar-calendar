@@ -1,3 +1,4 @@
+import { LocalizedError, Say } from '../i18n';
 import { editBlocker } from './parseSchedule';
 
 /**
@@ -6,9 +7,9 @@ import { editBlocker } from './parseSchedule';
  * edit is reported through `onError` with its own message and never rejects, so callers can fire
  * and forget, and the edits after it still run.
  */
-export function createEditQueue(onError: (failure: string, err: unknown) => void) {
+export function createEditQueue(onError: (failure: Say, err: unknown) => void) {
 	let tail: Promise<void> = Promise.resolve();
-	return (failure: string, edit: () => Promise<void>): Promise<void> => {
+	return (failure: Say, edit: () => Promise<void>): Promise<void> => {
 		tail = tail.then(edit).catch((err: unknown) => onError(failure, err));
 		return tail;
 	};
@@ -21,6 +22,5 @@ export function createEditQueue(onError: (failure: string, err: unknown) => void
 export function assertEditable(path: string, text: string): string {
 	const blocker = editBlocker(text);
 	if (blocker === null) return text;
-	const what = blocker === 'unclosed-code-block' ? 'an unclosed code block (```)' : 'unclosed frontmatter (---)';
-	throw new Error(`${path} has ${what}; fix it before adding entries to it`);
+	throw new LocalizedError((m) => (blocker === 'unclosed-code-block' ? m.unclosedCodeBlock(path) : m.unclosedFrontmatter(path)));
 }

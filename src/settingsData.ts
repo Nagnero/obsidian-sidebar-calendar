@@ -1,5 +1,6 @@
 import type { Weekday } from './date/dayKey';
 import { namesDay } from './data/dailyNotePath';
+import type { TemplateSubheading } from './data/parseSchedule';
 import { isListSort, ListSort } from './data/sortEntries';
 import { isSettingsLanguage, SettingsLanguage } from './i18n';
 import { KindColor, NAMED_COLORS, NamedColor, parseKindColor } from './kindColor';
@@ -41,6 +42,8 @@ export interface SidebarCalendarSettings {
 	listSort: ListSort;
 	/** Sub-heading inside a kind whose items are listed for their day but not drawn on the grid. */
 	hiddenSubheading: string;
+	/** How many `#`s that sub-heading gets when adding a to-do writes it, 2 to 6. */
+	subheadingLevel: number;
 	/** Read list items without a task box outside the hidden sub-heading as entries too. */
 	plainItems: boolean;
 	/** On today, list the open to-dos of earlier days. */
@@ -50,6 +53,11 @@ export interface SidebarCalendarSettings {
 	 * not synced yet) these stand in for it, so the calendar keeps showing entries.
 	 */
 	templateH1s: string[];
+	/**
+	 * The template's sub-headings when it was last read, standing in for them like `templateH1s`.
+	 * A to-do sub-heading the template has is never removed from a note, and is written at its level.
+	 */
+	templateSubheadings: TemplateSubheading[];
 	/**
 	 * The last core Daily notes date format that named a day and recognized at least one note, or
 	 * "" before one did (see `confirmFormat`).
@@ -77,9 +85,11 @@ export const DEFAULT_SETTINGS: SidebarCalendarSettings = {
 	lastKind: '',
 	listSort: 'start',
 	hiddenSubheading: 'To do',
+	subheadingLevel: 6,
 	plainItems: false,
 	showOverdue: true,
 	templateH1s: [],
+	templateSubheadings: [],
 	dailyNoteFormat: '',
 	previousDailyNoteFormat: '',
 	viewOpened: false,
@@ -124,6 +134,7 @@ export function sanitizeSettings(raw: unknown): SidebarCalendarSettings {
 		lastKind: typeof data.lastKind === 'string' ? data.lastKind : d.lastKind,
 		listSort: isListSort(data.listSort) ? data.listSort : d.listSort,
 		hiddenSubheading: sanitizeSubheading(data.hiddenSubheading),
+		subheadingLevel: sanitizeSubheadingLevel(data.subheadingLevel),
 		plainItems: typeof data.plainItems === 'boolean' ? data.plainItems : d.plainItems,
 		showOverdue: typeof data.showOverdue === 'boolean' ? data.showOverdue : d.showOverdue,
 		// Settings from before `templateH1s` existed hold the kinds in template order, so they stand in
@@ -131,6 +142,7 @@ export function sanitizeSettings(raw: unknown): SidebarCalendarSettings {
 		templateH1s: Array.isArray(data.templateH1s)
 			? [...new Set(data.templateH1s.filter((h): h is string => typeof h === 'string' && h.trim() !== '').map(kindName))]
 			: kinds.map((k) => k.name),
+		templateSubheadings: sanitizeTemplateSubheadings(data.templateSubheadings),
 		// Earlier versions recorded every format they saw, including ones caught while the user typed.
 		dailyNoteFormat: dayFormat(data.dailyNoteFormat),
 		previousDailyNoteFormat: dayFormat(data.previousDailyNoteFormat),
@@ -163,12 +175,17 @@ export function activeKinds(kinds: readonly Kind[], templateH1s: readonly string
 }
 
 /**
- * The template as kinds are read from it. While the template cannot be found, the H1s it had when
- * last read stand in for its own, so the calendar keeps showing entries and the settings tab does
- * not take every kind for a deleted one. A template that is off or unset has none.
+ * The template as kinds are read from it. While the template cannot be found, the H1s and
+ * sub-headings it had when last read stand in for its own, so the calendar keeps showing entries,
+ * the settings tab does not take every kind for a deleted one, and notes keep the template's
+ * sub-headings. A template that is off or unset has none.
  */
-export function kindsTemplate<T extends { status: string; h1s: readonly string[] }>(template: T, lastH1s: readonly string[]): T {
-	return template.status === 'missing' ? { ...template, h1s: [...lastH1s] } : template;
+export function kindsTemplate<T extends { status: string; h1s: readonly string[]; subheadings?: readonly TemplateSubheading[] }>(
+	template: T,
+	lastH1s: readonly string[],
+	lastSubheadings: readonly TemplateSubheading[] = [],
+): T {
+	return template.status === 'missing' ? { ...template, h1s: [...lastH1s], subheadings: [...lastSubheadings] } : template;
 }
 
 /**
@@ -179,10 +196,26 @@ export function kindName(heading: string): string {
 	return heading.trim().normalize('NFC');
 }
 
+/** A heading level from 2 to 6; anything else gives the default. */
+export function sanitizeSubheadingLevel(raw: unknown): number {
+	const level = typeof raw === 'string' ? Number(raw) : raw;
+	return typeof level === 'number' && Number.isInteger(level) && level >= 2 && level <= 6 ? level : DEFAULT_SETTINGS.subheadingLevel;
+}
+
 /** A sub-heading name as typed, without surrounding spaces or leading `#`s; empty gives the default. */
 export function sanitizeSubheading(raw: unknown): string {
 	const name = typeof raw === 'string' ? raw.trim().replace(/^#+/, '').trim() : '';
 	return name === '' ? DEFAULT_SETTINGS.hiddenSubheading : name;
+}
+
+function sanitizeTemplateSubheadings(raw: unknown): TemplateSubheading[] {
+	if (!Array.isArray(raw)) return [];
+	return raw.flatMap((s): TemplateSubheading[] =>
+		isRecord(s) && typeof s.kind === 'string' && typeof s.text === 'string' && typeof s.level === 'number'
+			&& Number.isInteger(s.level) && s.level >= 2 && s.level <= 6
+			? [{ kind: kindName(s.kind), level: s.level, text: s.text.trim() }]
+			: [],
+	);
 }
 
 function nextColor(taken: readonly Kind[]): NamedColor {

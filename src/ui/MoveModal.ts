@@ -1,5 +1,6 @@
 import { App, Modal } from 'obsidian';
 import { addDays, DayKey, diffDays, parseDayKey } from '../date/dayKey';
+import type { CalendarStrings } from '../i18n';
 import type { EntryRange } from './DurationModal';
 import { formatRange } from './renderMonth';
 
@@ -11,6 +12,7 @@ export class MoveModal extends Modal {
 	constructor(
 		app: App,
 		private entry: EntryRange,
+		private t: CalendarStrings,
 		private locale: string,
 		private onSubmit: (start: DayKey) => void,
 	) {
@@ -18,24 +20,24 @@ export class MoveModal extends Modal {
 	}
 
 	onOpen(): void {
-		const { contentEl, entry } = this;
+		const { contentEl, entry, t } = this;
 		this.setTitle(entry.title);
 		const length = diffDays(entry.start, entry.end);
 		let start: DayKey | null = entry.start;
 
 		const row = contentEl.createEl('label', { cls: 'sidebar-calendar__duration' });
-		row.createSpan({ cls: 'sidebar-calendar__duration-label', text: 'Starts' });
+		row.createSpan({ cls: 'sidebar-calendar__duration-label', text: t.starts });
 		const date = row.createEl('input', { type: 'date', cls: 'sidebar-calendar__duration-date' });
 		date.value = entry.start;
 		const preview = contentEl.createDiv({ cls: 'sidebar-calendar__duration-preview' });
 		const buttons = contentEl.createDiv({ cls: 'modal-button-container' });
-		buttons.createEl('button', { text: 'Cancel' }).addEventListener('click', () => this.close());
-		const move = buttons.createEl('button', { cls: 'mod-cta', text: 'Move' });
+		buttons.createEl('button', { text: t.cancel }).addEventListener('click', () => this.close());
+		const move = buttons.createEl('button', { cls: 'mod-cta', text: t.move });
 
 		const update = () => {
 			start = parseDayKey(date.value);
 			move.disabled = start === null;
-			preview.setText(start === null ? 'Choose a date.' : formatRange(start, addDays(start, length), this.locale));
+			preview.setText(start === null ? t.chooseDate : formatRange(start, addDays(start, length), this.locale));
 		};
 		const submit = () => {
 			if (start === null) return;
