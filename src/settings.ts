@@ -128,7 +128,10 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 		weekRows.forEach(([key, name], i) => {
 			new Setting(containerEl)
 				.setName(name)
-				.setDesc(i === 0 ? `${t.weeksThisDevice} ${t.weeksDesc}` : key === 'phoneWeeksShown' ? t.weeksOnPhone : t.weeksOnDesktop)
+				.setDesc([
+					i === 0 ? `${t.weeksThisDevice} ${t.weeksDesc}` : key === 'phoneWeeksShown' ? t.weeksOnPhone : t.weeksOnDesktop,
+					key === 'phoneWeeksShown' ? t.weeksPhoneTip : '',
+				].join(' ').trim())
 				.addDropdown((dropdown) => {
 					dropdown.addOption('month', t.weeksMonth);
 					for (let weeks = 1; weeks <= MAX_WEEKS; weeks++) dropdown.addOption(String(weeks), t.weeksCount(weeks));

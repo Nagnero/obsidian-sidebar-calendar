@@ -34,7 +34,6 @@ test('valid values are kept', () => {
 		templateSubheadings: [{ kind: '업무', level: 2, text: 'Someday' }],
 		dailyNoteFormat: 'YYYY.MM.DD',
 		previousDailyNoteFormat: 'YYYY-MM-DD',
-		viewOpened: true,
 	};
 	assert.deepEqual(sanitizeSettings(raw), raw);
 });

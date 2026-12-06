@@ -72,28 +72,19 @@ export function resizeWindow(window: WeekWindow, selected: DayKey, from: number 
 	return { top: from === null ? startOfWeek(selected, weekStart) : window.top, rows: to };
 }
 
-/** What the view measures, in pixels, to decide whether all of a window's rows fit. */
+/**
+ * What the view measures, in pixels, to share the pane between the weeks and the day list. A week
+ * row is `fixed` (its date numbers, its "+N" line and its border) plus `lane` for each bar lane.
+ */
 export interface PaneHeights {
 	/** The pane's inner height. */
 	pane: number;
-	/** The month as drawn now: header, weekday names and weeks. */
-	month: number;
-	/** The weeks as drawn now. */
-	weeks: number;
-	/** One week row. */
-	row: number;
-}
-
-/**
- * The room in pixels the day list gets under all `rows` week rows, or null when it cannot tell: a
- * hidden pane, or one not laid out yet, measures nothing, and folding the calendar to one week then
- * would bring back another month when it is shown again. The rows are counted whole however many
- * are drawn, so folding to one row never flips the decision back.
- */
-export function listRoomFor(heights: PaneHeights, rows: number): number | null {
-	const { pane, month, weeks, row } = heights;
-	if (pane <= 0 || row <= 0) return null;
-	return pane - (month - weeks + row * rows);
+	/** What sits over the weeks: the month's header and the weekday names. */
+	header: number;
+	/** A warning above the month, which scrolls with the view; see `fitPane`. */
+	above: number;
+	fixed: number;
+	lane: number;
 }
 
 /**
@@ -108,17 +99,49 @@ export const LIST_FOLD_ROOM = 92;
 /** From this room on, the weeks stay put and the list scrolls on its own beneath them. */
 export const LIST_SCROLL_ROOM = 200;
 
+/** How the weeks and the day list share the pane; see `fitPane`. */
+export interface PaneFit {
+	/** Bar lanes in each week row. */
+	lanes: number;
+	/** Only the window's top row is shown. */
+	compact: boolean;
+	/** The weeks stay put and the list scrolls on its own; otherwise the pane scrolls as a whole. */
+	pinned: boolean;
+}
+
 /**
- * How the weeks and the day list share the pane, for `room` left to the list under all the rows
- * (`listRoomFor`) and `above` taken by what sits over the month (a warning): the whole month folds
- * to one week (`compact`) only when the list would get less than `LIST_FOLD_ROOM`, and a number of
- * weeks never folds. The weeks are `pinned`, with the list scrolling on its own, when the list gets
- * `LIST_SCROLL_ROOM` besides what is above; otherwise the pane scrolls as a whole, so the list is
- * never a scroller of its own squeezed below the fold.
+ * How the weeks and the day list share the pane, for `rows` week rows (a number of weeks set, or
+ * the month's own rows when `wholeMonth`); null when it cannot tell, as a hidden pane or one not
+ * laid out yet measures nothing, and folding then would bring back another month when it is shown.
+ *
+ * - `lanes`: `maxLanes`, the bar rows set. Where `adapt` (a phone or a tablet, whose pane is the
+ *   size of its screen) the rows give up lanes, down to one, until the list gets `LIST_SCROLL_ROOM`
+ *   under them, rather than push the list off the screen or fold the month.
+ * - `compact`: the whole month folds to one week only when even then the list would get less than
+ *   `LIST_FOLD_ROOM`; a number of weeks never folds. The one row then gets its lanes back as far
+ *   as the room allows.
+ * - `pinned`: the list gets `LIST_SCROLL_ROOM` under the rows shown, besides the warning `above`;
+ *   otherwise the pane scrolls as a whole, so the list is never a scroller of its own squeezed to
+ *   a sliver below them, as in a phone's landscape drawer.
+ *
+ * The warning is left out of the rest, so it scrolls with the view rather than folding the month
+ * while the user works it out. The rows are counted whole however many are drawn, so showing one
+ * row never flips the decision back.
  */
-export function paneFit(room: number, wholeMonth: boolean, above = 0): { compact: boolean; pinned: boolean } {
-	const compact = wholeMonth && room < LIST_FOLD_ROOM;
-	return { compact, pinned: !compact && room - above >= LIST_SCROLL_ROOM };
+export function fitPane(heights: PaneHeights, rows: number, wholeMonth: boolean, maxLanes: number, adapt: boolean): PaneFit | null {
+	const { pane, header, above, fixed, lane } = heights;
+	if (pane <= 0 || fixed <= 0) return null;
+	const room = (shown: number, lanes: number) => pane - header - shown * (fixed + lanes * lane);
+	const fit = (shown: number) => {
+		if (!adapt) return maxLanes;
+		let lanes = maxLanes;
+		while (lanes > 1 && room(shown, lanes) < LIST_SCROLL_ROOM) lanes--;
+		return lanes;
+	};
+	let lanes = fit(rows);
+	const compact = wholeMonth && room(rows, lanes) < LIST_FOLD_ROOM;
+	if (compact) lanes = fit(1);
+	return { lanes, compact, pinned: room(compact ? 1 : rows, lanes) - above >= LIST_SCROLL_ROOM };
 }
 
 /** How many of the window's rows are drawn: one in the one-week view, and at least `DRAG_ROWS` during a drag. */

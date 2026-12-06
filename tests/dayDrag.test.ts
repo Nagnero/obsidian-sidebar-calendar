@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDayDrag, DayDragHandlers } from '../src/ui/dayDrag';
+import { LIST_HOLD_MS, LONG_PRESS_MS } from '../src/ui/longPress';
 import type { CalendarEvent } from '../src/types';
 
 const ROW = 50;
@@ -31,9 +32,13 @@ function setup() {
 	});
 	const winListeners = new Map<string, Set<Listener>>();
 	const intervals = new Map<number, () => void>();
+	const timeouts = new Map<number, { fn: () => void; ms: number }>();
+	const buzzes: number[] = [];
+	const cards: unknown[] = [];
 	let nextId = 1;
 	const win = {
 		innerWidth: 1000,
+		navigator: { vibrate: (ms: number) => buzzes.push(ms) },
 		addEventListener: (type: string, fn: Listener) => {
 			const set = winListeners.get(type) ?? new Set<Listener>();
 			winListeners.set(type, set.add(fn));
@@ -44,13 +49,22 @@ function setup() {
 			return nextId++;
 		},
 		clearInterval: (id: number) => intervals.delete(id),
-		setTimeout: () => nextId++,
-		clearTimeout: noop,
+		setTimeout: (fn: () => void, ms: number) => {
+			timeouts.set(nextId, { fn, ms });
+			return nextId++;
+		},
+		clearTimeout: (id: number) => timeouts.delete(id),
 	};
 	let cells: Record<string, unknown>[][] = [];
 	const doc = {
 		defaultView: win,
-		body: el(),
+		body: el({
+			createDiv: () => {
+				const card = el();
+				cards.push(card);
+				return card;
+			},
+		}),
 		addEventListener: noop,
 		removeEventListener: noop,
 		querySelectorAll: () => [],
@@ -68,13 +82,19 @@ function setup() {
 			instanceOf: () => true,
 		})));
 		const all = cells.flat();
-		return el({
+		const gridEl: Record<string, unknown> = el({
 			ownerDocument: doc,
-			contains: (cell: unknown) => all.includes(cell as Record<string, unknown>),
+			// A cell, a bar (marked `inGrid`) or the grid itself.
+			contains: (node: unknown) => node === gridEl || all.includes(node as Record<string, unknown>) || (node as { inGrid?: boolean }).inGrid === true,
 			querySelectorAll: () => all,
 			getBoundingClientRect: () => ({ left: 0, right: 280, top: 100, bottom: 100 + rows * ROW }),
 			addEventListener: (type: string, fn: Listener) => gridListeners.set(type, fn),
-		}) as unknown as HTMLElement;
+			removeEventListener: noop,
+			setPointerCapture: noop,
+			releasePointerCapture: noop,
+			hasPointerCapture: () => false,
+		});
+		return gridEl as unknown as HTMLElement;
 	};
 	const globals = globalThis as Record<string, unknown>;
 	globals.activeDocument = doc;
@@ -84,7 +104,15 @@ function setup() {
 	const fire = (type: string, evt: object) =>
 		[...(winListeners.get(type) ?? [])].forEach((fn) => fn({ type, pointerId: 1, pointerType: 'mouse', button: 0, ...evt }));
 	const tick = () => [...intervals.values()].forEach((fn) => fn());
-	return { grid, gridListeners, fire, tick, intervals, offGrid, classes };
+	/** Runs the timeouts due within `ms` of being set, as a finger held that long would. */
+	const hold = (ms: number) => {
+		for (const [id, timeout] of [...timeouts]) {
+			if (timeout.ms > ms) continue;
+			timeouts.delete(id);
+			timeout.fn();
+		}
+	};
+	return { grid, gridListeners, fire, tick, hold, intervals, offGrid, classes, buzzes, cards };
 }
 
 function handlers(log: string[], extra: Partial<DayDragHandlers> = {}): DayDragHandlers {
@@ -94,6 +122,7 @@ function handlers(log: string[], extra: Partial<DayDragHandlers> = {}): DayDragH
 		onMove: (_, start) => log.push(`move to ${start}`),
 		describe: () => '',
 		onEdge: (direction) => log.push(`edge ${direction}`),
+		onSwipe: (direction) => log.push(`swipe ${direction}`),
 		onBegin: () => log.push('begin'),
 		onSpread: () => log.push('spread'),
 		onEnd: (acted, dropDay) => log.push(`end ${acted} ${dropDay}`),
@@ -203,4 +232,120 @@ test('a double-click adds to the day its first click hit, even when the grid shi
 	drag.attach(grid(1, 5));
 	gridListeners.get('click')?.(click(2));
 	assert.deepEqual(log, ['select 2026-12-07..2026-12-07']);
+});
+
+/** A finger pressing a bar (in the grid) or a list row (not), at `x`, `y`. */
+const touchPress = (x: number, y: number, inGrid: boolean) =>
+	({
+		button: 0,
+		pointerType: 'touch',
+		pointerId: 1,
+		clientX: x,
+		clientY: y,
+		timeStamp: 0,
+		currentTarget: {
+			inGrid,
+			style: { getPropertyValue: () => '' },
+			addClass() {},
+			removeClass() {},
+			addEventListener() {},
+			removeEventListener() {},
+			setPointerCapture() {},
+			releasePointerCapture() {},
+			hasPointerCapture: () => false,
+		},
+		stopPropagation() {},
+		preventDefault() {},
+	}) as unknown as PointerEvent;
+const touch = (x: number, y: number, t: number) => ({ pointerType: 'touch', clientX: x, clientY: y, timeStamp: t });
+
+test('a finger held on a bar buzzes and lifts the entry into its card at once; lifted where it was, it opens the menu', () => {
+	const { grid, fire, hold, buzzes, cards } = setup();
+	const log: string[] = [];
+	const drag = createDayDrag(handlers(log));
+	drag.attach(grid(1, 6));
+	drag.startMove(event, touchPress(100, 125, true), () => log.push('menu'));
+	hold(LONG_PRESS_MS - 1);
+	assert.deepEqual([buzzes.length, cards.length], [0, 0], 'nothing before the hold');
+	hold(LONG_PRESS_MS);
+	assert.deepEqual([buzzes.length, cards.length], [1, 1], 'a buzz and the card, before the finger moves');
+	fire('pointerup', touch(102, 126, 900));
+	assert.deepEqual(log, ['begin', 'end true null', 'menu'], 'and no day is reported as dropped on');
+});
+
+test('a row of the day list, which a thumb scrolls, takes a longer hold to pick up', () => {
+	const { grid, hold, buzzes } = setup();
+	const drag = createDayDrag(handlers([]));
+	drag.attach(grid(1, 6));
+	drag.startMove(event, touchPress(100, 400, false), () => {}, LIST_HOLD_MS);
+	hold(LONG_PRESS_MS + 100);
+	assert.equal(buzzes.length, 0, 'a thumb resting 0.6 s is not holding');
+	hold(LIST_HOLD_MS);
+	assert.equal(buzzes.length, 1);
+	drag.cancel();
+});
+
+test('a held entry flicked away, as a thumb that rested and then scrolls does, is not put down; one slowed onto a day is', () => {
+	for (const [lift, expected] of [[96, 'end false null'], [400, 'end true 2026-12-23']] as const) {
+		const { grid, fire, hold } = setup();
+		const log: string[] = [];
+		const drag = createDayDrag(handlers(log));
+		drag.attach(grid(3, 6));
+		drag.startMove(event, touchPress(100, 125, true), () => log.push('menu'));
+		hold(LONG_PRESS_MS);
+		// 100 px down in 80 ms, over to December 23.
+		for (let i = 1; i <= 5; i++) fire('pointermove', touch(140, 125 + i * 20, 16 * i));
+		fire('pointerup', touch(140, 225, lift));
+		assert.equal(log.find((line) => line.startsWith('end')), expected, `lifted at ${lift} ms`);
+		assert.equal(log.includes('menu'), false);
+	}
+});
+
+test('a day held and flicked across others to scroll adds nothing', () => {
+	const { grid, gridListeners, fire, hold } = setup();
+	const log: string[] = [];
+	const drag = createDayDrag(handlers(log));
+	drag.attach(grid(3, 6));
+	gridListeners.get('pointerdown')?.({ ...touch(20, 125, 0), button: 0, pointerId: 1 });
+	hold(LONG_PRESS_MS);
+	for (let i = 1; i <= 6; i++) fire('pointermove', touch(20, 125 + i * 15, 16 * i));
+	fire('pointerup', touch(20, 215, 100));
+	assert.deepEqual(log.filter((line) => line.startsWith('select')), []);
+});
+
+test('a finger swiping sideways over the weeks before its hold steps a week; up and down, or on a list row, do not', () => {
+	const cases: [string, () => PointerEvent | null, number, number, string[]][] = [
+		['left on a day', () => null, 60, 128, ['swipe 1']],
+		['right on a bar', () => touchPress(100, 125, true), 170, 122, ['swipe -1']],
+		['too short', () => null, 170, 125, []],
+		['up and down', () => null, 130, 40, []],
+		['on a list row', () => touchPress(100, 125, false), 30, 125, []],
+	];
+	for (const [name, press, x, y, expected] of cases) {
+		const { grid, gridListeners, fire } = setup();
+		const log: string[] = [];
+		const drag = createDayDrag(handlers(log));
+		drag.attach(grid(1, 6));
+		const pressed = press();
+		if (pressed) drag.startMove(event, pressed, () => {});
+		else gridListeners.get('pointerdown')?.({ ...touch(130, 125, 0), button: 0, pointerId: 1 });
+		const from = pressed ? pressed.clientX : 130;
+		fire('pointermove', touch((from + x) / 2, (125 + y) / 2, 16));
+		fire('pointermove', touch(x, y, 32));
+		fire('pointerup', touch(x, y, 48));
+		assert.deepEqual(log, expected, name);
+	}
+});
+
+test('a sideways flick that starts on an end handle steps the week; a drag of the handle that settles resizes', () => {
+	for (const [lift, expected] of [[64, ['begin', 'spread', 'end false null', 'swipe -1']], [400, ['begin', 'spread', 'end true null', 'resize 2026-12-10']]] as const) {
+		const { grid, fire } = setup();
+		const log: string[] = [];
+		const drag = createDayDrag(handlers(log));
+		drag.attach(grid(1, 6));
+		drag.startResize(event, touchPress(100, 125, true));
+		for (let i = 1; i <= 3; i++) fire('pointermove', touch(100 + i * 20, 125, 16 * i));
+		fire('pointerup', touch(160, 125, lift));
+		assert.deepEqual(log, expected, `lifted at ${lift} ms`);
+	}
 });

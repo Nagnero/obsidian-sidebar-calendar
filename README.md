@@ -91,17 +91,17 @@ Each top-level heading of the template (an H1 like `# Work`) is a **category**. 
 
 ### Add an entry
 
-Drag across days, or double-click one. Pick a category and **Event** or **To do**, type a title, and press Enter or **Add**. When you add to one day, ending the title with `~12-20` makes the entry last until Dec 20; the dialog shows how under the title. A daily note that does not exist yet is created from your template. In the template, `{{date}}` and `{{date:FORMAT}}` give that note's own date (the core plugin gives the current date, which is the same for the only note it creates, today's).
+Drag across days, or double-click one. Pick a category and **Event** or **To do**, type a title, and press Enter or **Add**. The day the entry goes to is then selected, so the list shows it there, even a to-do, which has no bar. When you add to one day, ending the title with `~12-20` makes the entry last until Dec 20; the dialog shows how under the title. A daily note that does not exist yet is created from your template. In the template, `{{date}}` and `{{date:FORMAT}}` give that note's own date (the core plugin gives the current date, which is the same for the only note it creates, today's).
 
 <img src="docs/images/add.png" width="560" alt="Adding an entry">
 
 ### Move an entry
 
-Drag a bar, or a row from the list, onto another day. To reach other weeks while dragging, wheel over the calendar, or hold the drag just above or below the weeks and they slide one at a time (that edge of the weeks lights up). Press Escape, or release outside the weeks, to cancel. After a move, a notice says where the entry went.
+Drag a bar, or a row from the list, onto another day. To reach other weeks while dragging, wheel over the calendar, or hold the drag just above or below the weeks and they slide one at a time (that edge of the weeks lights up). Press Escape, or release outside the weeks, to cancel. After a move, the day the entry went to is selected and in view, so the list shows it there, and a notice says where it went. On a phone or tablet the list is the confirmation and the notice is left out, since it would cover the calendar's header; a move made outside the calendar, from a note's menu, still gets one.
 
 <img src="docs/images/move.png" width="320" alt="Moving an entry by dragging">
 
-You can also right-click an entry and choose **Move to date…**. Pick the new start day; the dialog previews the new range.
+You can also right-click an entry and choose **Move to date…**. Pick the new start day; the dialog previews the new range. The calendar then shows that day, as after a drag.
 
 <img src="docs/images/menu.png" width="180" alt="Context menu"> <img src="docs/images/move-dialog.png" width="400" alt="Move to date dialog">
 
@@ -128,9 +128,10 @@ When today is selected, **Overdue** lists unchecked to-dos from earlier days, th
 
 ### Moving between dates
 
-- The wheel over the calendar scrolls a week at a time. The header shows the month of the top row.
+- The wheel over the calendar scrolls a week at a time; on a touch screen, swipe sideways over the weeks. The header shows the month of the top row.
 - **‹** and **›** jump by month, and **Today** comes back.
-- **Whole month** keeps the month whole whenever the pane fits its weeks and the start of the list below them; the list then scrolls. Only a pane too short for that (under about 780 px for a month with six rows, 680 px for five, at the default sizes) shows one week. The list then scrolls on its own, **‹** and **›** step one week, and **Today** shows this week; the whole month comes back as soon as the month you reach fits. After you drop an entry into one of the weeks a drag opens, that week stays in view with the drop day selected.
+- **Whole month** keeps the month whole whenever the pane fits its weeks and the start of the list below them; the list then scrolls. Only a pane too short for that (under about 780 px for a month with six rows, 680 px for five, at the default sizes) shows one week. **‹** and **›** then step one week, and **Today** shows this week; the whole month comes back as soon as the month you reach fits. The list scrolls on its own under the weeks when there is room for a good part of it; otherwise, as in a phone held sideways, the whole pane scrolls down to it. After you drop an entry into one of the weeks a drag opens, that week stays in view with the drop day selected.
+- On a phone or tablet the screen does not grow, so the week rows adapt to it: they show fewer bar rows, down to one, when that keeps the list in view (the rest show as `+N`). A phone upright shows the whole month with one bar row a day and the list below; a tablet shows it with two.
 - To always see the same number of weeks, set **Weeks shown** in the settings (see [Settings](#settings)). The calendar then shows that many weeks and never folds to one week; the list below scrolls instead. **‹**, **›** and the wheel step one week, and **Today** shows this week first. With one or two weeks shown, a drag opens the weeks after them as in the one-week view.
 
 | Light | Dark |
@@ -171,9 +172,9 @@ A heading removed from the template stays in the list with its color, so putting
 **Calendar**
 
 - **Start week on** [default: Sunday]: Sunday or Monday.
-- **Weeks shown on desktop and tablet** and **Weeks shown on phone** [default: Whole month]: **Whole month**, or 1 to 6 weeks. A phone has its own setting because its pane is much shorter; both are shown on every device, the one for the device you are on first, so you can set up the phone from the phone. **Whole month** shows the month's weeks, or one week when the pane is too short for them and the start of the list below (see [Moving between dates](#moving-between-dates)). A number always shows that many weeks, and the list below scrolls instead; on a pane too short even for that, the whole pane scrolls down to the list.
+- **Weeks shown on desktop and tablet** and **Weeks shown on phone** [default: Whole month]: **Whole month**, or 1 to 6 weeks. A phone has its own setting because its pane is much shorter; both are shown on every device, the one for the device you are on first, so you can set up the phone from the phone. **Whole month** shows the month's weeks, or one week when the pane is too short for them and the start of the list below (see [Moving between dates](#moving-between-dates)). A number always shows that many weeks, and the list below scrolls instead; on a pane too short even for that, the whole pane scrolls down to the list. On a phone or tablet the weeks show fewer bar rows when that keeps the list in view. On a phone used with one hand, **2** weeks works well: this week and the next, with the list under your thumb.
 - **Bar style** [default: Bar with title]: **Bar with title** or **Thin line**. If one-day entries crowd the calendar, **Thin line** or fewer **Bar rows per week** keep it readable.
-- **Bar rows per week** [default: 3]: More entries than this show as `+N`. The number next to the slider is the current value.
+- **Bar rows per week** [default: 3]: More entries than this show as `+N`. The number next to the slider is the current value. On a phone or tablet fewer may show, so the list stays in view.
 
 **Entries and to-dos**
 
@@ -200,6 +201,8 @@ If the whole calendar is empty, see [Troubleshooting](#troubleshooting).
 
 Click **Open sidebar calendar** in the left ribbon, or run **Sidebar Calendar: Open calendar** from the command palette. The core Daily notes plugin has a calendar icon in the ribbon too; that one opens today's note.
 
+A phone has no ribbon: tap **☰** in the toolbar at the bottom and choose **Open sidebar calendar**, near the end of that menu. The calendar opens in the right drawer; swipe left from the right edge of the screen to show it again.
+
 ### Can I undo a change?
 
 Changes to a note that is open go through its editor, so Ctrl+Z works there. Moving an entry changes two notes, so undo it in each, or move it back: the notice after a move says where it went. A daily note created for a move or an add that is then refused is removed again.
@@ -214,15 +217,19 @@ Not yet. It only reads and writes your daily notes for now; syncing with other c
 
 ## Mobile and touch
 
-Touch support is new in 0.2 and has not been tested much on real devices yet; please report problems in Issues. Touch differs from the mouse only in how a gesture starts, so a swipe still scrolls the pane:
+Touch support is new in 0.2 and has not been tested much on real devices yet; please report problems in Issues. Touch differs from the mouse only in how a gesture starts, so a swipe still scrolls the pane.
 
-- **Add an entry:** touch and hold a day for half a second, then drag across days and lift. Holding a day and lifting without moving adds an entry for that day (double-tap is not reliable on touch screens).
-- **Move an entry:** touch and hold its bar or its row in the list, then drag it to another day.
+**Where the calendar is on a phone.** It lives in the right drawer: swipe left from the right edge of the screen. The first time the plugin runs on a device it opens the calendar there, also on a phone whose vault was synced from a desktop that already had it. If it is not there, tap **☰** in the bottom toolbar and choose **Open sidebar calendar**, or run **Sidebar Calendar: Open calendar** from the command palette. A phone has no ribbon.
+
+- **Add an entry:** touch and hold a day for half a second (the phone buzzes where it can), then drag across days and lift. Holding a day and lifting without moving adds an entry for that day (double-tap is not reliable on touch screens). After the add, the list shows the day it went to.
+- **Move an entry:** touch and hold its bar for half a second, or its row in the list for a little longer (the list is what your thumb scrolls, so a thumb resting there while you read and then scrolling still scrolls). The phone buzzes and the entry lifts into a card above your finger; drag it to another day and lift. A finger lifted while still flicking puts nothing down, so a hold that turns into a scroll moves nothing. The list then shows the day it went to.
 - **Open an entry's menu** (**Open note**, **Mark done**, **Change duration…**, **Move to date…**, **Change category…**): touch and hold its bar or row and lift without moving.
-- **Change how long an entry lasts:** drag the right end of its bar; it moves at once, without a hold. The menu's **Change duration…** is easier on a narrow bar.
-- Tapping a day selects it, as a click does on desktop; **Open note** in the list opens its note. Week-by-week scrolling with the mouse wheel has no touch gesture. On a phone the calendar usually shows one week, and the arrows in the header step one week at a time. To see more weeks there, set **Weeks shown on phone** to a number; the list below then scrolls on its own, and if the pane is too short for both, swipe the pane up to reach it.
-- **Reach another week while dragging:** hold the drag just above or below the weeks; they slide one week at a time, and that edge of the weeks lights up. When the pane is short and shows one week, a drag under way opens the two weeks after it as well, and the list moves down until you let go.
+- **Change how long an entry lasts:** drag the right end of its bar; it moves at once, without a hold. On a touch screen the end takes the bar's last 20 px. The menu's **Change duration…** is easier on a narrow bar.
+- **Other weeks:** swipe left over the weeks for the next week, right for the one before; elsewhere in the drawer, a right swipe still closes it. **‹** and **›** in the header do the same in a view of a few weeks. Tapping a day selects it, as a click does on desktop, and keeps the drawer open; **Open note** in the list opens its note.
+- **Weeks shown on phone:** **Whole month** shows the whole month with fewer bar rows, so the list fits below it. With one hand, **2** weeks works well: this week and the next, with the list under your thumb. Held sideways, a phone shows one week and you swipe the pane up to reach the list.
+- **Reach another week while dragging:** hold the drag just above or below the weeks; they slide one week at a time, and that edge of the weeks lights up. When the pane shows one or two weeks, a drag under way opens the weeks after them as well, and the list moves down until you let go.
 - **Cancel a move:** lift your finger outside the weeks. A range of days or a bar's end lifted there keeps the last day it reached.
+- **Add to today with one hand:** put **Sidebar Calendar: Add entry to today** in the mobile toolbar, under **Settings → Toolbar → Manage toolbar options**.
 
 ## Troubleshooting
 

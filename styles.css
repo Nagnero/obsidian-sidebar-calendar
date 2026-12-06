@@ -151,6 +151,9 @@
 .sidebar-calendar__weeks {
 	position: relative;
 	user-select: none;
+	/* A finger swiping sideways over the weeks steps them a week (see `onSwipe`); up and down still
+	   scroll the pane. */
+	touch-action: pan-y;
 }
 
 .sidebar-calendar__weeks.is-moving .sidebar-calendar__day.is-in-range {
@@ -171,7 +174,8 @@
 	opacity: 0.35;
 }
 
-/* A touch hold that has become a drag, before the finger moves. */
+/* A touch hold that has become a drag, before the finger moves: the entry's card lifts above the
+   finger, and its row or bar stays outlined in its color where the finger holds it. */
 .sidebar-calendar .is-held {
 	box-shadow: 0 0 0 2px var(--sidebar-calendar-bar-color, var(--interactive-accent));
 }
@@ -185,17 +189,9 @@
 	-webkit-touch-callout: none;
 }
 
-/* The end handle drags at once on touch, so it never pans the page; it is wider for a finger. */
+/* The end handle drags at once on touch, so it never pans the page; it is wider for a finger (below). */
 .sidebar-calendar__bar-handle {
 	touch-action: none;
-}
-
-@media (pointer: coarse) {
-	.sidebar-calendar__bar-handle {
-		top: -6px;
-		bottom: -6px;
-		width: 14px;
-	}
 }
 
 body.sidebar-calendar-is-moving,
@@ -221,6 +217,12 @@ body.sidebar-calendar-is-moving * {
 	transform: translate(calc(-100% - var(--size-4-3)), var(--size-4-3));
 }
 
+/* Above a finger, which comes from below and would cover a card beside it, and lifted. */
+.sidebar-calendar__drag-preview.is-touch {
+	transform: translate(-50%, calc(-100% - 36px));
+	box-shadow: var(--shadow-l);
+}
+
 .sidebar-calendar__drag-preview-title {
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -240,26 +242,19 @@ body.sidebar-calendar-is-moving * {
 	display: none;
 }
 
-/* The weeks stay put and the list under them scrolls on its own: in the one-week view of a short
-   pane, and under the whole month or a number of weeks when the pane has room for a good part of
-   the list. A pane without that room scrolls as a whole instead, so the list is never a scroller
-   of its own squeezed below the fold. */
-.sidebar-calendar.is-compact,
+/* The weeks stay put and the list under them scrolls on its own, when the pane has room for a
+   good part of the list under the rows shown (the whole month, a number of weeks, or the one week
+   of a short pane). A pane without that room scrolls as a whole instead, so the list is never a
+   scroller of its own squeezed to a sliver below the fold, as in a phone's landscape drawer. */
 .sidebar-calendar.is-fixed-weeks {
 	display: flex;
 	flex-direction: column;
 }
 
-.sidebar-calendar.is-compact {
-	overflow: hidden;
-}
-
-.sidebar-calendar.is-compact .sidebar-calendar__month,
 .sidebar-calendar.is-fixed-weeks .sidebar-calendar__month {
 	flex: none;
 }
 
-.sidebar-calendar.is-compact .sidebar-calendar__day-list,
 .sidebar-calendar.is-fixed-weeks .sidebar-calendar__day-list {
 	flex: 1 1 auto;
 	min-height: 0;
@@ -337,6 +332,23 @@ body.sidebar-calendar-is-moving * {
 	bottom: 0;
 	width: 6px;
 	cursor: ew-resize;
+}
+
+/* For a finger: the bar's last 20 px, a little above and below it too. After the rule above, which
+   it overrides. A press that still misses it and slides sideways steps the weeks; it never closes
+   a phone's drawer. */
+.is-mobile .sidebar-calendar__bar-handle {
+	top: -4px;
+	bottom: -4px;
+	width: min(20px, 50%);
+}
+
+@media (pointer: coarse) {
+	.sidebar-calendar__bar-handle {
+		top: -4px;
+		bottom: -4px;
+		width: min(20px, 50%);
+	}
 }
 
 .sidebar-calendar__bar:hover .sidebar-calendar__bar-handle::after {
@@ -519,9 +531,13 @@ body.sidebar-calendar-is-moving * {
 }
 
 .sidebar-calendar__event-item {
+	position: relative;
 	display: flex;
 	align-items: flex-start;
 	gap: var(--size-4-2);
+	/* At least a finger's height on touch, so each row, and its box, takes a press of its own. */
+	min-height: var(--sidebar-calendar-target);
+	box-sizing: border-box;
 	padding: var(--size-4-1) var(--size-4-2);
 	border-radius: var(--radius-s);
 	cursor: pointer;
@@ -548,7 +564,6 @@ body.sidebar-calendar-is-moving * {
 
 /* A to-do's box is round; an event's is square, like its bar. */
 .sidebar-calendar__event-check {
-	position: relative;
 	flex: none;
 	display: flex;
 	align-items: center;
@@ -567,12 +582,16 @@ body.sidebar-calendar-is-moving * {
 	border-radius: var(--checkbox-radius);
 }
 
-/* The box takes a press a little around it, and a finger's anywhere in a 44 px square: a press
-   that just misses it would open the note instead. */
+/* The box takes a press anywhere in the row's own height beside it, at least 44 px wide on touch: a
+   press that just misses it would open the note instead. It never reaches into the next row, whose
+   box would then be checked instead. */
 .sidebar-calendar__event-check::before {
 	content: "";
 	position: absolute;
-	inset: min(calc(-1 * var(--size-4-1)), calc((var(--checkbox-size) - var(--sidebar-calendar-target)) / 2));
+	top: 0;
+	bottom: 0;
+	left: 0;
+	width: max(var(--sidebar-calendar-target), calc(var(--size-4-2) + var(--checkbox-size) + var(--size-4-1)));
 }
 
 .sidebar-calendar__event-check:hover {

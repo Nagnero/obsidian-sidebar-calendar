@@ -76,7 +76,12 @@ export function renderMonth(parent: HTMLElement, model: MonthViewModel, handlers
 		text: formatMonthLong(model.year, model.month, model.locale),
 		attr: { id: `sidebar-calendar-grid-${++grids}` },
 	});
-	const weeksEl = parent.createDiv({ cls: 'sidebar-calendar__weeks', attr: { role: 'grid', 'aria-labelledby': caption.id } });
+	// A sideways swipe over the weeks steps them a week (see `DayDragHandlers.onSwipe`), so Obsidian
+	// must not also take it for the swipe that closes a phone's drawer.
+	const weeksEl = parent.createDiv({
+		cls: 'sidebar-calendar__weeks',
+		attr: { role: 'grid', 'aria-labelledby': caption.id, 'data-ignore-swipe': 'true' },
+	});
 	weeksEl.toggleClass('is-titled', model.barStyle === 'title');
 	for (const week of model.weeks) renderWeek(weeksEl, week, model, handlers, drag);
 	drag.attach(weeksEl);

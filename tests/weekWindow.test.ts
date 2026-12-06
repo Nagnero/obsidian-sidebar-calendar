@@ -11,9 +11,9 @@ import {
 	shiftMonth,
 	slideWindow,
 	startOfWeek,
+	fitPane,
 	LIST_FOLD_ROOM,
-	listRoomFor,
-	paneFit,
+	LIST_SCROLL_ROOM,
 	windowMonth,
 	windowOf,
 	windowShowing,
@@ -134,27 +134,48 @@ test('a drop outside the rows left after a drag brings its week to the top; one 
 });
 
 test('the whole month folds to one week only when the pane cannot show it and the start of the list', () => {
-	// Sizes from the real app: 104 px rows, 68 px of header and weekday names. A 1280×900 or
-	// 1440×900 window gives the sidebar an 860 px pane, a 1366×816 one 776 px, a maximized
-	// 1366×768 one about 680 px.
-	const month = (pane: number, rows: number) => listRoomFor({ pane, month: 68 + rows * 104, weeks: rows * 104, row: 104 }, rows) ?? NaN;
-	assert.deepEqual(paneFit(month(860, 6), true), { compact: false, pinned: false }, 'a six-row month on a 900 px window stays whole');
-	assert.deepEqual(paneFit(month(860, 6), false), paneFit(month(860, 6), true), 'as six weeks set in the settings show');
-	assert.deepEqual(paneFit(month(776, 5), true), { compact: false, pinned: false }, 'a five-row month on a 816 px window too');
-	assert.equal(paneFit(month(680, 5), true).compact, false, 'and on a maximized 1366×768 window');
-	assert.equal(paneFit(month(776, 6), true).compact, true, 'a six-row month there would leave the list only its heading');
-	assert.deepEqual(paneFit(month(960, 6), true), { compact: false, pinned: true }, 'with room, the list scrolls on its own');
-	assert.deepEqual(paneFit(month(960, 6), true, 100), { compact: false, pinned: false }, 'unless a warning above takes that room');
-	assert.equal(paneFit(month(560, 5), true).compact, true, 'a short pane folds');
-	assert.equal(paneFit(month(560, 5), false).compact, false, 'a number of weeks never folds');
-	assert.equal(paneFit(LIST_FOLD_ROOM - 1, true).compact, true);
-	assert.equal(paneFit(LIST_FOLD_ROOM, true).compact, false);
-	// Folded to one row, the decision still counts all the month's rows, so it does not flip back.
-	assert.equal(listRoomFor({ pane: 560, month: 68 + 104, weeks: 104, row: 104 }, 5), 560 - 68 - 5 * 104);
+	// Sizes from the real app: 104 px rows (56 px and three 16 px lanes), 68 px of header and
+	// weekday names. A 1280×900 or 1440×900 window gives the sidebar an 860 px pane, a 1366×816
+	// one 776 px, a maximized 1366×768 one about 680 px. A desktop keeps the lanes set.
+	const fit = (pane: number, rows: number, wholeMonth = true, above = 0) => fitPane({ pane, header: 68, above, fixed: 56, lane: 16 }, rows, wholeMonth, 3, false);
+	assert.deepEqual(fit(860, 6), { lanes: 3, compact: false, pinned: false }, 'a six-row month on a 900 px window stays whole');
+	assert.deepEqual(fit(860, 6, false), fit(860, 6), 'as six weeks set in the settings show');
+	assert.deepEqual(fit(776, 5), { lanes: 3, compact: false, pinned: false }, 'a five-row month on a 816 px window too');
+	assert.equal(fit(680, 5)?.compact, false, 'and on a maximized 1366×768 window');
+	assert.equal(fit(776, 6)?.compact, true, 'a six-row month there would leave the list only its heading');
+	assert.deepEqual(fit(960, 6), { lanes: 3, compact: false, pinned: true }, 'with room, the list scrolls on its own');
+	assert.deepEqual(fit(960, 6, true, 100), { lanes: 3, compact: false, pinned: false }, 'unless a warning above takes that room');
+	assert.equal(fit(560, 5)?.compact, true, 'a short pane folds');
+	assert.equal(fit(560, 5, false)?.compact, false, 'a number of weeks never folds');
+	assert.equal(fit(68 + 5 * 104 + LIST_FOLD_ROOM - 1, 5)?.compact, true);
+	assert.equal(fit(68 + 5 * 104 + LIST_FOLD_ROOM, 5)?.compact, false);
+	// Folded to one row, the decision still counts all the month's rows, so it does not flip back;
+	// the one row leaves the list room to scroll on its own.
+	assert.deepEqual(fit(560, 5), { lanes: 3, compact: true, pinned: true });
 	// A hidden pane, or rows not laid out yet, says nothing.
-	assert.equal(listRoomFor({ pane: 0, month: 588, weeks: 520, row: 104 }, 5), null);
-	assert.equal(listRoomFor({ pane: 0, month: 0, weeks: 0, row: 0 }, 5), null);
-	assert.equal(listRoomFor({ pane: 860, month: 588, weeks: 520, row: 0 }, 5), null);
+	assert.equal(fitPane({ pane: 0, header: 68, above: 0, fixed: 56, lane: 16 }, 5, true, 3, false), null);
+	assert.equal(fitPane({ pane: 860, header: 0, above: 0, fixed: 0, lane: 0 }, 5, true, 3, false), null);
+});
+
+test('a one-week view with no room for the list under it scrolls the pane, rather than squeeze the list', () => {
+	// A desktop pane 300 px tall: the one row leaves the list 128 px.
+	assert.deepEqual(fitPane({ pane: 300, header: 68, above: 0, fixed: 56, lane: 16 }, 5, true, 3, false), { lanes: 3, compact: true, pinned: false });
+});
+
+test('on a phone or tablet the rows give up bar lanes before the list leaves the screen or the month folds', () => {
+	// Sizes from the real app in phone emulation: 110 px rows (56 px and three 18 px lanes), 77 px
+	// of header and weekday names; the drawer's pane is 714 px tall upright, 211 px on its side, and
+	// a tablet's 775 px.
+	const phone = (pane: number, rows: number, wholeMonth = true, maxLanes = 3) => fitPane({ pane, header: 77, above: 0, fixed: 56, lane: 18 }, rows, wholeMonth, maxLanes, true);
+	assert.deepEqual(phone(714, 5), { lanes: 1, compact: false, pinned: true }, 'a five-row month stays whole, one bar to a day, the list scrolling under it');
+	assert.deepEqual(phone(714, 2, false), { lanes: 3, compact: false, pinned: true }, 'two weeks keep all their lanes');
+	assert.deepEqual(phone(714, 6, false), { lanes: 1, compact: false, pinned: false }, 'six weeks show the start of the list, and the pane scrolls');
+	assert.deepEqual(phone(775, 5), { lanes: 2, compact: false, pinned: true }, 'a tablet keeps the month with two lanes');
+	assert.deepEqual(phone(211, 5), { lanes: 1, compact: true, pinned: false }, 'on its side the month folds, and the pane scrolls down to the list');
+	assert.deepEqual(phone(211, 2, false), { lanes: 1, compact: false, pinned: false });
+	assert.deepEqual(phone(714, 5, true, 1), { lanes: 1, compact: false, pinned: true }, 'never more lanes than set');
+	assert.ok(714 - 77 - 5 * (56 + 18) >= LIST_SCROLL_ROOM);
+	assert.ok(714 - 77 - 5 * (56 + 2 * 18) < LIST_SCROLL_ROOM);
 });
 
 test('the keys move the focus a day, a week, to the week\'s ends, or a month', () => {

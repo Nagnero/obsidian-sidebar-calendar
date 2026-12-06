@@ -83,8 +83,6 @@ export interface SidebarCalendarSettings {
 	 * their dates.
 	 */
 	previousDailyNoteFormat: string;
-	/** The calendar has been opened once; later it opens only when the user asks. */
-	viewOpened: boolean;
 }
 
 export const DEFAULT_SETTINGS: SidebarCalendarSettings = {
@@ -106,7 +104,6 @@ export const DEFAULT_SETTINGS: SidebarCalendarSettings = {
 	templateSubheadings: [],
 	dailyNoteFormat: '',
 	previousDailyNoteFormat: '',
-	viewOpened: false,
 };
 
 export const MIN_LANES = 1;
@@ -160,7 +157,6 @@ export function sanitizeSettings(raw: unknown): SidebarCalendarSettings {
 		// Earlier versions recorded every format they saw, including ones caught while the user typed.
 		dailyNoteFormat: dayFormat(data.dailyNoteFormat),
 		previousDailyNoteFormat: dayFormat(data.previousDailyNoteFormat),
-		viewOpened: data.viewOpened === true,
 	};
 }
 

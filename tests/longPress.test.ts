@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createLongPress, LONG_PRESS_MS, Timers, TOUCH_SLOP_PX } from '../src/ui/longPress';
+import { createLongPress, isFling, LIST_HOLD_MS, LONG_PRESS_MS, swipeStep, SWIPE_PX, Timers, TOUCH_SLOP_PX } from '../src/ui/longPress';
 
 /** A clock that runs only when told, so a hold can be timed exactly. */
 function fakeTimers(): Timers & { advance: (ms: number) => void } {
@@ -63,4 +63,35 @@ test('a touch lifted early never fires', () => {
 	press.cancel();
 	timers.advance(LONG_PRESS_MS);
 	assert.equal(held, 0);
+});
+
+test('a press can ask for a longer hold, as a list row does', () => {
+	const timers = fakeTimers();
+	let held = 0;
+	createLongPress({ x: 0, y: 0 }, timers, () => held++, LIST_HOLD_MS);
+	timers.advance(600);
+	assert.equal(held, 0, 'a thumb resting 0.6 s while reading');
+	timers.advance(LIST_HOLD_MS - 600);
+	assert.equal(held, 1);
+});
+
+test('a finger lifted while still moving fast was flicking; one that slowed or stopped first was putting down', () => {
+	const fast = [0, 16, 32, 48, 64, 80].map((t) => ({ x: 100, y: 500 - 2 * t, t }));
+	assert.equal(isFling(fast, { x: 100, y: 340, t: 96 }), true, '2 px per ms up to the lift, which reports the last move');
+	assert.equal(isFling(fast, { x: 100, y: 340, t: 300 }), false, 'held still for 200 ms before lifting');
+	// Moves 45 ms apart, as a busy phone or a remote driver sends them: 32 px each.
+	const spaced = [0, 45, 90, 135].map((t, i) => ({ x: 100, y: 500 - 32 * i, t }));
+	assert.equal(isFling(spaced, { x: 100, y: 404, t: 195 }), true, 'the lift 60 ms after the last move');
+	const slow = [0, 50, 100, 150].map((t) => ({ x: 100 + t / 5, y: 200, t }));
+	assert.equal(isFling(slow, { x: 132, y: 200, t: 160 }), false, 'dragged at 0.2 px per ms');
+	const settling = [0, 16, 32, 48].map((t) => ({ x: 140 + t / 16, y: 200, t }));
+	assert.equal(isFling(settling, { x: 143, y: 200, t: 60 }), false, 'a finger settling onto its day, a pixel a frame');
+	assert.equal(isFling([], { x: 0, y: 0, t: 10 }), false, 'never moved');
+});
+
+test('a sideways swipe steps a week the way a page turns; a short or slanting one does not', () => {
+	assert.equal(swipeStep({ x: 200, y: 100 }, { x: 200 - SWIPE_PX, y: 110 }), 1, 'left: the next week');
+	assert.equal(swipeStep({ x: 100, y: 100 }, { x: 100 + SWIPE_PX, y: 90 }), -1, 'right: the week before');
+	assert.equal(swipeStep({ x: 200, y: 100 }, { x: 200 - SWIPE_PX + 1, y: 100 }), 0, 'too short');
+	assert.equal(swipeStep({ x: 200, y: 100 }, { x: 120, y: 160 }), 0, 'more down than across');
 });
