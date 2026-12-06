@@ -1,8 +1,9 @@
 import { App, Modal } from 'obsidian';
 import { addDays, DayKey, diffDays, parseDayKey } from '../date/dayKey';
 import type { CalendarStrings } from '../i18n';
+import { trapFocus } from './trapFocus';
 import type { CalendarEvent } from '../types';
-import { formatRange } from './renderMonth';
+import { formatRange } from '../date/formatDay';
 
 /** What the duration dialog needs to know about an entry. */
 export type EntryRange = Pick<CalendarEvent, 'title' | 'start' | 'end'>;
@@ -26,7 +27,11 @@ export class DurationModal extends Modal {
 		super(app);
 	}
 
+	/** Lets the focus out again; see `trapFocus`. */
+	private releaseFocus = () => {};
+
 	onOpen(): void {
+		this.releaseFocus = trapFocus(this.modalEl);
 		const { start } = this.entry;
 		const { contentEl, t } = this;
 		this.setTitle(this.entry.title);
@@ -108,6 +113,7 @@ export class DurationModal extends Modal {
 	}
 
 	onClose(): void {
+		this.releaseFocus();
 		this.contentEl.empty();
 	}
 }

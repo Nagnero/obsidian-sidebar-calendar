@@ -1,14 +1,16 @@
 # Daily notes
 
-With the core Daily notes plugin on, the calendar marks days that have a daily note with a dot, and puts a hollow ring next to the dot when that note has an unchecked task (`- [ ]`) under an enabled category. The ring belongs to the note's date, not to every day a multi-day task covers; plain items and done tasks never add one. Clicking such a day opens its note. Clicking a day without a note never creates one, and the day list has no button to open or create a note; a missing note is created only by adding an entry to its day (see [add-entries.md](./add-entries.md)).
+With the core Daily notes plugin on, the calendar marks days that have a daily note with a dot, and puts a hollow ring next to the dot when that note has an unchecked task (`- [ ]`) under an enabled category. The ring belongs to the note's date, not to every day a multi-day task covers; plain items and done tasks never add one. Clicking a day only selects it; it never opens or creates a note. The day list's header has a button beside the day's name: **Open note** opens the selected day's note, and on a day without one it reads **Create note** and makes it from the template the way adding an entry does (see [add-entries.md](./add-entries.md)), refusing with a notice where an add would. Enter on a focused day and the command **Open the selected day's note** do the same. From a calendar in a popout window, notes open in the main window. With the core folder option empty, three or more notes named in the format gathered in one sub-folder, more than the daily notes read, give a warning naming that folder, and a day whose note is there gets no second note.
 
 ## Sub-features
 
 - `g-dot` shows a dot under days whose daily note exists.
 - `g-ring` shows a ring next to the dot of a note with an unchecked task, keeps the mark row and week heights constant, and drops the ring when the last open task is checked on disk.
-- `g-open-click` opens an existing daily note when its date is clicked.
+- `g-click-selects` a click on a day with a note selects it and leaves the editor as it was.
 - `g-no-create-on-click` selects a day without a note and leaves the vault unchanged.
-- `g-no-button` shows no open or create daily note button in the day list header.
+- `g-note-button` **Open note** opens the selected day's note; **Create note** on a day without one creates it from the template and opens it.
+- `g-popout` a calendar moved to a new window opens notes (bars, rows, the button) in the main window and stays shown.
+- `g-moved-notes` folder option empty, notes moved into `Daily notes/`: the warning names the folder, and adding to one of their days shows a notice naming the note and creates nothing.
 
 ## How to get to it (user POV)
 

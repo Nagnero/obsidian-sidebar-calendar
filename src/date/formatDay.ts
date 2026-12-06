@@ -1,0 +1,36 @@
+import { DayKey, todayKey, yearMonth } from './dayKey';
+
+/**
+ * "10월 20일 (화)" or "10월 20일 (화) – 10월 23일 (금)", in the app language. A date in another year
+ * than `today`'s also shows its year, so a to-do overdue since last December never reads as one
+ * coming up this month.
+ */
+export function formatRange(start: DayKey, end: DayKey, locale: string, today: DayKey = todayKey()): string {
+	const { year } = yearMonth(today);
+	const format = (day: DayKey) =>
+		dateFormat(locale, { ...(yearMonth(day).year === year ? {} : { year: 'numeric' as const }), month: 'short', day: 'numeric', weekday: 'short', timeZone: 'UTC' }).format(utcDate(day));
+	return start === end ? format(start) : `${format(start)} – ${format(end)}`;
+}
+
+/** "10월 20일 화요일" in the app language, with the year when it is not `today`'s. */
+export function formatLongDay(day: DayKey, locale: string, today: DayKey = todayKey()): string {
+	const year = yearMonth(day).year === yearMonth(today).year ? {} : { year: 'numeric' as const };
+	return dateFormat(locale, { ...year, month: 'long', day: 'numeric', weekday: 'long', timeZone: 'UTC' }).format(utcDate(day));
+}
+
+/** Formatters by locale and options. Making one costs about 50 times formatting with it, and a list may show hundreds of dates. */
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+
+export function dateFormat(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+	const key = `${locale}|${JSON.stringify(options)}`;
+	let format = dateFormats.get(key);
+	if (!format) {
+		format = new Intl.DateTimeFormat(locale, options);
+		dateFormats.set(key, format);
+	}
+	return format;
+}
+
+export function utcDate(key: DayKey): Date {
+	return new Date(`${key}T00:00:00Z`);
+}

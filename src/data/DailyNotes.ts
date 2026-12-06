@@ -22,7 +22,14 @@ export type DailyNotesIssue =
 	 * Notes in the folder are named like dates, but not in the format as the app language writes it
 	 * now (the format or the language changed), so they are not read. `example` is one of them.
 	 */
-	| { kind: 'unrecognized-notes'; folder: string; format: string; count: number; example: string };
+	| { kind: 'unrecognized-notes'; folder: string; format: string; count: number; example: string }
+	/**
+	 * The folder option is empty, so only notes at the root (or the location for new notes) are
+	 * daily notes, but `folder` gathers more notes named in the format than those places hold:
+	 * the daily notes were most likely moved there. They are not read, as the core plugin does not
+	 * read them, but their days get no second note.
+	 */
+	| { kind: 'moved-notes'; folder: string; count: number };
 
 interface DailyNoteOptions {
 	/**
@@ -61,6 +68,8 @@ interface NoteIndex {
 	strays: Map<DayKey, TFile[]>;
 	/** Notes in the folder that are not daily notes but whose name has letters and digits, for `otherLocaleNote`. */
 	worded: TFile[];
+	/** With the folder option empty, the `moved-notes` issue's folder and its notes by the date they are named for. */
+	moved: { folder: string; byDay: Map<DayKey, TFile[]> } | null;
 	issues: DailyNotesIssue[];
 }
 
@@ -69,6 +78,8 @@ interface Verdict {
 	day: DayKey | null;
 	/** See `strayDate`; only worked out for a note that is not a daily note. */
 	stray: DayKey | null | undefined;
+	/** See `movedDate`; only worked out with the folder option empty, for a note that is not a daily note. */
+	moved: DayKey | null;
 }
 
 /**
@@ -76,6 +87,14 @@ interface Verdict {
  * likely a daily note the current format no longer matches.
  */
 const COMMON_FORMATS = ['YYYY-MM-DD', 'YYYY.MM.DD', 'YYYY_MM_DD', 'YYYYMMDD', 'YYYY MM DD', 'DD-MM-YYYY', 'MM-DD-YYYY', 'DD.MM.YYYY', 'MM.DD.YYYY'];
+
+/**
+ * With the folder option empty, a folder holding at least this many notes named in the date format,
+ * and more of them than the daily notes the calendar reads, is taken for where the daily notes went.
+ * One or two date-named notes are common outside daily notes (`Meetings/2026-10-15.md`); three in
+ * one folder while the root holds fewer is a pattern, the one moving the notes into a folder leaves.
+ */
+export const MOVED_NOTES_MIN = 3;
 
 /**
  * Finds and creates daily notes using the core Daily notes plugin's folder, format and template.
@@ -230,6 +249,12 @@ export class DailyNotes {
 		return options ? this.noteIndex(options).issues : [];
 	}
 
+	/** Every daily note the current format recognizes; none when the core plugin is off. */
+	all(): TFile[] {
+		const options = this.options();
+		return options ? [...this.noteIndex(options).byDay.values()].flat() : [];
+	}
+
 	/** How many daily notes the current format recognizes; 0 when the core plugin is off. */
 	noteCount(): number {
 		const options = this.options();
@@ -265,6 +290,7 @@ export class DailyNotes {
 		const strays = new Map<DayKey, TFile[]>();
 		const worded: TFile[] = [];
 		const unread: TFile[] = [];
+		const nested: { file: TFile; day: DayKey }[] = [];
 		const verdicts = new Map<string, Verdict>();
 		const files = this.app.vault
 			.getMarkdownFiles()
@@ -274,13 +300,18 @@ export class DailyNotes {
 			let verdict = this.verdicts.get(file.path);
 			if (!verdict) {
 				const day = dayIn(options, file.path);
-				verdict = { day, stray: day === null ? this.strayDate(file.path, options, previous) : undefined };
+				verdict = {
+					day,
+					stray: day === null ? this.strayDate(file.path, options, previous) : undefined,
+					moved: day === null ? movedDate(file.path, options) : null,
+				};
 			}
 			verdicts.set(file.path, verdict);
 			if (verdict.day !== null) {
 				byDay.set(verdict.day, [...(byDay.get(verdict.day) ?? []), file]);
 				continue;
 			}
+			if (verdict.moved !== null) nested.push({ file, day: verdict.moved });
 			if (/\p{L}/u.test(file.basename) && /\d/.test(file.basename)) worded.push(file);
 			if (verdict.stray === undefined) continue;
 			unread.push(file);
@@ -293,7 +324,17 @@ export class DailyNotes {
 		if (example) {
 			issues.push({ kind: 'unrecognized-notes', folder: options.folder, format: options.format, count: unread.length, example: example.path });
 		}
-		this.index = { signature, byDay, strays, worded, issues };
+		let read = 0;
+		for (const notes of byDay.values()) read += notes.length;
+		const gathered = movedNotesFolder(nested, read);
+		let moved: NoteIndex['moved'] = null;
+		if (gathered) {
+			issues.push({ kind: 'moved-notes', ...gathered });
+			const movedByDay = new Map<DayKey, TFile[]>();
+			for (const { file, day } of nested) if (file.path.startsWith(`${gathered.folder}/`)) movedByDay.set(day, [...(movedByDay.get(day) ?? []), file]);
+			moved = { folder: gathered.folder, byDay: movedByDay };
+		}
+		this.index = { signature, byDay, strays, worded, moved, issues };
 		return this.index;
 	}
 
@@ -489,6 +530,11 @@ export class DailyNotes {
 		if (stray) {
 			throw new LocalizedError((m) => m.strayNote(stray.path, day, options.format));
 		}
+		const moved = index.moved?.byDay.get(day)?.[0];
+		if (moved && index.moved) {
+			const { folder } = index.moved;
+			throw new LocalizedError((m) => m.movedNote(moved.path, day, folder));
+		}
 		const missing = this.folderMissing(options);
 		if (missing && missing.caseVariant === null) {
 			throw new LocalizedError((m) => m.folderMissing(missing.folder, missing.elsewhere));
@@ -596,6 +642,41 @@ function dayIn(options: DailyNoteOptions, path: string): DayKey | null {
 		if (date !== null) return parseDayKey(date);
 	}
 	return null;
+}
+
+/**
+ * With the folder option empty, the date a note in a sub-folder is named for in the current format,
+ * as a dedicated folder would read it (`basenameDate`): such a note is not a daily note there, but
+ * many of them in one folder are daily notes moved out of reach. Null otherwise.
+ */
+function movedDate(path: string, options: DailyNoteOptions): DayKey | null {
+	if (options.dedicated || !path.includes('/')) return null;
+	// Cheap first, since this runs for every note in the vault: a date has at least four digits.
+	if ((path.slice(path.lastIndexOf('/')).match(/\d/g)?.length ?? 0) < 4) return null;
+	const date = basenameDate(options.format, path, parseStrict);
+	return date === null ? null : parseDayKey(date);
+}
+
+/**
+ * The folder holding the most of the `nested` date-named notes, counting each note in every folder
+ * above it, so notes filed by year or month still add up; a tie goes to the deeper folder, the
+ * one that holds just them. Null unless it holds `MOVED_NOTES_MIN` or more and more than the `read`
+ * daily notes: date-named notes beside a real set of daily notes are other notes.
+ */
+export function movedNotesFolder(nested: readonly { file: { path: string } }[], read: number): { folder: string; count: number } | null {
+	const counts = new Map<string, number>();
+	for (const { file } of nested) {
+		const segments = file.path.split('/').slice(0, -1);
+		for (let i = 1; i <= segments.length; i++) {
+			const folder = segments.slice(0, i).join('/');
+			counts.set(folder, (counts.get(folder) ?? 0) + 1);
+		}
+	}
+	let best: { folder: string; count: number } | null = null;
+	for (const [folder, count] of counts) {
+		if (best === null || count > best.count || (count === best.count && folder.length > best.folder.length)) best = { folder, count };
+	}
+	return best !== null && best.count >= MOVED_NOTES_MIN && best.count > read ? best : null;
 }
 
 /** Strict parse in the app's language, as the core plugin and `obsidian-daily-notes-interface` do. */

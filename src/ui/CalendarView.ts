@@ -1,17 +1,18 @@
-import { ItemView, Keymap, Menu, moment, Platform, setIcon, TFile, WorkspaceLeaf } from 'obsidian';
+import { ItemView, Keymap, Menu, moment, Platform, setIcon, WorkspaceLeaf } from 'obsidian';
 import { VIEW_TYPE_SIDEBAR_CALENDAR } from '../constants';
 import { DayKey, makeDayKey, todayKey } from '../date/dayKey';
 import {
 	DRAG_ROWS,
 	drawnRows,
+	listRoomFor,
 	monthWindow,
+	paneFit,
 	resizeWindow,
 	restartWeeks,
 	revealDay,
 	shiftMonth,
 	slideWindow,
 	startOfWeek,
-	tooShortFor,
 	WeekWindow,
 	windowMonth,
 	windowOf,
@@ -29,10 +30,9 @@ import type { SidebarCalendarSettings } from '../settingsData';
 import type { CalendarEvent } from '../types';
 import { createDayDrag, DayDrag } from './dayDrag';
 import { renderDayList } from './renderDayList';
-import { formatRange, KindPaint, NoteMark, renderMonth } from './renderMonth';
+import { formatRange } from '../date/formatDay';
+import { KindPaint, NoteMark, renderMonth } from './renderMonth';
 
-/** Below this much room for the day list, the calendar shows one week and the list scrolls on its own. */
-const MIN_LIST_HEIGHT = 200;
 /** Wheel distance in pixels that slides the calendar one week. A mouse wheel notch is about 100. */
 const WHEEL_STEP_PX = 50;
 /** A pause this long between wheel events drops distance left over from the last scroll. */
@@ -51,10 +51,12 @@ export class CalendarView extends ItemView {
 	private window: WeekWindow;
 	/** The number of weeks set for this device when `window` was made, or null for the whole month. */
 	private fixedRows: number | null;
+	/**
+	 * The day the list is about, the commands act on, and the arrow keys move: the grid's one stop
+	 * for the Tab key while it is shown, so the focus ring and the selection are never two days.
+	 */
 	private selectedDay: DayKey;
-	/** The day the arrow keys last moved to, or last clicked: the grid's one stop for the Tab key while it is shown. */
-	private focusDay: DayKey;
-	/** The keyboard moved the focus, so the day it moved to is scrolled into sight; see `restoreFocus`. */
+	/** The keyboard moved the selection, so the day it moved to is scrolled into sight; see `restoreFocus`. */
 	private revealFocus = false;
 	/** What gets the focus after the next render instead of what has it now; see `restoreFocus`. */
 	private nextFocus: string | null = null;
@@ -62,8 +64,8 @@ export class CalendarView extends ItemView {
 	private barTexts = new Map<string, string>();
 	private canvas: CanvasRenderingContext2D | null = null;
 	/**
-	 * The pane is too short for the month: only the window's top row shows, and the list scrolls on
-	 * its own. A number of weeks set in the settings never folds like this.
+	 * The pane is too short for the month and the start of the list: only the window's top row
+	 * shows, and the list scrolls on its own. A number of weeks set in the settings never folds like this.
 	 */
 	private compact = false;
 	private weeksEl: HTMLElement | null = null;
@@ -117,7 +119,6 @@ export class CalendarView extends ItemView {
 			},
 		});
 		this.selectedDay = todayKey();
-		this.focusDay = this.selectedDay;
 		this.fixedRows = fixedRows(plugin.settings);
 		this.window = this.windowOf(this.selectedDay);
 	}
@@ -233,7 +234,7 @@ export class CalendarView extends ItemView {
 		// too; they open below the rows, which stay under the pointer.
 		const weeks = windowWeeks({ ...this.window, rows: drawnRows(this.window, this.compact, this.dragging) });
 		const shown = weeks.flat();
-		const focusDay = [this.focusDay, this.selectedDay, today, makeDayKey(year, month, 1)].find((day) => shown.includes(day)) ?? today;
+		const focusDay = [this.selectedDay, today, makeDayKey(year, month, 1)].find((day) => shown.includes(day)) ?? today;
 		const monthEl = root.createDiv({ cls: 'sidebar-calendar__month' });
 		if (this.monthEl) this.resizeObserver?.unobserve(this.monthEl);
 		this.monthEl = monthEl;
@@ -261,21 +262,17 @@ export class CalendarView extends ItemView {
 				onPrev: () => this.step(-1),
 				onNext: () => this.step(1),
 				onToday: () => this.goToToday(false),
-				onSelectDay: (day, evt, open) => {
-					this.selectedDay = day;
-					this.focusDay = day;
-					this.allOverdue = false;
-					this.render();
-					// Like the Calendar plugin, a click opens that day's note, but only one that
-					// already exists; a note is created by adding an entry to its day.
-					const note = open ? dailyNotes?.find(day) : null;
-					if (note) void this.app.workspace.getLeaf(Keymap.isModEvent(evt) !== false).openFile(note);
+				// A click only selects: the editor stays on the note being read or written while days are
+				// looked through, and the second click of a double-click is free to add an entry.
+				onSelectDay: (day) => this.select(day),
+				onOpenDay: (day, evt) => {
+					this.select(day);
+					this.openNote(evt);
 				},
 				onFocusDay: (day) => {
-					this.focusDay = day;
 					this.window = windowShowing(this.window, this.shownRows(), day, byWeek, settings.weekStart);
 					this.revealFocus = true;
-					this.render();
+					this.select(day);
 				},
 				onAddEntry: (day) => void this.plugin.promptEntry(day, day),
 				onOpenEvent: openEvent,
@@ -291,6 +288,7 @@ export class CalendarView extends ItemView {
 			root,
 			{
 				day: this.selectedDay,
+				note: dailyNotes === null ? null : dailyNotes.find(this.selectedDay) ? 'open' : 'create',
 				events: sortEntries(eventsOnDay(visible.list, this.selectedDay), settings.listSort, kinds.map((k) => k.name)),
 				sort: settings.listSort,
 				showDone: settings.showDone,
@@ -302,6 +300,7 @@ export class CalendarView extends ItemView {
 				paint,
 			},
 			{
+				onOpenNote: (evt) => this.openNote(evt),
 				onOpenEvent: openEvent,
 				onEventMenu: eventMenu,
 				onToggleTask: (event, done) => void this.plugin.setEntryTask(event, done),
@@ -335,7 +334,6 @@ export class CalendarView extends ItemView {
 	/** Selects today and shows it, as the Today button does; `focus` also gives it the keyboard focus. */
 	goToToday(focus: boolean): void {
 		this.selectedDay = todayKey();
-		this.focusDay = this.selectedDay;
 		this.window = this.windowOf(this.selectedDay);
 		this.revealFocus = focus;
 		this.render();
@@ -351,9 +349,21 @@ export class CalendarView extends ItemView {
 		else this.stepMonth(direction);
 	}
 
-	/** The day selected, which the "Add entry to the selected day" command adds to. */
+	/** The day selected, which the commands for the selected day act on. */
 	selected(): DayKey {
 		return this.selectedDay;
+	}
+
+	/** Makes `day` the one the list is about. */
+	private select(day: DayKey): void {
+		this.selectedDay = day;
+		this.allOverdue = false;
+		this.render();
+	}
+
+	/** Opens the selected day's note, made first when it has none, where `evt` asks (see `noteLeaf`). */
+	private openNote(evt: MouseEvent | KeyboardEvent): void {
+		void this.plugin.openDayNote(this.selectedDay, Keymap.isModEvent(evt), this.leaf);
 	}
 
 	/** Whether the view moves by weeks: the one-week view, or a number of weeks set for this device. */
@@ -483,19 +493,22 @@ export class CalendarView extends ItemView {
 	}
 
 	/**
-	 * Shows only the window's top row when all of a month's rows would leave the day list too little
-	 * room. The decision uses the window's full height, so showing one row never flips it back. A
-	 * warning above the month is left out, so it scrolls with the view rather than hiding most of the
-	 * month. A number of weeks set in the settings always shows whole: the list under it scrolls on
-	 * its own when it gets that room, and otherwise the whole pane scrolls down to it. A narrow pane
-	 * gets shorter names in the header and over the weekdays (`is-narrow`).
+	 * Shows only the window's top row when the month's rows would leave the day list less than its
+	 * start (see `paneFit`). The decision counts all the rows of the month the window is named after,
+	 * however many are drawn, so showing one row never flips it back, and a week stepped into a
+	 * month that fits brings that whole month back. A warning above the month is left out, so it
+	 * scrolls with the view rather than folding the month while the user works it out. With room
+	 * for the list to scroll on its own, the weeks stay put above it (`is-fixed-weeks`); otherwise
+	 * the whole pane scrolls down to it. A narrow pane gets shorter names in the header and over the
+	 * weekdays (`is-narrow`).
 	 */
 	private fitToPane(): void {
 		this.contentEl.toggleClass('is-narrow', this.contentEl.clientWidth < NARROW_PX);
-		const short = this.tooShort();
-		if (short === null) return;
-		this.contentEl.toggleClass('is-fixed-weeks', this.fixedRows !== null && !short);
-		const compact = this.fixedRows === null && short;
+		const room = this.listRoom();
+		if (room === null) return;
+		const warning = this.contentEl.querySelector<HTMLElement>('.sidebar-calendar__warning')?.offsetHeight ?? 0;
+		const { compact, pinned } = paneFit(room, this.fixedRows === null, warning);
+		this.contentEl.toggleClass('is-fixed-weeks', pinned);
 		this.contentEl.toggleClass('is-compact', compact);
 		if (compact === this.compact) return;
 		this.compact = compact;
@@ -513,16 +526,17 @@ export class CalendarView extends ItemView {
 	}
 
 	/**
-	 * Whether the pane is too short for all of the window's rows and some room for the day list, or
-	 * null when it cannot tell (see `tooShortFor`).
+	 * The room the day list gets under all the rows: the number of weeks set, or the own rows of
+	 * the month the window is named after. Null when it cannot tell (see `listRoomFor`).
 	 */
-	private tooShort(): boolean | null {
+	private listRoom(): number | null {
 		const weeks = this.weeksEl;
 		const month = weeks?.parentElement;
 		const row = weeks?.querySelector<HTMLElement>('.sidebar-calendar__week');
 		if (!weeks || !month || !row) return null;
-		const heights = { pane: this.contentEl.clientHeight, month: month.offsetHeight, weeks: weeks.offsetHeight, row: row.offsetHeight };
-		return tooShortFor(heights, this.window.rows, MIN_LIST_HEIGHT);
+		const { year, month: monthNumber } = windowMonth(this.window);
+		const rows = this.fixedRows ?? monthWindow(year, monthNumber, this.plugin.settings.weekStart).rows;
+		return listRoomFor({ pane: this.contentEl.clientHeight, month: month.offsetHeight, weeks: weeks.offsetHeight, row: row.offsetHeight }, rows);
 	}
 
 	/** Rows shown when no drag is under way: one in the one-week view, else all of the window's. */
@@ -571,9 +585,9 @@ export class CalendarView extends ItemView {
 	}
 
 	private async openEvent(event: CalendarEvent, evt: MouseEvent | KeyboardEvent): Promise<void> {
-		const file = this.app.vault.getAbstractFileByPath(event.path);
-		if (!(file instanceof TFile)) return;
-		await this.app.workspace.getLeaf(Keymap.isModEvent(evt)).openFile(file, { eState: { line: event.line } });
+		const file = this.app.vault.getFileByPath(event.path);
+		if (!file) return;
+		await this.plugin.noteLeaf(Keymap.isModEvent(evt), this.leaf).openFile(file, { eState: { line: event.line } });
 	}
 
 	private stepMonth(months: number): void {

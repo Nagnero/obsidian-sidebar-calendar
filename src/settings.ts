@@ -1,4 +1,5 @@
-import { App, debounce, Platform, PluginSettingTab, Setting } from 'obsidian';
+import { App, debounce, Notice, Platform, PluginSettingTab, Setting } from 'obsidian';
+import { sameSubheading } from './data/parseSchedule';
 import type { TemplateHeadings } from './data/DailyNotes';
 import { Around, dailyNotesWarnings, isSettingsLanguage, LANGUAGE_NAMES, SETTINGS_LANGUAGES, SETTINGS_STRINGS, SettingsStrings, WARNING_STRINGS } from './i18n';
 import {
@@ -21,6 +22,8 @@ export type { SidebarCalendarSettings } from './settingsData';
 
 export class SidebarCalendarSettingTab extends PluginSettingTab {
 	plugin: SidebarCalendarPlugin;
+	/** The warning that sub-headings still have the to-do sub-heading's old name, while any do; see `hide`. */
+	private renamed: string | null = null;
 
 	constructor(app: App, plugin: SidebarCalendarPlugin) {
 		super(app, plugin);
@@ -183,11 +186,28 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 
 		// The level options show the sub-heading as it would be written, so they follow its name.
 		let levelOptions = () => {};
+		// The notes are not rewritten, so sub-headings with the name it had when the tab opened now
+		// hold events; say how many, as soon as the new name is saved, until it is set back.
+		const before = settings.hiddenSubheading;
+		let renamed: HTMLElement | null = null;
+		const checkRename = () => {
+			const count = sameSubheading(before, settings.hiddenSubheading) ? 0 : plugin.countSubheadings(before);
+			this.renamed = count > 0 ? t.subheadingRenamed(count, before, settings.hiddenSubheading) : null;
+			renamed?.setText(this.renamed ?? '');
+			renamed?.toggle(this.renamed !== null);
+		};
 		// Saved, and the notes read with it, once typing pauses or the field is left, not with every half-typed name.
-		const saveName = debounce(() => void plugin.saveSettings(), 500, true);
+		const saveName = debounce(() => {
+			void plugin.saveSettings();
+			checkRename();
+		}, 500, true);
 		new Setting(containerEl)
 			.setName(t.hiddenSubheading)
 			.setDesc(t.hiddenSubheadingDesc)
+			.then((setting) => {
+				renamed = setting.infoEl.createDiv({ cls: 'setting-item-description mod-warning sidebar-calendar-settings-note' });
+				renamed.hide();
+			})
 			.addText((text) => {
 				text
 					.setPlaceholder(DEFAULT_SETTINGS.hiddenSubheading)
@@ -225,6 +245,15 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 					await plugin.saveSettings();
 				}),
 			);
+	}
+
+	/**
+	 * Closing the tab with the to-do sub-heading renamed while notes still use the old name says so
+	 * once more, as a notice, in case the warning under the field went unread.
+	 */
+	hide(): void {
+		if (this.renamed !== null) new Notice(this.renamed, 10_000);
+		this.renamed = null;
 	}
 
 	/**

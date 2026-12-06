@@ -11,7 +11,9 @@ import {
 	shiftMonth,
 	slideWindow,
 	startOfWeek,
-	tooShortFor,
+	LIST_FOLD_ROOM,
+	listRoomFor,
+	paneFit,
 	windowMonth,
 	windowOf,
 	windowShowing,
@@ -131,17 +133,28 @@ test('a drop outside the rows left after a drag brings its week to the top; one 
 	assert.deepEqual(revealDay(compact, 1, '2026-12-10', 0), { top: '2026-12-06', rows: 5 });
 });
 
-test('the month folds to one week only when a laid-out pane is too short for its rows and the list', () => {
-	// Settled sizes from the real app: a 960 px pane, 104 px rows, 56 px of header and weekday names.
-	const settled = { pane: 960, month: 56 + 5 * 104, weeks: 5 * 104, row: 104 };
-	assert.equal(tooShortFor(settled, 5, 200), false);
-	assert.equal(tooShortFor({ ...settled, pane: 560 }, 5, 200), true);
-	// Folded to one row, the decision still counts all five, so it does not flip back.
-	assert.equal(tooShortFor({ ...settled, pane: 560, month: 56 + 104, weeks: 104 }, 5, 200), true);
+test('the whole month folds to one week only when the pane cannot show it and the start of the list', () => {
+	// Sizes from the real app: 104 px rows, 68 px of header and weekday names. A 1280×900 or
+	// 1440×900 window gives the sidebar an 860 px pane, a 1366×816 one 776 px, a maximized
+	// 1366×768 one about 680 px.
+	const month = (pane: number, rows: number) => listRoomFor({ pane, month: 68 + rows * 104, weeks: rows * 104, row: 104 }, rows) ?? NaN;
+	assert.deepEqual(paneFit(month(860, 6), true), { compact: false, pinned: false }, 'a six-row month on a 900 px window stays whole');
+	assert.deepEqual(paneFit(month(860, 6), false), paneFit(month(860, 6), true), 'as six weeks set in the settings show');
+	assert.deepEqual(paneFit(month(776, 5), true), { compact: false, pinned: false }, 'a five-row month on a 816 px window too');
+	assert.equal(paneFit(month(680, 5), true).compact, false, 'and on a maximized 1366×768 window');
+	assert.equal(paneFit(month(776, 6), true).compact, true, 'a six-row month there would leave the list only its heading');
+	assert.deepEqual(paneFit(month(960, 6), true), { compact: false, pinned: true }, 'with room, the list scrolls on its own');
+	assert.deepEqual(paneFit(month(960, 6), true, 100), { compact: false, pinned: false }, 'unless a warning above takes that room');
+	assert.equal(paneFit(month(560, 5), true).compact, true, 'a short pane folds');
+	assert.equal(paneFit(month(560, 5), false).compact, false, 'a number of weeks never folds');
+	assert.equal(paneFit(LIST_FOLD_ROOM - 1, true).compact, true);
+	assert.equal(paneFit(LIST_FOLD_ROOM, true).compact, false);
+	// Folded to one row, the decision still counts all the month's rows, so it does not flip back.
+	assert.equal(listRoomFor({ pane: 560, month: 68 + 104, weeks: 104, row: 104 }, 5), 560 - 68 - 5 * 104);
 	// A hidden pane, or rows not laid out yet, says nothing.
-	assert.equal(tooShortFor({ ...settled, pane: 0 }, 5, 200), null);
-	assert.equal(tooShortFor({ pane: 0, month: 0, weeks: 0, row: 0 }, 5, 200), null);
-	assert.equal(tooShortFor({ ...settled, row: 0 }, 5, 200), null);
+	assert.equal(listRoomFor({ pane: 0, month: 588, weeks: 520, row: 104 }, 5), null);
+	assert.equal(listRoomFor({ pane: 0, month: 0, weeks: 0, row: 0 }, 5), null);
+	assert.equal(listRoomFor({ pane: 860, month: 588, weeks: 520, row: 0 }, 5), null);
 });
 
 test('the keys move the focus a day, a week, to the week\'s ends, or a month', () => {

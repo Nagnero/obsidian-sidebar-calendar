@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { appendScheduleLine, putEntry, takeEntry, ParsedEntry, parseSchedule, setEntryEnd, setEntryTask, templateH1s } from '../src/data/parseSchedule';
+import { appendScheduleLine, changeEntryKind, countSubheadings, putEntry, takeEntry, ParsedEntry, parseSchedule, setEntryEnd, setEntryTask, templateH1s } from '../src/data/parseSchedule';
 
 const DAY = '2026-10-20';
 const KINDS = ['업무', '개인'];
@@ -395,4 +395,30 @@ test('a new to-do goes under the To do sub-heading', () => {
 		appendScheduleLine('# 개인\n- [ ] 약속\n', '개인', { title: '자소서', start: DAY, end: DAY }, HIDDEN, false),
 		'# 개인\n- [ ] 약속\n## To do\n- [ ] 자소서\n',
 	);
+});
+
+test('changeEntryKind moves an event, with its indented lines and its range as written, to the other category', () => {
+	const text = '# 업무\n- [ ] 출장 ~2026-10-22\n  - 기차표\n- [ ] 회의\n\n# 개인\n- [ ] 운동\n';
+	const moved = changeEntryKind(text, DAY, RULES, 1, '개인', [], 6, 6);
+	assert.equal(moved, '# 업무\n- [ ] 회의\n\n# 개인\n- [ ] 운동\n- [ ] 출장 ~2026-10-22\n  - 기차표\n');
+	const back = parse(moved ?? '');
+	assert.deepEqual(back.map((e) => [e.title, e.kind, e.end, e.onCalendar]), [['회의', '업무', DAY, true], ['운동', '개인', DAY, true], ['출장', '개인', '2026-10-22', true]]);
+});
+
+test('changeEntryKind keeps a to-do a to-do, under the other section\'s sub-heading, and drops the one the calendar wrote', () => {
+	const text = '# 업무\n- [ ] 회의\n###### To do\n- [ ] 선물 사기\n\n# 개인\n- [ ] 운동\n';
+	const moved = changeEntryKind(text, DAY, RULES, 3, '개인', [], 6, 6);
+	assert.equal(moved, '# 업무\n- [ ] 회의\n\n# 개인\n- [ ] 운동\n###### To do\n- [ ] 선물 사기\n');
+	assert.deepEqual(parse(moved ?? '').find((e) => e.title === '선물 사기'), { line: 6, title: '선물 사기', end: DAY, kind: '개인', task: 'open', onCalendar: false });
+	// The other section's own sub-heading is used, and a note without that section gets one.
+	const existing = changeEntryKind('# 업무\n## To do\n- [ ] a\n# 개인\n## To do\n- [ ] b\n', DAY, RULES, 2, '개인', [{ kind: '업무', level: 2, text: 'To do' }], 6, 2);
+	assert.equal(existing, '# 업무\n## To do\n# 개인\n## To do\n- [ ] b\n- [ ] a\n');
+	assert.equal(changeEntryKind('# 업무\n- [x] 끝난 일\n', DAY, RULES, 1, '개인', [], 6, 6), '# 업무\n\n# 개인\n- [x] 끝난 일\n');
+	assert.equal(changeEntryKind('# 업무\n회의 메모\n', DAY, RULES, 1, '개인', [], 6, 6), null, 'not an entry');
+});
+
+test('countSubheadings counts the headings below H1 with the to-do sub-heading\'s name, in any case', () => {
+	const headings = [{ level: 1, heading: 'To do' }, { level: 2, heading: 'To do' }, { level: 6, heading: 'to do' }, { level: 3, heading: 'Todo' }];
+	assert.equal(countSubheadings(headings, 'To do'), 2);
+	assert.equal(countSubheadings(headings, ' 할 일 '), 0);
 });

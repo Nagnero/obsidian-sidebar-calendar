@@ -85,14 +85,40 @@ export interface PaneHeights {
 }
 
 /**
- * Whether the pane is too short for `rows` week rows and `listRoom` pixels of day list below them.
- * Null when it cannot tell: a hidden pane, or one not laid out yet, measures nothing, and folding
- * the calendar to one week then would bring back another month when it is shown again.
+ * The room in pixels the day list gets under all `rows` week rows, or null when it cannot tell: a
+ * hidden pane, or one not laid out yet, measures nothing, and folding the calendar to one week then
+ * would bring back another month when it is shown again. The rows are counted whole however many
+ * are drawn, so folding to one row never flips the decision back.
  */
-export function tooShortFor(heights: PaneHeights, rows: number, listRoom: number): boolean | null {
+export function listRoomFor(heights: PaneHeights, rows: number): number | null {
 	const { pane, month, weeks, row } = heights;
 	if (pane <= 0 || row <= 0) return null;
-	return pane < month - weeks + row * rows + listRoom;
+	return pane - (month - weeks + row * rows);
+}
+
+/**
+ * Below this room for the day list, the whole month folds to one week: it is what the list's
+ * heading, a group label and its first row take at the default sizes (34, 18 and 40 px), so above
+ * it the month stays whole with the list visibly starting under it and scrolling with the pane, as
+ * under a number of weeks set. A five-row month stays whole down to a 680 px pane (a maximized
+ * 1366×768 window), a six-row one down to 784 px.
+ */
+export const LIST_FOLD_ROOM = 92;
+
+/** From this room on, the weeks stay put and the list scrolls on its own beneath them. */
+export const LIST_SCROLL_ROOM = 200;
+
+/**
+ * How the weeks and the day list share the pane, for `room` left to the list under all the rows
+ * (`listRoomFor`) and `above` taken by what sits over the month (a warning): the whole month folds
+ * to one week (`compact`) only when the list would get less than `LIST_FOLD_ROOM`, and a number of
+ * weeks never folds. The weeks are `pinned`, with the list scrolling on its own, when the list gets
+ * `LIST_SCROLL_ROOM` besides what is above; otherwise the pane scrolls as a whole, so the list is
+ * never a scroller of its own squeezed below the fold.
+ */
+export function paneFit(room: number, wholeMonth: boolean, above = 0): { compact: boolean; pinned: boolean } {
+	const compact = wholeMonth && room < LIST_FOLD_ROOM;
+	return { compact, pinned: !compact && room - above >= LIST_SCROLL_ROOM };
 }
 
 /** How many of the window's rows are drawn: one in the one-week view, and at least `DRAG_ROWS` during a drag. */

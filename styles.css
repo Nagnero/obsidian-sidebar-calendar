@@ -241,9 +241,9 @@ body.sidebar-calendar-is-moving * {
 }
 
 /* The weeks stay put and the list under them scrolls on its own: in the one-week view of a short
-   pane, and with a number of weeks set in the settings when the pane has room for some of the list.
-   A pane without that room scrolls as a whole instead, so the list is never a scroller of its own
-   squeezed below the fold. */
+   pane, and under the whole month or a number of weeks when the pane has room for a good part of
+   the list. A pane without that room scrolls as a whole instead, so the list is never a scroller
+   of its own squeezed below the fold. */
 .sidebar-calendar.is-compact,
 .sidebar-calendar.is-fixed-weeks {
 	display: flex;
@@ -449,9 +449,24 @@ body.sidebar-calendar-is-moving * {
 }
 
 .sidebar-calendar__day-list-title {
+	min-width: 0;
 	font-size: var(--font-ui-small);
 	font-weight: var(--font-semibold);
 	color: var(--text-normal);
+}
+
+.sidebar-calendar__day-list-actions {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-1);
+}
+
+/* Words, like the Today button: an icon alone would not say whether it opens a note or makes one. */
+.sidebar-calendar__day-list-header .sidebar-calendar__day-note {
+	white-space: nowrap;
+	font-size: var(--font-ui-smaller);
+	padding: var(--size-2-1) var(--size-4-1);
 }
 
 .sidebar-calendar__day-list-group {
@@ -667,7 +682,14 @@ body.sidebar-calendar-is-moving * {
 	cursor: not-allowed;
 }
 
+.sidebar-calendar__kind-suggestion {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+}
+
 .sidebar-calendar__kind-swatch {
+	flex: none;
 	width: var(--size-4-2);
 	height: var(--size-4-2);
 	border-radius: 50%;
@@ -875,7 +897,8 @@ body.sidebar-calendar-is-moving * {
 	color: var(--text-on-accent);
 }
 
-/* Extra lines in a settings row: the daily notes warnings and the notes about kinds. */
+/* Extra lines in a settings row: the daily notes warnings, the notes about kinds and the one about
+   a renamed to-do sub-heading. */
 .sidebar-calendar-settings-warning,
 .sidebar-calendar-settings-note {
 	padding-top: var(--size-4-2);

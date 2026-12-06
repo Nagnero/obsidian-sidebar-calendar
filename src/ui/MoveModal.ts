@@ -1,8 +1,9 @@
 import { App, Modal } from 'obsidian';
 import { addDays, DayKey, diffDays, parseDayKey } from '../date/dayKey';
 import type { CalendarStrings } from '../i18n';
+import { trapFocus } from './trapFocus';
 import type { EntryRange } from './DurationModal';
-import { formatRange } from './renderMonth';
+import { formatRange } from '../date/formatDay';
 
 /**
  * Asks which day an entry should start on, previewing its new range at the same length. Move or
@@ -19,7 +20,11 @@ export class MoveModal extends Modal {
 		super(app);
 	}
 
+	/** Lets the focus out again; see `trapFocus`. */
+	private releaseFocus = () => {};
+
 	onOpen(): void {
+		this.releaseFocus = trapFocus(this.modalEl);
 		const { contentEl, entry, t } = this;
 		this.setTitle(entry.title);
 		const length = diffDays(entry.start, entry.end);
@@ -56,6 +61,7 @@ export class MoveModal extends Modal {
 	}
 
 	onClose(): void {
+		this.releaseFocus();
 		this.contentEl.empty();
 	}
 }

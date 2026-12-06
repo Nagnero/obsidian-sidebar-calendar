@@ -28,5 +28,5 @@ Preconditions: baseline fixtures. `D(10).md` is `# 개인`, `- 18시 기헌이 �
 ## Gotchas
 
 - `18시 기헌이 약속` is a plain item on purpose, so the ring on D(10) can only come from the hidden task.
-- Clicking D(10) opens its note, so a later write to it goes through the editor. The add step does not depend on that.
+- Clicking D(10) only selects it; open its note with **Open note** when a write should go through the editor. The add step does not depend on that.
 - Everything here mutates the vault. Run `stop` before the next recipe.

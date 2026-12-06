@@ -64,7 +64,7 @@ const en = {
 	weeksDesktop: 'Weeks shown on desktop and tablet',
 	weeksPhone: 'Weeks shown on phone',
 	weeksThisDevice: 'Used on this device.',
-	weeksDesc: "Whole month shows the month's weeks, or one week when the pane is too short for the list below. A number always shows that many weeks, starting with the selected day's week; the list below scrolls instead.",
+	weeksDesc: "Whole month shows the month's weeks, or one week when the pane is too short for them and a few rows of the list below. A number always shows that many weeks; the list below scrolls instead.",
 	weeksOnPhone: 'Used when Obsidian runs on a phone.',
 	weeksOnDesktop: 'Used when Obsidian runs on a desktop or a tablet.',
 	weeksMonth: 'Whole month',
@@ -79,7 +79,9 @@ const en = {
 	showOverdue: 'Show overdue to-dos',
 	showOverdueDesc: 'When today is selected, also list unfinished to-dos from earlier days.',
 	hiddenSubheading: 'To-do sub-heading',
-	hiddenSubheadingDesc: 'Tasks under a sub-heading with this name are to-dos: listed for their day, not drawn on the calendar.',
+	hiddenSubheadingDesc: 'Tasks under a sub-heading with this name are to-dos: listed for their day, not drawn on the calendar. Renaming it here does not rename the sub-headings already in your notes.',
+	subheadingRenamed: (count: number, old: string, name: string) =>
+		`${count === 1 ? '1 sub-heading' : `${count} sub-headings`} in your daily notes ${count === 1 ? 'is' : 'are'} still named "${old}". The to-dos under ${count === 1 ? 'it' : 'them'} show as events until you rename ${count === 1 ? 'it' : 'them'} "${name}" in the notes; the calendar does not change your notes.`,
 	subheadingLevel: 'To-do sub-heading level',
 	subheadingLevelDesc: 'Used when adding a to-do has to create the sub-heading.',
 	plainItems: 'Show items without a checkbox',
@@ -95,7 +97,7 @@ const ko: SettingsStrings = {
 	template: '일일 노트 템플릿',
 	templateMissing: {
 		before: '템플릿 ',
-		after: '을(를) 찾을 수 없습니다. 분류는 그대로 남아 있으니 일일 노트 설정에서 템플릿을 다시 지정하세요.',
+		after: ' 파일을 찾을 수 없습니다. 분류는 그대로 남아 있으니 일일 노트 설정에서 템플릿을 다시 지정하세요.',
 	},
 	templateNone: '템플릿이 지정되지 않았습니다. 일일 노트 설정에서 템플릿을 고르세요.',
 	templateOff: "코어 플러그인 '일일 노트'가 꺼져 있습니다. 켜야 일일 노트를 쓸 수 있습니다.",
@@ -130,7 +132,7 @@ const ko: SettingsStrings = {
 	weeksDesktop: '데스크톱·태블릿에서 표시할 주 수',
 	weeksPhone: '휴대폰에서 표시할 주 수',
 	weeksThisDevice: '이 기기에 적용됩니다.',
-	weeksDesc: "'한 달 전체'는 그 달의 주를 모두 보여 주고, 아래 목록을 둘 자리가 모자라면 한 주만 보여 줍니다. 숫자를 고르면 선택한 날의 주부터 늘 그만큼의 주를 보여 주고, 대신 아래 목록이 스크롤됩니다.",
+	weeksDesc: "'한 달 전체'는 그 달의 주를 모두 보여 주고, 아래 목록 몇 줄과 함께 들어갈 자리가 없을 때만 한 주를 보여 줍니다. 숫자를 고르면 늘 그만큼의 주를 보여 주고, 대신 아래 목록이 스크롤됩니다.",
 	weeksOnPhone: '휴대폰에서 Obsidian을 쓸 때 적용됩니다.',
 	weeksOnDesktop: '데스크톱이나 태블릿에서 Obsidian을 쓸 때 적용됩니다.',
 	weeksMonth: '한 달 전체',
@@ -145,7 +147,9 @@ const ko: SettingsStrings = {
 	showOverdue: '지난 할 일 표시',
 	showOverdueDesc: '오늘을 선택하면 이전 날짜에 끝내지 못한 할 일도 함께 보여줍니다.',
 	hiddenSubheading: '할 일 소제목',
-	hiddenSubheadingDesc: '이 이름의 소제목 아래 적은 체크박스 항목은 할 일이 되어, 막대 없이 그날 목록에만 나옵니다.',
+	hiddenSubheadingDesc: '이 이름의 소제목 아래 적은 체크박스 항목은 할 일이 되어, 막대 없이 그날 목록에만 나옵니다. 여기서 이름을 바꿔도 노트에 이미 있는 소제목은 바뀌지 않습니다.',
+	subheadingRenamed: (count, old, name) =>
+		`일일 노트에 "${old}" 소제목이 아직 ${count}개 있습니다. 노트에서 이 소제목을 "${name}"에 맞게 직접 고치기 전까지 그 아래 할 일은 캘린더에 일정으로 나옵니다. 캘린더는 노트를 고치지 않습니다.`,
 	subheadingLevel: '할 일 소제목 수준',
 	subheadingLevelDesc: '할 일을 추가하면서 소제목을 새로 만들 때 쓰는 수준입니다.',
 	plainItems: '체크박스 없는 항목도 표시',
@@ -160,6 +164,7 @@ export interface WarningStrings {
 	folderMissing: (folder: string) => string;
 	folderCaseVariant: (folder: string, actual: string) => string;
 	notesElsewhere: (folder: string) => string;
+	movedNotes: (count: number, folder: string) => string;
 	templateMissing: (path: string) => string;
 	templateNone: string;
 	localeFormat: (format: string) => string;
@@ -178,6 +183,8 @@ export const WARNING_STRINGS: Record<SettingsLanguage, WarningStrings> = {
 		folderCaseVariant: (folder, actual) =>
 			`The daily notes folder is set to ${shown(folder)}, but the vault has ${shown(actual)}. Until you fix the case in Settings → Daily notes, entries you add go into ${shown(actual)}.`,
 		notesElsewhere: (folder) => `Notes that look like daily notes are in ${shown(folder)}.`,
+		movedNotes: (count, folder) =>
+			`${count} notes that look like daily notes are in ${shown(folder)}, but no daily notes folder is set, so the calendar does not show them or add to their days. Set New file location to ${shown(folder)} in Settings → Daily notes.`,
 		templateMissing: (path) =>
 			`The template "${path}" was not found. The calendar keeps its last headings; fix it in Settings → Daily notes.`,
 		templateNone: en.templateNone,
@@ -190,17 +197,19 @@ export const WARNING_STRINGS: Record<SettingsLanguage, WarningStrings> = {
 	ko: {
 		heading: '일일 노트 설정',
 		folderMissing: (folder) =>
-			`일일 노트 폴더 ${shown(folder)}이(가) 없어 노트를 표시하지 못합니다. 설정 → 일일 노트에서 폴더를 고치세요.`,
+			`일일 노트 폴더로 지정된 ${shown(folder)} 폴더가 없어 노트를 표시하지 못합니다. 설정 → 일일 노트에서 폴더를 고치세요.`,
 		folderCaseVariant: (folder, actual) =>
-			`일일 노트 폴더가 ${shown(folder)}(으)로 지정되어 있지만 보관소에는 ${shown(actual)}이(가) 있습니다. 설정 → 일일 노트에서 대소문자를 고치기 전까지 새 일정은 ${shown(actual)}에 기록됩니다.`,
-		notesElsewhere: (folder) => `일일 노트로 보이는 노트는 ${shown(folder)}에 있습니다.`,
+			`일일 노트 폴더는 ${shown(folder)} 폴더로 지정되어 있지만, 보관소에 있는 폴더는 ${shown(actual)} 폴더입니다. 설정 → 일일 노트에서 대소문자를 고치기 전까지 새 일정은 ${shown(actual)} 폴더에 기록됩니다.`,
+		notesElsewhere: (folder) => `일일 노트로 보이는 노트는 ${shown(folder)} 폴더에 있습니다.`,
+		movedNotes: (count, folder) =>
+			`일일 노트로 보이는 노트 ${count}개가 ${shown(folder)} 폴더에 있지만, 일일 노트 폴더가 지정되지 않아 캘린더에 표시하지 않고 그 날짜에 일정도 추가하지 않습니다. 설정 → 일일 노트에서 '새 파일 위치'를 ${shown(folder)} 폴더로 지정하세요.`,
 		templateMissing: (path) =>
-			`템플릿 "${path}"을(를) 찾을 수 없습니다. 마지막으로 읽은 제목을 그대로 씁니다. 설정 → 일일 노트에서 고치세요.`,
+			`템플릿 "${path}" 파일을 찾을 수 없습니다. 마지막으로 읽은 제목을 그대로 씁니다. 설정 → 일일 노트에서 고치세요.`,
 		templateNone: ko.templateNone,
 		localeFormat: (format) =>
 			`날짜 형식 "${format}"에 월이나 요일 이름이 들어 있어, 다른 언어로 만든 노트는 표시되지 않습니다. Obsidian 언어를 바꿔 가며 쓴다면 숫자로만 된 형식을 고르세요.`,
 		unrecognizedNotes: (count, folder, format, example) =>
-			`${shown(folder)}에 날짜 형식 "${format}"과(와) 맞지 않는 노트가 ${count}개 있습니다(예: "${example}"). 이 노트는 표시하지 않고, 그 날짜에는 일정도 추가하지 않습니다. 설정 → 일일 노트에서 형식을 되돌리거나 노트 이름을 바꾸세요.`,
+			`${shown(folder)} 폴더에 날짜 형식 "${format}"에 맞지 않는 노트가 ${count}개 있습니다(예: "${example}"). 이 노트는 표시하지 않고, 그 날짜에는 일정도 추가하지 않습니다. 설정 → 일일 노트에서 형식을 되돌리거나 노트 이름을 바꾸세요.`,
 		coreOff: "코어 플러그인 '일일 노트'가 꺼져 있어 아무것도 표시하지 못합니다. 설정 → 코어 플러그인에서 켜세요.",
 	},
 };
@@ -221,6 +230,9 @@ export interface DayListStrings {
 	sortAndFilter: string;
 	sorts: Record<ListSort, string>;
 	showCompleted: string;
+	/** The button beside the day's name: its daily note, opened, or made when it has none. */
+	openNote: string;
+	createNote: string;
 }
 
 export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
@@ -237,6 +249,8 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		sortAndFilter: 'Sort and filter',
 		sorts: { start: 'Start date', note: 'Note order', unchecked: 'Unchecked first', kind: 'Category' },
 		showCompleted: 'Show completed',
+		openNote: 'Open note',
+		createNote: 'Create note',
 	},
 	ko: {
 		events: '일정',
@@ -251,6 +265,8 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		sortAndFilter: '정렬과 필터',
 		sorts: { start: '시작일순', note: '노트 순서', unchecked: '끝내지 않은 항목 먼저', kind: '분류순' },
 		showCompleted: '끝낸 항목 표시',
+		openNote: '노트 열기',
+		createNote: '노트 만들기',
 	},
 };
 
@@ -278,6 +294,8 @@ export function dailyNotesWarnings(
 			}
 		} else if (issue.kind === 'unrecognized-notes') {
 			warnings.push(t.unrecognizedNotes(issue.count, issue.folder, issue.format, issue.example));
+		} else if (issue.kind === 'moved-notes') {
+			warnings.push(t.movedNotes(issue.count, issue.folder));
 		} else if (show.localeFormat) {
 			warnings.push(t.localeFormat(issue.format));
 		}
@@ -306,6 +324,7 @@ export interface CalendarStrings {
 	commandNext: string;
 	commandAddToday: string;
 	commandAddSelected: string;
+	commandOpenSelected: string;
 	month: NavStrings;
 	week: NavStrings;
 	/** What a day of the calendar holds, read out with its date: its daily note, its unchecked tasks, its events. */
@@ -317,6 +336,9 @@ export interface CalendarStrings {
 	markNotDone: string;
 	changeDuration: string;
 	moveToDate: string;
+	changeCategory: string;
+	/** The prompt of the list of categories an entry can be moved to. */
+	chooseCategory: string;
 	titlePlaceholder: string;
 	/** Under the title of a one-day entry: `token` (`~12-10`) at the end makes it last until `until`. */
 	rangeHint: (token: string, until: string) => string;
@@ -350,6 +372,7 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		commandNext: 'Show next month or week',
 		commandAddToday: 'Add entry to today',
 		commandAddSelected: 'Add entry to the selected day',
+		commandOpenSelected: "Open the selected day's note",
 		month: { previous: 'Previous month', current: 'Current month', next: 'Next month' },
 		week: { previous: 'Previous week', current: 'This week', next: 'Next week' },
 		dayNote: 'daily note',
@@ -360,6 +383,8 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		markNotDone: 'Mark not done',
 		changeDuration: 'Change duration…',
 		moveToDate: 'Move to date…',
+		changeCategory: 'Change category…',
+		chooseCategory: 'Move to which category?',
 		titlePlaceholder: 'Title, e.g. 10:00 Standup',
 		rangeHint: (token, until) => `End the title with ${token} to make it last until ${until}.`,
 		category: 'Category',
@@ -389,18 +414,21 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		commandNext: '다음 달이나 주 보기',
 		commandAddToday: '오늘에 일정 추가',
 		commandAddSelected: '선택한 날짜에 일정 추가',
+		commandOpenSelected: '선택한 날짜의 노트 열기',
 		month: { previous: '이전 달', current: '이번 달', next: '다음 달' },
 		week: { previous: '이전 주', current: '이번 주', next: '다음 주' },
 		dayNote: '일일 노트 있음',
-		dayOpenTasks: '끝내지 않은 할 일 있음',
+		dayOpenTasks: '끝내지 않은 항목 있음',
 		dayEvents: (count) => `일정 ${count}개`,
 		openNote: '노트 열기',
 		markDone: '완료로 표시',
 		markNotDone: '완료 표시 해제',
 		changeDuration: '기간 바꾸기…',
 		moveToDate: '다른 날짜로 옮기기…',
+		changeCategory: '분류 바꾸기…',
+		chooseCategory: '어느 분류로 옮길까요?',
 		titlePlaceholder: '제목 (예: 10:00 회의)',
-		rangeHint: (token, until) => `제목 끝에 ${token}을(를) 붙이면 ${until}까지 이어지는 일정이 됩니다.`,
+		rangeHint: (token, until) => `제목 끝에 ${token}처럼 적으면 ${until}까지 이어지는 일정이 됩니다.`,
 		category: '분류',
 		type: '종류',
 		event: '일정',
@@ -434,6 +462,10 @@ export interface MessageStrings {
 	changedBeforeMove: (title: string) => string;
 	/** A move that went through; `range` is where the entry is now. */
 	moved: (title: string, range: string) => string;
+	/** A change of category that went through; `kind` is the H1 the entry is under now. */
+	kindChanged: (title: string, kind: string) => string;
+	couldNotCreateNote: (day: string) => string;
+	coreOffOpen: string;
 	coreOffMove: string;
 	coreOffAdd: string;
 	sameNote: (title: string) => string;
@@ -444,6 +476,7 @@ export interface MessageStrings {
 	noKindsTemplateMissing: (path: string) => string;
 	noKindsAllOff: string;
 	strayNote: (path: string, day: string, format: string) => string;
+	movedNote: (path: string, day: string, folder: string) => string;
 	folderMissing: (folder: string, elsewhere: string | null) => string;
 	createFailed: (path: string, error: string) => string;
 	createFolderFailed: (path: string, error: string) => string;
@@ -470,6 +503,9 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		couldNotChange: (title) => `Could not change "${title}"`,
 		changedBeforeMove: (title) => `"${title}" changed before it could be moved. Try again.`,
 		moved: (title, range) => `Moved "${title}" to ${range}.`,
+		kindChanged: (title, kind) => `Moved "${title}" to # ${kind}.`,
+		couldNotCreateNote: (day) => `Could not create the note for ${day}`,
+		coreOffOpen: 'Turn on the core Daily notes plugin to open daily notes.',
 		coreOffMove: 'Turn on the core Daily notes plugin to move entries.',
 		coreOffAdd: 'Turn on the core Daily notes plugin to add entries.',
 		sameNote: (title) => `"${title}" stays where it is: with this daily note format, one note holds both dates.`,
@@ -482,6 +518,8 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		noKindsAllOff: 'Add a top-level heading (# …) to the daily note template, or turn a category on in the Sidebar Calendar settings.',
 		strayNote: (path, day, format) =>
 			`${path} seems to be the daily note of ${day}, but its name does not match the date format "${format}" in the language Obsidian uses now, so no second note was made. Rename it, or set the format back in Settings → Daily notes.`,
+		movedNote: (path, day, folder) =>
+			`${path} seems to be the daily note of ${day}, but no daily notes folder is set, so the calendar does not read it and made no second note. Set New file location to "${folder}" in Settings → Daily notes.`,
 		folderMissing: (folder, elsewhere) =>
 			`the daily notes folder "${folder}" does not exist, so no note was made.${elsewhere === null ? '' : ` Notes named like daily notes are in "${elsewhere || '/'}".`} Fix the folder in Settings → Daily notes, or create "${folder}".`,
 		createFailed: (path, error) => `Could not create ${path}: ${error}`,
@@ -504,36 +542,41 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		summaryCoreOff: "일정을 읽으려면 코어 플러그인 '일일 노트'를 켜세요.",
 		summaryNoKinds: '분류가 없습니다. 일일 노트 템플릿에 최상위 제목(# …)을 추가하세요.',
 		failed: (failure, reason) => `${failure}: ${reason}`,
-		couldNotAdd: (title) => `"${title}"을(를) 추가하지 못했습니다`,
-		couldNotMove: (title) => `"${title}"을(를) 옮기지 못했습니다`,
-		couldNotChange: (title) => `"${title}"을(를) 바꾸지 못했습니다`,
-		changedBeforeMove: (title) => `옮기기 전에 "${title}"이(가) 바뀌었습니다. 다시 시도하세요.`,
-		moved: (title, range) => `"${title}"을(를) ${range}(으)로 옮겼습니다.`,
+		couldNotAdd: (title) => `"${title}" 항목을 추가하지 못했습니다`,
+		couldNotMove: (title) => `"${title}" 항목을 옮기지 못했습니다`,
+		couldNotChange: (title) => `"${title}" 항목을 바꾸지 못했습니다`,
+		changedBeforeMove: (title) => `옮기기 전에 "${title}" 항목이 바뀌었습니다. 다시 시도하세요.`,
+		moved: (title, range) => `"${title}" 항목을 ${range}에 옮겼습니다.`,
+		kindChanged: (title, kind) => `"${title}" 항목을 # ${kind} 분류에 옮겼습니다.`,
+		couldNotCreateNote: (day) => `${day} 노트를 만들지 못했습니다`,
+		coreOffOpen: "일일 노트를 열려면 코어 플러그인 '일일 노트'를 켜세요.",
 		coreOffMove: "일정을 옮기려면 코어 플러그인 '일일 노트'를 켜세요.",
 		coreOffAdd: "일정을 추가하려면 코어 플러그인 '일일 노트'를 켜세요.",
-		sameNote: (title) => `"${title}"은(는) 그대로 둡니다. 지금 날짜 형식에서는 두 날짜가 같은 노트에 들어갑니다.`,
+		sameNote: (title) => `"${title}" 항목은 그대로 둡니다. 지금 날짜 형식에서는 두 날짜가 같은 노트에 들어갑니다.`,
 		copiedTwice: (title, target, source) =>
-			`"${title}"을(를) ${target}에 복사했지만 그사이 ${source}이(가) 바뀌어 원래 자리에도 남아 있습니다. 둘 중 하나를 지우세요.`,
-		folderMoved: (path) => `일일 노트 폴더가 "${path}"(으)로 옮겨졌습니다. 캘린더가 노트를 찾을 수 있도록 설정 → 일일 노트에서 폴더를 바꾸세요.`,
-		templateMoved: (path) => `일일 노트 템플릿이 "${path}"(으)로 옮겨졌습니다. 설정 → 일일 노트에서 템플릿을 바꾸세요.`,
+			`"${title}" 항목을 ${target} 노트에 복사했지만, 그사이 ${source} 노트가 바뀌어 원래 자리에도 남아 있습니다. 둘 중 하나를 지우세요.`,
+		folderMoved: (path) => `일일 노트 폴더가 옮겨졌습니다(새 위치: "${path}"). 캘린더가 노트를 찾을 수 있도록 설정 → 일일 노트에서 폴더를 바꾸세요.`,
+		templateMoved: (path) => `일일 노트 템플릿이 옮겨졌습니다(새 위치: "${path}"). 설정 → 일일 노트에서 템플릿을 바꾸세요.`,
 		noKindsNoTemplate: '설정 → 일일 노트에서 템플릿을 지정하세요. 템플릿의 최상위 제목(# …)이 일정을 추가할 분류가 됩니다.',
-		noKindsTemplateMissing: (path) => `일일 노트 템플릿 "${path}"을(를) 찾을 수 없습니다. 설정 → 일일 노트에서 고치세요.`,
+		noKindsTemplateMissing: (path) => `일일 노트 템플릿 "${path}" 파일을 찾을 수 없습니다. 설정 → 일일 노트에서 고치세요.`,
 		noKindsAllOff: '일일 노트 템플릿에 최상위 제목(# …)을 추가하거나, Sidebar Calendar 설정에서 분류를 켜세요.',
 		strayNote: (path, day, format) =>
-			`${path}이(가) ${day}의 일일 노트로 보이지만, 이름이 지금 Obsidian 언어의 날짜 형식 "${format}"과(와) 맞지 않아 노트를 새로 만들지 않았습니다. 노트 이름을 바꾸거나, 설정 → 일일 노트에서 형식을 되돌리세요.`,
+			`${path} 노트는 ${day} 일일 노트로 보이지만, 이름이 지금 Obsidian 언어의 날짜 형식 "${format}"에 맞지 않아 노트를 새로 만들지 않았습니다. 노트 이름을 바꾸거나, 설정 → 일일 노트에서 형식을 되돌리세요.`,
+		movedNote: (path, day, folder) =>
+			`${path} 노트는 ${day} 일일 노트로 보이지만, 일일 노트 폴더가 지정되지 않아 캘린더가 읽지 않으므로 노트를 하나 더 만들지 않았습니다. 설정 → 일일 노트에서 '새 파일 위치'를 "${folder}" 폴더로 지정하세요.`,
 		folderMissing: (folder, elsewhere) =>
-			`일일 노트 폴더 "${folder}"이(가) 없어 노트를 만들지 않았습니다.${elsewhere === null ? '' : ` 일일 노트 이름의 노트는 "${elsewhere || '/'}"에 있습니다.`} 설정 → 일일 노트에서 폴더를 고치거나 "${folder}" 폴더를 만드세요.`,
-		createFailed: (path, error) => `${path}을(를) 만들지 못했습니다: ${error}`,
-		createFolderFailed: (path, error) => `폴더 ${path}을(를) 만들지 못했습니다: ${error}`,
-		folderIsFile: (path) => `폴더 ${path}을(를) 만들지 못했습니다: 같은 이름의 파일이 있습니다`,
+			`일일 노트 폴더로 지정된 "${folder}" 폴더가 없어 노트를 만들지 않았습니다.${elsewhere === null ? '' : ` 일일 노트 이름의 노트는 "${elsewhere || '/'}" 폴더에 있습니다.`} 설정 → 일일 노트에서 폴더를 고치거나 "${folder}" 폴더를 만드세요.`,
+		createFailed: (path, error) => `${path} 파일을 만들지 못했습니다: ${error}`,
+		createFolderFailed: (path, error) => `${path} 폴더를 만들지 못했습니다: ${error}`,
+		folderIsFile: (path) => `${path} 폴더를 만들지 못했습니다: 같은 이름의 파일이 있습니다`,
 		templateNotFound: (path, day) =>
-			`일일 노트 템플릿 "${path}"을(를) 찾을 수 없어 ${day} 일일 노트를 만들지 않았습니다. 설정 → 일일 노트에서 템플릿을 고치세요.`,
+			`일일 노트 템플릿 "${path}" 파일을 찾을 수 없어 ${day} 일일 노트를 만들지 않았습니다. 설정 → 일일 노트에서 템플릿을 고치세요.`,
 		templateUnreadable: (path, error, day) =>
-			`일일 노트 템플릿 "${path}"을(를) 읽지 못해(${error}) ${day} 일일 노트를 만들지 않았습니다. 설정 → 일일 노트에서 템플릿을 고치세요.`,
+			`일일 노트 템플릿 "${path}" 파일을 읽지 못해(${error}) ${day} 일일 노트를 만들지 않았습니다. 설정 → 일일 노트에서 템플릿을 고치세요.`,
 		templateNotEditable: (path, mark, day) =>
-			`일일 노트 템플릿 "${path}"에 닫히지 않은 ${mark === '---' ? '프런트매터' : '코드 블록'}(${mark})이(가) 있어, 일정을 넣을 수 없으므로 ${day} 일일 노트를 만들지 않았습니다. 템플릿에서 닫은 뒤 다시 시도하세요.`,
-		noteNotFound: (path) => `${path}을(를) 찾을 수 없습니다`,
-		noteChanged: (path) => `캘린더에 표시된 뒤 ${path}이(가) 바뀌었습니다. 다시 시도하세요.`,
+			`일일 노트 템플릿 "${path}"에 닫히지 않은 ${mark === '---' ? '프런트매터' : '코드 블록'}(${mark}) 부분이 있어, 일정을 넣을 수 없으므로 ${day} 일일 노트를 만들지 않았습니다. 템플릿에서 닫은 뒤 다시 시도하세요.`,
+		noteNotFound: (path) => `${path} 파일을 찾을 수 없습니다`,
+		noteChanged: (path) => `캘린더에 표시된 뒤 ${path} 노트가 바뀌었습니다. 다시 시도하세요.`,
 		unclosedCodeBlock: (path) => `${path}에 닫히지 않은 코드 블록(\`\`\`)이 있습니다. 닫은 뒤 다시 시도하세요`,
 		unclosedFrontmatter: (path) => `${path}에 닫히지 않은 프런트매터(---)가 있습니다. 닫은 뒤 다시 시도하세요`,
 	},

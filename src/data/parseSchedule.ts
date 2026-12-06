@@ -262,8 +262,35 @@ export function takeEntry(
 	if (!entry.onCalendar && templateSubheadingLevel(templateSubheadings, entry.kind, rules.hiddenSubheading) === null) {
 		dropEmptySubheading(lines, breaks, line, rules.hiddenSubheading, subheadingLevel);
 	}
-	taken[0] = withRange(taken[0] ?? '', to, addDays(to, diffDays(day, entry.end)));
+	// An entry staying on its day keeps its range as written.
+	if (to !== day) taken[0] = withRange(taken[0] ?? '', to, addDays(to, diffDays(day, entry.end)));
 	return { text: joinLines(lines, breaks), block: { lines: taken, kind: entry.kind, onCalendar: entry.onCalendar } };
+}
+
+/**
+ * `text` with the entry on 0-based `line` of the note dated `day`, and its indented lines, moved
+ * into the first `# kind` section: an event stays an event and a to-do goes under that section's
+ * hidden sub-heading, made at `level` when it has none (`putEntry`). The old section loses a
+ * sub-heading the calendar wrote once its last to-do leaves, as a move does (`takeEntry`). The
+ * entry's line is not rewritten. Null when the line is not an entry.
+ */
+export function changeEntryKind(
+	text: string,
+	day: DayKey,
+	rules: ScheduleRules,
+	line: number,
+	kind: string,
+	templateSubheadings: readonly TemplateSubheading[],
+	subheadingLevel: number,
+	level: number,
+): string | null {
+	const taken = takeEntry(text, day, rules, line, day, templateSubheadings, subheadingLevel);
+	return taken && putEntry(taken.text, { ...taken.block, kind }, rules.hiddenSubheading, level);
+}
+
+/** How many of a note's `headings` (from the metadata cache) below H1 are named `name`, in any case. */
+export function countSubheadings(headings: readonly { level: number; heading: string }[], name: string): number {
+	return headings.filter((h) => h.level > 1 && sameSubheading(h.heading, name)).length;
 }
 
 /**
@@ -365,7 +392,7 @@ export function sameName(a: string, b: string): boolean {
 }
 
 /** The hidden sub-heading matches in any case, ignoring spaces around the setting. */
-function sameSubheading(text: string, name: string): boolean {
+export function sameSubheading(text: string, name: string): boolean {
 	return text.normalize('NFC').toLowerCase() === name.trim().normalize('NFC').toLowerCase();
 }
 

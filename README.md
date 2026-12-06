@@ -9,16 +9,6 @@ A monthly calendar in the [Obsidian](https://obsidian.md) sidebar for the schedu
 > [!NOTE]
 > **Beta (0.3).** Tested on desktop (Windows and Linux, Obsidian 1.14 and 1.15). Touch support on mobile is new and experimental. Please report problems in [Issues](https://github.com/Nagnero/obsidian-sidebar-calendar/issues).
 
-- [Features](#features)
-- [Quick start](#quick-start)
-- [Writing entries](#writing-entries)
-- [Using the calendar](#using-the-calendar)
-- [Settings](#settings)
-- [FAQ](#faq)
-- [Installation](#installation)
-
-## Features
-
 - **Multi-day entries at a glance.** An entry that spans several days is one bar from its first day to its last, with its title and a color per category.
 - **Events and to-dos.** Events go on the calendar. To-dos stay in the list for their day.
 - **Drag to add and move.** Drag across days to add an entry, drag a bar to move it, drag its end to change its length.
@@ -26,10 +16,44 @@ A monthly calendar in the [Obsidian](https://obsidian.md) sidebar for the schedu
 - **Overdue to-dos.** Unfinished to-dos from earlier days show up on today.
 - **Your notes stay Markdown.** Everything is read from and written back to lines in your daily notes.
 
+## Contents
+
+- [Installation](#installation)
+- [Quick start](#quick-start)
+- [Writing entries](#writing-entries)
+- [Using the calendar](#using-the-calendar)
+- [Settings](#settings)
+- [FAQ](#faq)
+- [Mobile and touch](#mobile-and-touch)
+- [Troubleshooting](#troubleshooting)
+
+## Installation
+
+In a new vault, community plugins are off at first: open **Settings → Community plugins** and press **Turn on community plugins** (this leaves restricted mode).
+
+### During the beta, with BRAT
+
+1. Under **Settings → Community plugins → Browse**, search for [BRAT](https://github.com/TfTHacker/obsidian42-brat), install it and enable it.
+2. Run the command **BRAT: Add a beta plugin for testing** (BRAT's commands are in English) and enter `Nagnero/obsidian-sidebar-calendar`.
+3. Enable **Sidebar Calendar** under **Settings → Community plugins**.
+
+BRAT installs new releases for you.
+
+### Manually
+
+1. Download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/Nagnero/obsidian-sidebar-calendar/releases/latest).
+2. In **Settings → Community plugins**, press the folder button (**Open plugins folder**) in the **Installed plugins** row. It opens your vault's `.obsidian/plugins` folder. Make a folder named `sidebar-calendar` in it and put the three files there.
+3. Press the refresh button (**Reload plugins**) in the same row. **Sidebar Calendar** appears in the list; enable it.
+
+### From the community plugins
+
+The plugin is not in the community plugins list yet. It will be submitted after the beta. Once it is accepted, search for **Sidebar Calendar** under **Settings → Community plugins → Browse**.
+
+Once enabled, the calendar opens in the right sidebar.
+
 ## Quick start
 
-1. Turn on the core **Daily notes** plugin and set a template.
-2. Give the template a top-level heading (an H1, starting with a single `#`) for each category of entry:
+1. Make a template: an ordinary note, for example `Templates/Daily`, with a top-level heading (an H1, starting with a single `#`) for each category of entry:
 
    ```markdown
    # Work
@@ -37,8 +61,9 @@ A monthly calendar in the [Obsidian](https://obsidian.md) sidebar for the schedu
    # Personal
    ```
 
-3. Install and enable **Sidebar Calendar** (see [Installation](#installation)). The calendar opens in the right sidebar. With no template set yet, a warning at the top of the calendar says where to choose one.
-4. In the calendar, drag across the days the entry should cover, or double-click a single day. A dialog opens: type a title and press Enter. The entry is added to that day's daily note.
+2. Choose that note as the template of the core **Daily notes** plugin, under **Settings → Daily notes → Template file location**. Until you do, a warning at the top of the calendar has a button that goes there.
+3. In the calendar, drag across the days the entry should cover, or double-click a single day. A dialog opens: type a title and press Enter. The entry is added to that day's daily note, made from your template if it did not exist.
+4. Click a day to see its entries in the list below. **Open note** next to the day's name opens its daily note, and right-clicking an entry shows what else you can do with it.
 
 ## Writing entries
 
@@ -56,7 +81,7 @@ Each top-level heading of the template (an H1 like `# Work`) is a **category**. 
 | You write | You get |
 | --- | --- |
 | `- [ ] Title` under `# Work` | An **event**, drawn on the calendar |
-| `- [ ] Title` under a `To do` sub-heading | A **to-do**, listed for its day only. Any level from `##` to `######` works. The template does not need the sub-heading: adding a to-do from the calendar writes it (at the template's level when the template has it under that category, otherwise at the level chosen in the settings, `######` by default). Moving the last to-do away removes the sub-heading once nothing else is left under it, but only one at the level set in the settings that your template does not have: one your template has, or one you wrote at another level, is kept |
+| `- [ ] Title` under a `To do` sub-heading | A **to-do**, listed for its day only. Adding a to-do from the calendar writes the sub-heading for you (see [Settings](#settings)) |
 | `~10-23` at the end | An entry that lasts until Oct 23 (`~10/23` and `~2026-10-23` work too) |
 | `10:00`, `9:30`, `18시`, `3pm` at the start | Ordering by time in the day's list. A bar shows the title without it, since a narrow bar would show only the time |
 | An indented line | A note about the entry, not an entry |
@@ -80,26 +105,33 @@ You can also right-click an entry and choose **Move to date…**. Pick the new s
 
 <img src="docs/images/menu.png" width="180" alt="Context menu"> <img src="docs/images/move-dialog.png" width="400" alt="Move to date dialog">
 
+### Change an entry's category
+
+Right-click an entry and choose **Change category…**, then pick the category. The entry and its indented lines move under that `#` heading in the same note, keeping their dates; a to-do stays a to-do. Moving a to-do line under another heading by hand would make it an event unless the `To do` sub-heading comes along.
+
 ### Change how long it lasts
 
 Drag the right end of a bar, or right-click an event and choose **Change duration…**. To-dos are meant to be finished within their day, so they have no duration.
 
-### Check off and open notes
+### Select a day, check off and open notes
 
-- Click the box next to an event (square) or a to-do (round) in the list to check it, or right-click it (on a bar too) and choose **Mark done** or **Mark not done**.
+- Click a day to select it: the list below shows its entries. A click never opens a note, so the editor stays on what you are reading or writing.
+- **Open note** next to the day's name in the list opens that day's daily note. For a day without one it reads **Create note** and makes it from your template, as adding an entry would. Ctrl-click (Cmd-click on macOS) opens it in a new tab.
 - Click a bar or a row to open the daily note at that line, or choose **Open note** in its menu.
-- A dot under a date marks a day with a daily note, and a ring next to it unchecked tasks in that note. Click the date to open the note.
+- Click the box next to an event (square) or a to-do (round) in the list to check it, or right-click it (on a bar too) and choose **Mark done** or **Mark not done**.
+- A dot under a date marks a day with a daily note, and a ring next to it unchecked tasks in that note.
+- The calendar can have a window of its own: run **Move current tab to new window** on it. Notes it opens then open in the main window, so the calendar stays in view.
 
 ### Overdue to-dos
 
-When today is selected, **Overdue** lists unchecked to-dos from earlier days, the most recent first. The arrow next to one moves it to today. Only the 10 most recent show at first; **Show N more** lists the rest.
+When today is selected, **Overdue** lists unchecked to-dos from earlier days, the most recent first, with the year for those from another year. The arrow next to one moves it to today. Only the 10 most recent show at first, so an old backlog stays out of the way; **Show N more** lists the rest. To stop listing them, turn off **Show overdue to-dos** in the settings.
 
 ### Moving between dates
 
 - The wheel over the calendar scrolls a week at a time. The header shows the month of the top row.
 - **‹** and **›** jump by month, and **Today** comes back.
-- When the Obsidian window is too short to show the whole month and the list below it, the calendar shows one week. The calendar and the list then scroll separately, **‹** and **›** step one week, and **Today** shows this week. After you drop an entry into one of the weeks a drag opens, that week stays in view with the drop day selected.
-- To always see the same number of weeks, set **Weeks shown** in the settings (see [Settings](#settings)). The calendar then shows that many weeks from the selected day's week and never folds to one week; the list below scrolls instead. **‹**, **›** and the wheel step one week, and **Today** shows this week first. With one or two weeks shown, a drag opens the weeks after them as in the one-week view.
+- **Whole month** keeps the month whole whenever the pane fits its weeks and the start of the list below them; the list then scrolls. Only a pane too short for that (under about 780 px for a month with six rows, 680 px for five, at the default sizes) shows one week. The list then scrolls on its own, **‹** and **›** step one week, and **Today** shows this week; the whole month comes back as soon as the month you reach fits. After you drop an entry into one of the weeks a drag opens, that week stays in view with the drop day selected.
+- To always see the same number of weeks, set **Weeks shown** in the settings (see [Settings](#settings)). The calendar then shows that many weeks and never folds to one week; the list below scrolls instead. **‹**, **›** and the wheel step one week, and **Today** shows this week first. With one or two weeks shown, a drag opens the weeks after them as in the one-week view.
 
 | Light | Dark |
 | --- | --- |
@@ -107,11 +139,12 @@ When today is selected, **Overdue** lists unchecked to-dos from earlier days, th
 
 ### Keyboard
 
-- **Tab** reaches the header's buttons, one day of the calendar, the list's sort button and each row of the list.
-- In the calendar, the arrow keys move a day or a week, **Home** and **End** go to the ends of the week, and **Page Up** and **Page Down** move a month. The calendar follows into other weeks and months.
-- **Space** selects the day, **Enter** selects it and opens its daily note, and **Shift+Enter** adds an entry to it.
+- **Tab** reaches the header's buttons, one day of the calendar (the selected one when it is in view), the list's **Open note** and sort buttons, and each row of the list.
+- In the calendar, the arrow keys move the selection a day or a week, **Home** and **End** to the ends of the week, and **Page Up** and **Page Down** a month; the list below follows, and so does the calendar into other weeks and months.
+- **Enter** opens the selected day's note (or creates it, as **Create note** does), and **Shift+Enter** adds an entry to it.
 - In the list, **↑** and **↓** move between rows. **Enter** opens the entry, **Space** checks or unchecks it, and the menu key or **Shift+F10** opens its menu.
-- Commands: **Go to today** (which also moves the keyboard into the calendar), **Show previous month or week**, **Show next month or week**, **Add entry to today** and **Add entry to the selected day**. Give them hotkeys in Settings → Hotkeys.
+- In a dialog, **Tab** stays inside it, and keys never reach the calendar behind. In the add dialog the categories are one **Tab** stop and the types another; the arrow keys choose within each.
+- Commands: **Go to today** (which also moves the keyboard into the calendar), **Show previous month or week**, **Show next month or week**, **Add entry to today**, **Add entry to the selected day** and **Open the selected day's note**. Give them hotkeys in Settings → Hotkeys.
 
 ## Settings
 
@@ -122,7 +155,7 @@ Settings → **Sidebar Calendar** is grouped the same way as below.
 **Daily notes**
 
 - **Daily note template**: The template the core **Daily notes** plugin uses, such as `Templates/Daily`. **Open template** opens it in a new tab; **Daily notes settings** jumps to the core plugin's settings to choose another one. When the core plugin is off, or no template is set or found, the row says so and offers the matching button (**Core plugins** or **Daily notes settings**).
-- Warnings about the core settings appear under it: a missing folder, notes that do not match the date format, or a format with month or weekday names. See [Troubleshooting](#troubleshooting).
+- Warnings about the core settings appear under it: a missing folder, daily notes gathered in a folder the settings do not name, notes that do not match the date format, or a format with month or weekday names. See [Troubleshooting](#troubleshooting).
 
 **Categories**
 
@@ -138,18 +171,18 @@ A heading removed from the template stays in the list with its color, so putting
 **Calendar**
 
 - **Start week on** [default: Sunday]: Sunday or Monday.
-- **Weeks shown on desktop and tablet** and **Weeks shown on phone** [default: Whole month]: **Whole month**, or 1 to 6 weeks. A phone has its own setting because its pane is much shorter; both are shown on every device, the one for the device you are on first, so you can set up the phone from the phone. **Whole month** shows the month's weeks, or one week when the pane is too short for the list below. A number always shows that many weeks, starting with the selected day's week, and the list below scrolls instead; on a pane too short even for that, the whole pane scrolls down to the list.
-- **Bar style** [default: Bar with title]: **Bar with title** or **Thin line**.
+- **Weeks shown on desktop and tablet** and **Weeks shown on phone** [default: Whole month]: **Whole month**, or 1 to 6 weeks. A phone has its own setting because its pane is much shorter; both are shown on every device, the one for the device you are on first, so you can set up the phone from the phone. **Whole month** shows the month's weeks, or one week when the pane is too short for them and the start of the list below (see [Moving between dates](#moving-between-dates)). A number always shows that many weeks, and the list below scrolls instead; on a pane too short even for that, the whole pane scrolls down to the list.
+- **Bar style** [default: Bar with title]: **Bar with title** or **Thin line**. If one-day entries crowd the calendar, **Thin line** or fewer **Bar rows per week** keep it readable.
 - **Bar rows per week** [default: 3]: More entries than this show as `+N`. The number next to the slider is the current value.
 
 **Entries and to-dos**
 
 - **Show overdue to-dos** [default: on]: List earlier days' unfinished to-dos on today.
-- **To-do sub-heading** [default: To do]: Tasks under a sub-heading (`##` or deeper) with this name are to-dos. The name is not case-sensitive. The section ends at the next heading of the same or a higher level. Items without a checkbox there are ignored.
+- **To-do sub-heading** [default: To do]: Tasks under a sub-heading (`##` or deeper) with this name are to-dos. The name is not case-sensitive. The section ends at the next heading of the same or a higher level. Items without a checkbox there are ignored. Renaming it does not rename the sub-headings already in your notes: their to-dos would show as events. When you rename it, the setting says how many sub-headings still have the old name, so you can rename them yourself.
 - **To-do sub-heading level** [default: `######`]: The level used when adding a to-do writes the sub-heading into a category that has none, unless the template has the sub-heading under that category: then the template's level is used. Moving the last to-do away removes a sub-heading at this level that the template does not have, once nothing else (text, or a deeper heading) is left under it; a sub-heading at another level is yours and stays. An existing sub-heading is used at any level.
 - **Show items without a checkbox** [default: off]: Also read plain list items (`- …`) outside the to-do sub-heading as entries.
 
-The button at the right of the list header sorts the list and can hide completed entries.
+The button at the right of the list header sorts the list, and can hide completed entries from the list and the calendar.
 
 ## FAQ
 
@@ -161,9 +194,11 @@ Check that:
 - it is a top-level item under a `#` heading of your template;
 - that heading is turned on under **Categories** in the settings.
 
+If the whole calendar is empty, see [Troubleshooting](#troubleshooting).
+
 ### I closed the calendar. How do I get it back?
 
-Click the calendar icon in the left ribbon, or run **Sidebar Calendar: Open calendar** from the command palette.
+Click **Open sidebar calendar** in the left ribbon, or run **Sidebar Calendar: Open calendar** from the command palette. The core Daily notes plugin has a calendar icon in the ribbon too; that one opens today's note.
 
 ### Can I undo a change?
 
@@ -177,35 +212,15 @@ Experimentally, since 0.2. See [Mobile and touch](#mobile-and-touch).
 
 Not yet. It only reads and writes your daily notes for now; syncing with other calendars is planned.
 
-## Installation
-
-### During the beta, with BRAT
-
-1. Install and enable [BRAT](https://github.com/TfTHacker/obsidian42-brat) from the community plugins.
-2. Run **BRAT: Add a beta plugin for testing** and enter `Nagnero/obsidian-sidebar-calendar`.
-3. Enable **Sidebar Calendar** under **Settings → Community plugins**.
-
-BRAT installs new releases for you.
-
-### Manually
-
-1. Download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/Nagnero/obsidian-sidebar-calendar/releases/latest).
-2. Put them in `<vault>/.obsidian/plugins/sidebar-calendar/`.
-3. Reload Obsidian and enable **Sidebar Calendar** under **Settings → Community plugins**.
-
-### From the community plugins
-
-The plugin is not in the community plugins list yet. It will be submitted after the beta. Once it is accepted, search for **Sidebar Calendar** under **Settings → Community plugins → Browse**.
-
 ## Mobile and touch
 
 Touch support is new in 0.2 and has not been tested much on real devices yet; please report problems in Issues. Touch differs from the mouse only in how a gesture starts, so a swipe still scrolls the pane:
 
 - **Add an entry:** touch and hold a day for half a second, then drag across days and lift. Holding a day and lifting without moving adds an entry for that day (double-tap is not reliable on touch screens).
 - **Move an entry:** touch and hold its bar or its row in the list, then drag it to another day.
-- **Open an entry's menu** (**Open note**, **Mark done**, **Change duration…**, **Move to date…**): touch and hold its bar or row and lift without moving.
+- **Open an entry's menu** (**Open note**, **Mark done**, **Change duration…**, **Move to date…**, **Change category…**): touch and hold its bar or row and lift without moving.
 - **Change how long an entry lasts:** drag the right end of its bar; it moves at once, without a hold. The menu's **Change duration…** is easier on a narrow bar.
-- Tapping a day or an entry works as a click does on desktop. Week-by-week scrolling with the mouse wheel has no touch gesture. On a phone the calendar usually shows one week, and the arrows in the header step one week at a time. To see more weeks there, set **Weeks shown on phone** to a number; the list below then scrolls on its own, and if the pane is too short for both, swipe the pane up to reach it.
+- Tapping a day selects it, as a click does on desktop; **Open note** in the list opens its note. Week-by-week scrolling with the mouse wheel has no touch gesture. On a phone the calendar usually shows one week, and the arrows in the header step one week at a time. To see more weeks there, set **Weeks shown on phone** to a number; the list below then scrolls on its own, and if the pane is too short for both, swipe the pane up to reach it.
 - **Reach another week while dragging:** hold the drag just above or below the weeks; they slide one week at a time, and that edge of the weeks lights up. When the pane is short and shows one week, a drag under way opens the two weeks after it as well, and the list moves down until you let go.
 - **Cancel a move:** lift your finger outside the weeks. A range of days or a bar's end lifted there keeps the last day it reached.
 
@@ -217,14 +232,14 @@ The calendar finds your notes and categories through the core **Daily notes** se
 
 1. Check that the core **Daily notes** plugin is on (Settings → **Core plugins**). While it is off, the calendar reads nothing and says so.
 2. Open Settings → **Daily notes** and check **New file location**. It must be the folder that holds your daily notes (sub-folders inside it count too). Folder names are case-sensitive: `daily` does not match a folder named `Daily`. The calendar shows a warning when the folder is missing (and where notes named like daily notes are), or when only its case differs; in that case new entries go into the existing folder rather than a second one. Notes outside that folder are never read. Renaming the folder in Obsidian does not update this option, so the plugin shows a notice when you do. Like the core plugin, the calendar never creates this folder: while it is missing, adding an entry is refused with a notice naming it, so create the folder or fix the option first. Folders a nested format adds inside it (`YYYY/MM/…`) are created as needed, as the core plugin does.
-3. With the option left empty, daily notes go where the core plugin puts them: Obsidian's **Default location for new notes** (Settings → Files and links) when that is a folder that exists, otherwise the vault root. Since other notes share that place, only notes at exactly the path the format gives count there, not ones in its sub-folders; `Meetings/2026-12-03.md` is not a daily note then.
+3. With the option left empty, daily notes go where the core plugin puts them: Obsidian's **Default location for new notes** (Settings → Files and links) when that is a folder that exists, otherwise the vault root. Since other notes share that place, only notes at exactly the path the format gives count there, not ones in its sub-folders; a lone `Meetings/2026-12-03.md` is not a daily note then. If you moved your daily notes into a folder without setting **New file location**, the calendar sees three or more notes named in the date format gathered in one folder, more than it reads where it looks. It then names that folder in a warning, and refuses to add an entry to a day whose note is there (with a notice naming the note), so that day never gets a second note. Set **New file location** to that folder.
 4. Check **Date format**. Each note's file name must match it exactly, for example `2026-12-03` for `YYYY-MM-DD`. If the format contains day or month names (`ddd`, `MMMM`), the names must be in Obsidian's current language. Like the core plugin, the calendar does not read notes named in a previous format or in another language, but it counts them in a warning and refuses to add an entry to their day (with a notice naming the note), so that day never gets a second note. Set the format back, or rename those notes. Swapping `DD-MM-YYYY` and `MM-DD-YYYY` cannot be detected: old notes are then read as other dates, as in the core plugin.
 5. Check **Template file location**. If you moved or renamed the template, point this option at it again. While the template cannot be found, the calendar keeps using the categories it last read from it and shows a warning; nothing is deleted. No new daily note is created meanwhile, so adding an entry to a day without a note is refused with a notice.
 6. The calendar picks up changes to these settings within a couple of seconds. If it still looks stale, run the command **Reload entries**.
 
 ### An entry I added or changed did not appear, or a note was not written
 
-Every edit that cannot be made shows a notice saying why. The plugin refuses to edit a note whose structure it cannot read safely, such as one with an unclosed code block (` ``` ` or `~~~`) or unclosed front matter (`---`). A line like ` ```npm test``` failed ` is inline code, not a code block, and does not count. If the note changed since the calendar drew the entry (a sync arrived, or you edited the line), the edit is refused; try again. If a move finds its source changed before it can remove the entry, the entry ends up in both notes and a notice tells you to remove one. If a note for that day already exists in a sub-folder, the entry is written there rather than into a new note.
+Every edit that cannot be made shows a notice saying why. The plugin refuses to edit a note whose structure it cannot read safely, such as one with an unclosed code block (` ``` ` or `~~~`) or unclosed front matter (`---`). A line like ` ```npm test``` failed ` is inline code, not a code block, and does not count. If the note changed since the calendar drew the entry (a sync arrived, or you edited the line), the edit is refused; try again. If a move finds its source changed before it can remove the entry, the entry ends up in both notes and a notice tells you to remove one. If a note for that day already exists in a sub-folder of the daily notes folder, the entry is written there rather than into a new note.
 
 ## Development
 

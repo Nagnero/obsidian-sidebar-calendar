@@ -1,5 +1,6 @@
 import { App, Modal } from 'obsidian';
 import type { CalendarStrings } from '../i18n';
+import { trapFocus } from './trapFocus';
 import { kindColorCss } from '../kindColor';
 import type { Kind } from '../settingsData';
 
@@ -26,7 +27,11 @@ export class AddEntryModal extends Modal {
 		super(app);
 	}
 
+	/** Lets the focus out again; see `trapFocus`. */
+	private releaseFocus = () => {};
+
 	onOpen(): void {
+		this.releaseFocus = trapFocus(this.modalEl);
 		this.setTitle(this.range);
 		const input = this.contentEl.createEl('input', {
 			type: 'text',
@@ -79,6 +84,7 @@ export class AddEntryModal extends Modal {
 	}
 
 	onClose(): void {
+		this.releaseFocus();
 		this.contentEl.empty();
 	}
 }
@@ -109,7 +115,8 @@ let captions = 0;
 /**
  * A captioned row of buttons of which one is selected, by click or by the arrow keys on the row.
  * The one selected is marked by `aria-pressed`, in its own color when it has one; the dialog's
- * accent color is for its Add button alone.
+ * accent color is for its Add button alone. The row is one stop for the Tab key, on the button
+ * selected, so a category and a type are each a Tab and an arrow away from the title.
  */
 function buttonRow(parent: HTMLElement, label: string, specs: ButtonSpec[], initial: number, onSelect: (index: number) => void): void {
 	const id = `sidebar-calendar-caption-${++captions}`;
@@ -125,7 +132,10 @@ function buttonRow(parent: HTMLElement, label: string, specs: ButtonSpec[], init
 	});
 	const enabled = buttons.map((_, i) => i).filter((i) => !specs[i]?.disabled);
 	const select = (index: number) => {
-		buttons.forEach((button, i) => button.setAttr('aria-pressed', String(i === index)));
+		buttons.forEach((button, i) => {
+			button.setAttr('aria-pressed', String(i === index));
+			button.tabIndex = i === index ? 0 : -1;
+		});
 	};
 	select(initial);
 	buttons.forEach((button, i) => {

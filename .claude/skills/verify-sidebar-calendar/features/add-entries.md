@@ -40,7 +40,7 @@ Preconditions:
 ## Gotchas
 
 - The drag must be real mouse down, move and up; `drag` does that. Clicking two cells is two plain clicks, not a drag.
-- The first click of a double-click selects the day and, when a daily note exists, opens it. That is expected. The entry is still added and the note is not opened a second time.
+- The first click of a double-click selects the day; a click never opens a note, so the editor stays where it was.
 - The modal input takes keyboard focus. `press` sends keys to whatever is focused, so press Enter only while the modal is open. Enter on a focused category button selects it and moves focus back to the input; a second Enter submits.
 - The preselected category is whatever was chosen last in this run, so the expected pressed button depends on the order of steps.
 - Everything here mutates the vault. Run `stop` before the next recipe.

@@ -45,7 +45,7 @@ Preconditions:
 
 - Tooltips disappear when the pointer leaves, and `snapshot` runs in a new connection. Read tooltip text only from `hover`'s output.
 - Dates in tooltips and the list follow the plugin's language setting, in Obsidian's own form of that language when Obsidian runs in it (`en-GB` keeps day-month order). The fixtures run in English. Do not compare against a Korean format unless the run switched the language.
-- A click on a date also opens that day's daily note when one exists (see [daily-notes.md](./daily-notes.md)). `activeFile` alone therefore does not prove a list-item click; `cursorLine` does.
+- A click on a date only selects it (see [daily-notes.md](./daily-notes.md)); `cursorLine` proves a list-item click.
 - With **Show completed** off, `task-latency` reports `done: null` once the item disappears; that is the hide, not a missing item.
 - `task-latency` measures in the page with a MutationObserver from the click's `pointerdown`, so `connect` overhead is not counted. A number near 2300 means the list waited for Obsidian's editor autosave (about 2 s) plus the plugin's refresh debounce instead of following the editor.
 - `f-hide-done` changes `data.json`, and both `f-done` and `f-hide-done` mutate the vault. Run `stop` before the next recipe so it starts from the baseline.

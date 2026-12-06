@@ -232,7 +232,7 @@ test('like the core plugin, no note is created while the template cannot be foun
 	const missing = setup({ files: {}, folders: ['Daily'], daily: { folder: 'Daily', template: 'T/Gone' } });
 	await assert.rejects(missing.notes.noteFor('2026-10-15'), /template "T\/Gone" was not found, so no daily note was made for 2026-10-15\. Fix the template in Settings → Daily notes/);
 	await assert.rejects(missing.notes.noteFor('2026-10-15'), (err) => {
-		assert.equal(errorText(err, MESSAGE_STRINGS.ko), '일일 노트 템플릿 "T/Gone"을(를) 찾을 수 없어 2026-10-15 일일 노트를 만들지 않았습니다. 설정 → 일일 노트에서 템플릿을 고치세요.');
+		assert.equal(errorText(err, MESSAGE_STRINGS.ko), '일일 노트 템플릿 "T/Gone" 파일을 찾을 수 없어 2026-10-15 일일 노트를 만들지 않았습니다. 설정 → 일일 노트에서 템플릿을 고치세요.');
 		return true;
 	}, 'said in Korean when shown in Korean');
 	assert.deepEqual(missing.log, []);
@@ -427,4 +427,50 @@ test('a path is read as a daily note the way a file is, so a renamed note\'s old
 	assert.equal(notes.dayAt('Daily/2026-10-15.md'), '2026-10-15');
 	assert.equal(notes.dayAt('Projects/2026-10-15.md'), null);
 	assert.equal(setup({ files: {}, daily: null }).notes.dayAt('Daily/2026-10-15.md'), null);
+});
+
+test('folder option empty: daily notes moved into one folder are warned about by that folder, and their days get no second note', async () => {
+	const files = {
+		'일일 노트/2026-12-07.md': '# 업무\n',
+		'일일 노트/2026-12-08.md': '',
+		'일일 노트/2026-12-09.md': '# 업무\n- [ ] 회의\n',
+		'Templates/Daily.md': '# 업무\n',
+		'회의 메모.md': '',
+	};
+	const { notes, log } = setup({ files, daily: { folder: '', template: 'Templates/Daily' } });
+	assert.equal(notes.dayOf(file('일일 노트/2026-12-09.md')), null, 'still not read, as the core plugin does not read it');
+	assert.equal(notes.find('2026-12-09'), null);
+	assert.deepEqual(notes.issues(), [{ kind: 'moved-notes', folder: '일일 노트', count: 3 }]);
+	await assert.rejects(
+		notes.noteFor('2026-12-09'),
+		/^Error: 일일 노트\/2026-12-09\.md seems to be the daily note of 2026-12-09, but no daily notes folder is set.*"일일 노트" in Settings → Daily notes\.$/,
+	);
+	assert.deepEqual(log, [], 'no second note at the root');
+	assert.equal((await notes.noteFor('2026-12-20'))?.path, '2026-12-20.md', 'a day with no such note is added as before');
+
+	// Filed by year and month, the notes add up to the folder above them.
+	const nested = setup({ files: { 'Journal/2026/11/2026-11-30.md': '', 'Journal/2026/12/2026-12-01.md': '', 'Journal/2026/12/2026-12-02.md': '' }, daily: { folder: '' } });
+	assert.deepEqual(nested.notes.issues(), [{ kind: 'moved-notes', folder: 'Journal/2026', count: 3 }]);
+	await assert.rejects(nested.notes.noteFor('2026-11-30'), /Journal\/2026\/11\/2026-11-30\.md.*"Journal\/2026"/);
+});
+
+test('folder option empty: a few date-named notes in a folder, or fewer than the daily notes read, are other notes', async () => {
+	const two = setup({ files: { 'Meetings/2026-10-15.md': '', 'Meetings/2026-10-22.md': '' }, daily: { folder: '' } });
+	assert.deepEqual(two.notes.issues(), [], `below ${3} in one folder`);
+	assert.equal((await two.notes.noteFor('2026-10-15'))?.path, '2026-10-15.md');
+
+	const files: Record<string, string> = { 'Meetings/2026-10-15.md': '', 'Meetings/2026-10-22.md': '', 'Meetings/2026-10-29.md': '' };
+	for (const day of ['01', '02', '03', '04']) files[`2026-10-${day}.md`] = '';
+	const beside = setup({ files, daily: { folder: '' } });
+	assert.deepEqual(beside.notes.issues(), [], 'the root holds the daily notes');
+	assert.equal((await beside.notes.noteFor('2026-10-15'))?.path, '2026-10-15.md');
+
+	const dedicated = setup({ files: { 'Daily/2026-10-01.md': '', 'Old/2026-10-15.md': '', 'Old/2026-10-16.md': '', 'Old/2026-10-17.md': '' }, daily: { folder: 'Daily' } });
+	assert.deepEqual(dedicated.notes.issues(), [], 'with a folder set, notes outside it never count');
+});
+
+test('all() lists every daily note the format recognizes, and none with the core plugin off', () => {
+	const { notes } = setup({ files: { 'Daily/2026-10-15.md': '', 'Daily/2026/2026-10-16.md': '', 'Daily/Ideas.md': '', 'Other/2026-10-17.md': '' }, daily: { folder: 'Daily' } });
+	assert.deepEqual(notes.all().map((f) => f.path).sort(), ['Daily/2026-10-15.md', 'Daily/2026/2026-10-16.md']);
+	assert.deepEqual(setup({ files: { 'Daily/2026-10-15.md': '' }, daily: null }).notes.all(), []);
 });
