@@ -456,7 +456,9 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 	 * Starts `begin`'s drag once the touch in `evt` has been held still for `ms`. Lifting or
 	 * swiping before then leaves the gesture to the browser, so a tap stays a click and a swipe
 	 * still scrolls; a swipe across the weeks steps them a week instead, and they follow the finger
-	 * a little while it goes.
+	 * a little while it goes. A longer hold than `LONG_PRESS_MS` (a day-list row's) still calls
+	 * `onHold` when lifted still after `LONG_PRESS_MS`, as a bar's does, rather than let the release
+	 * be a tap that opens the note.
 	 */
 	const holdThen = (evt: PointerEvent, source: HTMLElement, onHold: TouchDrag['onHold'], begin: () => Drag, ms = LONG_PRESS_MS) => {
 		cancelPress();
@@ -464,6 +466,9 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		const from = { x: evt.clientX, y: evt.clientY };
 		const grid = weeksEl !== null && weeksEl.contains(source) ? weeksEl : null;
 		let swiping = false;
+		// No buzz: a thumb resting on the list while reading would get one every time.
+		let held = false;
+		const heldTimer = onHold && ms > LONG_PRESS_MS ? win.setTimeout(() => (held = true), LONG_PRESS_MS) : null;
 		const hold = createLongPress(
 			from,
 			{ set: (fn, ms) => win.setTimeout(fn, ms), clear: (id) => win.clearTimeout(id) },
@@ -491,6 +496,11 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 			const step = swiping && e.type === 'pointerup' ? swipeStep(from, { x: e.clientX, y: e.clientY }) : 0;
 			cancelPress();
 			if (step !== 0) handlers.onSwipe(step);
+			// Still within the slop, or the press would have been dropped as a scroll.
+			if (held && !swiping && e.type === 'pointerup' && onHold) {
+				swallowNextClick();
+				onHold(e);
+			}
 		};
 		win.addEventListener('pointermove', onPressMove);
 		win.addEventListener('pointerup', onPressEnd);
@@ -500,6 +510,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 			hold,
 			pointerId,
 			stop: () => {
+				if (heldTimer !== null) win.clearTimeout(heldTimer);
 				grid?.setCssStyles({ transform: '' });
 				win.removeEventListener('pointermove', onPressMove);
 				win.removeEventListener('pointerup', onPressEnd);

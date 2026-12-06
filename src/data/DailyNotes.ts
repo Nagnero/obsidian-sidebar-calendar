@@ -25,11 +25,17 @@ export type DailyNotesIssue =
 	| { kind: 'unrecognized-notes'; folder: string; format: string; count: number; example: string }
 	/**
 	 * The folder option is empty, so only notes at the root (or the location for new notes) are
-	 * daily notes, but `folder` gathers more notes named in the format than those places hold:
-	 * the daily notes were most likely moved there. They are not read, as the core plugin does not
-	 * read them, but their days get no second note.
+	 * daily notes, but `folders` hold notes that look like daily notes (see `lookalikeDate`): most
+	 * likely moved there. They are not read, as the core plugin does not read them, but their days
+	 * get no second note. Most notes first.
 	 */
-	| { kind: 'moved-notes'; folder: string; count: number };
+	| { kind: 'moved-notes'; folders: string[]; count: number }
+	/**
+	 * A folder is set, but `places` (the vault root or the location for new notes, where daily notes
+	 * went while the option was empty) hold notes that look like daily notes: left behind when it
+	 * was set. Not read, as in the core plugin, but their days get no second note in `folder`.
+	 */
+	| { kind: 'notes-outside'; folder: string; places: string[]; count: number };
 
 interface DailyNoteOptions {
 	/**
@@ -43,6 +49,12 @@ interface DailyNoteOptions {
 	 * but creates and finds them in the location for new notes, so both count.
 	 */
 	readFolders: readonly string[];
+	/**
+	 * With a folder set, where daily notes went while the option was empty and stay when it is set:
+	 * the vault root and the location for new notes, when outside the folder. Only notes directly in
+	 * them count (see `lookalikeDate`).
+	 */
+	formerFolders: readonly string[];
 	/**
 	 * Whether the folder is the core option itself. A dedicated folder counts notes filed into its
 	 * sub-folders too; the root and the shared location for new notes count only the path the
@@ -68,8 +80,17 @@ interface NoteIndex {
 	strays: Map<DayKey, TFile[]>;
 	/** Notes in the folder that are not daily notes but whose name has letters and digits, for `otherLocaleNote`. */
 	worded: TFile[];
-	/** With the folder option empty, the `moved-notes` issue's folder and its notes by the date they are named for. */
-	moved: { folder: string; byDay: Map<DayKey, TFile[]> } | null;
+	/** The kinds a note must have an H1 of to look like a daily note, composed (NFC); see `looksDaily`. */
+	kinds: ReadonlySet<string>;
+	/**
+	 * Notes the calendar does not read that look like daily notes (see `lookalikeDate`), by the
+	 * date they are named for, each with the folder the warnings name for it.
+	 */
+	lookalikes: Map<DayKey, { file: TFile; folder: string }[]>;
+	/** Notes named like those whose headings were not known yet, by date; see `looksDaily`. */
+	unsure: Map<DayKey, TFile[]>;
+	/** Whether each note named like those looked like a daily note, by path; null while unknown. */
+	looks: Map<string, boolean | null>;
 	issues: DailyNotesIssue[];
 }
 
@@ -78,8 +99,8 @@ interface Verdict {
 	day: DayKey | null;
 	/** See `strayDate`; only worked out for a note that is not a daily note. */
 	stray: DayKey | null | undefined;
-	/** See `movedDate`; only worked out with the folder option empty, for a note that is not a daily note. */
-	moved: DayKey | null;
+	/** See `lookalikeDate`; only worked out for a note that is not a daily note. */
+	lookalike: DayKey | null;
 }
 
 /**
@@ -87,14 +108,6 @@ interface Verdict {
  * likely a daily note the current format no longer matches.
  */
 const COMMON_FORMATS = ['YYYY-MM-DD', 'YYYY.MM.DD', 'YYYY_MM_DD', 'YYYYMMDD', 'YYYY MM DD', 'DD-MM-YYYY', 'MM-DD-YYYY', 'DD.MM.YYYY', 'MM.DD.YYYY'];
-
-/**
- * With the folder option empty, a folder holding at least this many notes named in the date format,
- * and more of them than the daily notes the calendar reads, is taken for where the daily notes went.
- * One or two date-named notes are common outside daily notes (`Meetings/2026-10-15.md`); three in
- * one folder while the root holds fewer is a pattern, the one moving the notes into a folder leaves.
- */
-export const MOVED_NOTES_MIN = 3;
 
 /**
  * Finds and creates daily notes using the core Daily notes plugin's folder, format and template.
@@ -112,6 +125,13 @@ export class DailyNotes {
 	private verdictsFor = '';
 	/** `basenameDate` by path, for finding where daily notes went when the folder is missing. */
 	private basenameDays = new Map<string, DayKey | null>();
+	/**
+	 * The H1s of notes `looksDaily` read itself because the metadata cache had not indexed them
+	 * yet, by path; see `readHeadings`.
+	 */
+	private readH1s = new Map<string, string[]>();
+	/** Paths `readHeadings` is reading. */
+	private reading = new Set<string>();
 	/** Notes being created, by path, so two adds to a missing note create it once. */
 	private creating = new Map<string, Promise<{ file: TFile; made: string | null }>>();
 	/**
@@ -123,9 +143,17 @@ export class DailyNotes {
 
 	/**
 	 * `previousFormat` gives, for the current format, the date format notes were named in before it,
-	 * or "" when none is known.
+	 * or "" when none is known. `knownKinds` gives every H1 the template has or had, which a note
+	 * the calendar does not read must have one of to look like a daily note (see `lookalikeDate`).
+	 * `changed` is called when what was found changed without a vault event: a note's headings,
+	 * read here because the metadata cache had not indexed it yet, came in.
 	 */
-	constructor(private app: App, private previousFormat: (format: string) => string = () => '') {}
+	constructor(
+		private app: App,
+		private previousFormat: (format: string) => string = () => '',
+		private knownKinds: () => readonly string[] = () => [],
+		private changed: () => void = () => {},
+	) {}
 
 	/** Options of the core plugin, or null when it is turned off. */
 	private options(): DailyNoteOptions | null {
@@ -135,10 +163,12 @@ export class DailyNotes {
 		const options = plugin.instance?.options ?? {};
 		const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 		const folder = normalizeVaultPath(text(options.folder));
-		const newNotes = folder ? folder : this.newNoteFolder();
+		const newNotes = this.newNoteFolder();
+		const shared = [...new Set(['', newNotes])];
 		return {
-			folder: newNotes,
-			readFolders: folder ? [folder] : [...new Set(['', newNotes])],
+			folder: folder || newNotes,
+			readFolders: folder ? [folder] : shared,
+			formerFolders: folder ? shared.filter((place) => place !== folder && !place.startsWith(`${folder}/`)) : [],
 			dedicated: folder !== '',
 			format: text(options.format) || DEFAULT_FORMAT,
 			template: text(options.template),
@@ -274,27 +304,29 @@ export class DailyNotes {
 	}
 
 	/**
-	 * Built when first needed after a vault event or a change of the options, from the verdicts
-	 * already worked out for unchanged paths, so it parses only new paths.
+	 * Built when first needed after a vault event or a change of the options or the kinds, from the
+	 * verdicts already worked out for unchanged paths, so it parses only new paths.
 	 */
 	private noteIndex(options: DailyNoteOptions): NoteIndex {
 		const previous = this.previous(options);
-		const signature = `${this.signature()}\n${previous}\n${this.strayLocales.join()}`;
+		const paths = `${this.signature()}\n${previous}\n${this.strayLocales.join()}`;
+		const kinds = new Set(this.knownKinds().map((kind) => kind.trim().normalize('NFC')).filter((kind) => kind !== ''));
+		const signature = `${paths}\n${[...kinds].join('\n')}`;
 		if (this.index?.signature === signature) return this.index;
-		if (this.verdictsFor !== signature) {
+		if (this.verdictsFor !== paths) {
 			this.verdicts = new Map();
-			this.verdictsFor = signature;
+			this.verdictsFor = paths;
 			this.basenameDays = new Map();
 		}
 		const byDay = new Map<DayKey, TFile[]>();
 		const strays = new Map<DayKey, TFile[]>();
 		const worded: TFile[] = [];
 		const unread: TFile[] = [];
-		const nested: { file: TFile; day: DayKey }[] = [];
+		const named: { file: TFile; day: DayKey }[] = [];
 		const verdicts = new Map<string, Verdict>();
 		const files = this.app.vault
 			.getMarkdownFiles()
-			.filter((file) => options.readFolders.some((folder) => dailyNoteName(folder, file.path) !== null))
+			.filter((file) => options.readFolders.some((folder) => dailyNoteName(folder, file.path) !== null) || options.formerFolders.includes(parentFolder(file.path)))
 			.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 		for (const file of files) {
 			let verdict = this.verdicts.get(file.path);
@@ -303,7 +335,7 @@ export class DailyNotes {
 				verdict = {
 					day,
 					stray: day === null ? this.strayDate(file.path, options, previous) : undefined,
-					moved: day === null ? movedDate(file.path, options) : null,
+					lookalike: day === null ? lookalikeDate(file.path, options) : null,
 				};
 			}
 			verdicts.set(file.path, verdict);
@@ -311,7 +343,7 @@ export class DailyNotes {
 				byDay.set(verdict.day, [...(byDay.get(verdict.day) ?? []), file]);
 				continue;
 			}
-			if (verdict.moved !== null) nested.push({ file, day: verdict.moved });
+			if (verdict.lookalike !== null) named.push({ file, day: verdict.lookalike });
 			if (/\p{L}/u.test(file.basename) && /\d/.test(file.basename)) worded.push(file);
 			if (verdict.stray === undefined) continue;
 			unread.push(file);
@@ -324,18 +356,85 @@ export class DailyNotes {
 		if (example) {
 			issues.push({ kind: 'unrecognized-notes', folder: options.folder, format: options.format, count: unread.length, example: example.path });
 		}
-		let read = 0;
-		for (const notes of byDay.values()) read += notes.length;
-		const gathered = movedNotesFolder(nested, read);
-		let moved: NoteIndex['moved'] = null;
-		if (gathered) {
-			issues.push({ kind: 'moved-notes', ...gathered });
-			const movedByDay = new Map<DayKey, TFile[]>();
-			for (const { file, day } of nested) if (file.path.startsWith(`${gathered.folder}/`)) movedByDay.set(day, [...(movedByDay.get(day) ?? []), file]);
-			moved = { folder: gathered.folder, byDay: movedByDay };
+		const looks = new Map<string, boolean | null>();
+		const unsure = new Map<DayKey, TFile[]>();
+		const found: { file: TFile; day: DayKey }[] = [];
+		const readH1s = new Map<string, string[]>();
+		for (const note of named) {
+			const look = this.looksDaily(note.file, kinds);
+			const read = this.readH1s.get(note.file.path);
+			if (read && this.app.metadataCache.getFileCache(note.file) === null) readH1s.set(note.file.path, read);
+			looks.set(note.file.path, look);
+			if (look === null) unsure.set(note.day, [...(unsure.get(note.day) ?? []), note.file]);
+			else if (look) found.push(note);
 		}
-		this.index = { signature, byDay, strays, worded, moved, issues };
+		// Kept only while the metadata cache still lacks them.
+		this.readH1s = readH1s;
+		const { folders, of } = noteFolders(found.map(({ file }) => file.path));
+		const lookalikes = new Map<DayKey, { file: TFile; folder: string }[]>();
+		for (const { file, day } of found) lookalikes.set(day, [...(lookalikes.get(day) ?? []), { file, folder: of.get(file.path) ?? '' }]);
+		if (found.length > 0) {
+			issues.push(
+				options.dedicated
+					? { kind: 'notes-outside', folder: options.folder, places: folders, count: found.length }
+					: { kind: 'moved-notes', folders, count: found.length },
+			);
+		}
+		this.index = { signature, byDay, strays, worded, kinds, lookalikes, unsure, looks, issues };
+		if (unsure.size > 0) void this.readHeadings([...unsure.values()].flat());
 		return this.index;
+	}
+
+	/**
+	 * Whether `file`, a note the calendar does not read, looks like a daily note: it has an H1 that
+	 * is one of `kinds`, compared as kinds are. The headings come from the metadata cache; for a
+	 * note it has not indexed yet (just synced, or Obsidian still starting), from `readHeadings`.
+	 * Null until either knows them.
+	 */
+	private looksDaily(file: TFile, kinds: ReadonlySet<string>): boolean | null {
+		if (kinds.size === 0) return false;
+		const cache = this.app.metadataCache.getFileCache(file);
+		const h1s = cache ? (cache.headings ?? []).filter((heading) => heading.level === 1).map((heading) => heading.heading) : this.readH1s.get(file.path);
+		return h1s === undefined ? null : hasKind(h1s, kinds);
+	}
+
+	/**
+	 * Reads the H1s of `files`, which the metadata cache has not indexed yet, then builds the index
+	 * again and calls `changed`, so a warning about them shows without waiting for the cache. A
+	 * note that cannot be read counts as having none.
+	 */
+	private async readHeadings(files: readonly TFile[]): Promise<void> {
+		const todo = files.filter((file) => !this.reading.has(file.path));
+		if (todo.length === 0) return;
+		for (const file of todo) this.reading.add(file.path);
+		await Promise.all(todo.map(async (file) => {
+			this.readH1s.set(file.path, await this.h1sOf(file));
+			this.reading.delete(file.path);
+		}));
+		this.invalidate();
+		this.changed();
+	}
+
+	/** The H1s in `file`'s text; none when it cannot be read. */
+	private async h1sOf(file: TFile): Promise<string[]> {
+		try {
+			return templateH1s(await this.app.vault.cachedRead(file));
+		} catch {
+			return [];
+		}
+	}
+
+	/**
+	 * After the metadata cache indexed `file` anew: whether that changed whether it looks like a
+	 * daily note the calendar does not read (see `looksDaily`). The index is dropped when it did,
+	 * so the caller only has to draw the calendar again.
+	 */
+	headingsChanged(file: TFile): boolean {
+		const index = this.index;
+		if (!index?.looks.has(file.path)) return false;
+		if (this.looksDaily(file, index.kinds) === index.looks.get(file.path)) return false;
+		this.invalidate();
+		return true;
 	}
 
 	/**
@@ -530,10 +629,10 @@ export class DailyNotes {
 		if (stray) {
 			throw new LocalizedError((m) => m.strayNote(stray.path, day, options.format));
 		}
-		const moved = index.moved?.byDay.get(day)?.[0];
-		if (moved && index.moved) {
-			const { folder } = index.moved;
-			throw new LocalizedError((m) => m.movedNote(moved.path, day, folder));
+		const lookalike = index.lookalikes.get(day)?.[0] ?? (await this.unsureLookalike(day, index));
+		if (lookalike) {
+			const { file, folder } = lookalike;
+			throw new LocalizedError((m) => (options.dedicated ? m.outsideNote(file.path, day, options.folder) : m.movedNote(file.path, day, folder)));
 		}
 		const missing = this.folderMissing(options);
 		if (missing && missing.caseVariant === null) {
@@ -542,6 +641,18 @@ export class DailyNotes {
 		const created = this.create(day, path, options).finally(() => this.creating.delete(path));
 		this.creating.set(path, created);
 		return created;
+	}
+
+	/**
+	 * A note for `day` whose headings the metadata cache did not know when the index was built,
+	 * read now when it looks like a daily note (see `looksDaily`), so the cache still indexing never
+	 * lets a second note be made.
+	 */
+	private async unsureLookalike(day: DayKey, index: NoteIndex): Promise<{ file: TFile; folder: string } | null> {
+		for (const file of index.unsure.get(day) ?? []) {
+			if (hasKind(await this.h1sOf(file), index.kinds)) return { file, folder: parentFolder(file.path) };
+		}
+		return null;
 	}
 
 	/**
@@ -645,38 +756,60 @@ function dayIn(options: DailyNoteOptions, path: string): DayKey | null {
 }
 
 /**
- * With the folder option empty, the date a note in a sub-folder is named for in the current format,
- * as a dedicated folder would read it (`basenameDate`): such a note is not a daily note there, but
- * many of them in one folder are daily notes moved out of reach. Null otherwise.
+ * The date a note the calendar does not read is named for in the current format (its basename,
+ * as a dedicated folder would read it; see `basenameDate`), when it is where daily notes go out
+ * of the calendar's reach: with the folder option empty, any sub-folder (moved there); with a
+ * folder set, directly in the root or the location for new notes (left behind when it was set).
+ * Null elsewhere. Only such a note with a category's H1 is taken for a daily note (`looksDaily`):
+ * meeting notes named by date are not one.
  */
-function movedDate(path: string, options: DailyNoteOptions): DayKey | null {
-	if (options.dedicated || !path.includes('/')) return null;
+function lookalikeDate(path: string, options: DailyNoteOptions): DayKey | null {
+	if (options.dedicated ? !options.formerFolders.includes(parentFolder(path)) : !path.includes('/')) return null;
 	// Cheap first, since this runs for every note in the vault: a date has at least four digits.
-	if ((path.slice(path.lastIndexOf('/')).match(/\d/g)?.length ?? 0) < 4) return null;
+	if ((path.slice(path.lastIndexOf('/') + 1).match(/\d/g)?.length ?? 0) < 4) return null;
 	const date = basenameDate(options.format, path, parseStrict);
 	return date === null ? null : parseDayKey(date);
 }
 
+/** Whether one of `h1s` is one of `kinds` (composed), compared as kinds are (`sameName`). */
+function hasKind(h1s: readonly string[], kinds: ReadonlySet<string>): boolean {
+	return h1s.some((h1) => kinds.has(h1.trim().normalize('NFC')));
+}
+
+/** The folder holding the note at `path`; "" for the vault root. */
+function parentFolder(path: string): string {
+	return path.slice(0, Math.max(0, path.lastIndexOf('/')));
+}
+
 /**
- * The folder holding the most of the `nested` date-named notes, counting each note in every folder
- * above it, so notes filed by year or month still add up; a tie goes to the deeper folder, the
- * one that holds just them. Null unless it holds `MOVED_NOTES_MIN` or more and more than the `read`
- * daily notes: date-named notes beside a real set of daily notes are other notes.
+ * The folders a warning names for the notes at `paths`, most notes first, and the one of each
+ * path. The notes under one top-level folder (or the root) are named by the deepest folder that
+ * holds them all, so notes filed by year or month add up to the folder above them.
  */
-export function movedNotesFolder(nested: readonly { file: { path: string } }[], read: number): { folder: string; count: number } | null {
-	const counts = new Map<string, number>();
-	for (const { file } of nested) {
-		const segments = file.path.split('/').slice(0, -1);
-		for (let i = 1; i <= segments.length; i++) {
-			const folder = segments.slice(0, i).join('/');
-			counts.set(folder, (counts.get(folder) ?? 0) + 1);
+export function noteFolders(paths: readonly string[]): { folders: string[]; of: Map<string, string> } {
+	const common = new Map<string, string[]>();
+	for (const path of paths) {
+		const segments = parentFolder(path).split('/').filter((segment) => segment !== '');
+		const top = segments[0] ?? '';
+		const shared = common.get(top);
+		if (!shared) {
+			common.set(top, segments);
+			continue;
 		}
+		let length = 0;
+		while (length < shared.length && shared[length] === segments[length]) length++;
+		common.set(top, shared.slice(0, length));
 	}
-	let best: { folder: string; count: number } | null = null;
-	for (const [folder, count] of counts) {
-		if (best === null || count > best.count || (count === best.count && folder.length > best.folder.length)) best = { folder, count };
+	const of = new Map<string, string>();
+	const counts = new Map<string, number>();
+	for (const path of paths) {
+		const top = parentFolder(path).split('/')[0] ?? '';
+		const folder = (common.get(top) ?? []).join('/');
+		of.set(path, folder);
+		counts.set(folder, (counts.get(folder) ?? 0) + 1);
 	}
-	return best !== null && best.count >= MOVED_NOTES_MIN && best.count > read ? best : null;
+	const folders = [...counts.keys()].sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0) || (a < b ? -1 : a > b ? 1 : 0));
+	return { folders, of };
 }
 
 /** Strict parse in the app's language, as the core plugin and `obsidian-daily-notes-interface` do. */

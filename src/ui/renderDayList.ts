@@ -29,8 +29,8 @@ export interface DayListHandlers {
 	/** The day's note button: open its note, made first when it has none. */
 	onOpenNote: (evt: MouseEvent) => void;
 	onOpenEvent: (event: CalendarEvent, evt: MouseEvent | KeyboardEvent) => void;
-	/** The entry's menu, at the pointer or, from the keyboard, at its row. */
-	onEventMenu: (event: CalendarEvent, at: MouseEvent | { x: number; y: number }) => void;
+	/** The entry's menu, at the pointer or, from the keyboard, at its row; `overdue` for a row of the Overdue group. */
+	onEventMenu: (event: CalendarEvent, at: MouseEvent | { x: number; y: number }, overdue: boolean) => void;
 	onToggleTask: (event: CalendarEvent, done: boolean) => void;
 	/**
 	 * A press on a row, which may become a drag onto a day of the calendar. `onMenu` opens the
@@ -43,8 +43,8 @@ export interface DayListHandlers {
 	onShowDone: (showDone: boolean) => void;
 }
 
-/** The selected day's events, shown under the calendar. */
-export function renderDayList(parent: HTMLElement, model: DayListModel, handlers: DayListHandlers): void {
+/** The selected day's events, shown under the calendar; returns the list. */
+export function renderDayList(parent: HTMLElement, model: DayListModel, handlers: DayListHandlers): HTMLElement {
 	const list = parent.createDiv({ cls: 'sidebar-calendar__day-list' });
 
 	const header = list.createDiv({ cls: 'sidebar-calendar__day-list-header' });
@@ -98,6 +98,7 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 		}
 	}
 	list.addEventListener('keydown', (evt) => stepRows(list, evt));
+	return list;
 }
 
 /** Where a menu opened from the keyboard goes: under the start of `el`. */
@@ -203,7 +204,7 @@ function renderItems(
 			} else if (evt.key === 'F10' && evt.shiftKey) {
 				// Windows and Linux would also fire `contextmenu` for it; macOS fires nothing.
 				evt.preventDefault();
-				handlers.onEventMenu(event, below(item));
+				handlers.onEventMenu(event, below(item), overdue);
 			}
 		});
 		if (overdue) {
@@ -220,7 +221,7 @@ function renderItems(
 			});
 			toToday.addEventListener('pointerdown', (evt) => evt.stopPropagation());
 		}
-		item.addEventListener('contextmenu', (evt) => handlers.onEventMenu(event, evt));
-		item.addEventListener('pointerdown', (evt) => handlers.onStartMove(event, evt, (at) => handlers.onEventMenu(event, at)));
+		item.addEventListener('contextmenu', (evt) => handlers.onEventMenu(event, evt, overdue));
+		item.addEventListener('pointerdown', (evt) => handlers.onStartMove(event, evt, (at) => handlers.onEventMenu(event, at, overdue)));
 	}
 }

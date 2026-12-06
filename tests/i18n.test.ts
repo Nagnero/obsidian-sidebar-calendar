@@ -27,7 +27,8 @@ const TABLES = {
 const ARGS: Record<string, unknown[]> = {
 	weeksCount: [4],
 	unrecognizedNotes: [47, '⟦1⟧', '⟦2⟧', '⟦3⟧'],
-	movedNotes: [47, '⟦1⟧'],
+	movedNotes: [47, ['⟦1⟧']],
+	notesOutside: [47, ['⟦1⟧'], '⟦2⟧'],
 	subheadingRenamed: [47, '⟦1⟧', '⟦2⟧'],
 	presetDays: [47],
 	dayEvents: [47],

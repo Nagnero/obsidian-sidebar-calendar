@@ -46,7 +46,13 @@ export default class SidebarCalendarPlugin extends Plugin {
 
 	async onload() {
 		await this.loadSettings();
-		this.dailyNotes = new DailyNotes(this.app, (format) => previousFormat(this.settings, format));
+		this.dailyNotes = new DailyNotes(
+			this.app,
+			(format) => previousFormat(this.settings, format),
+			// Every H1 the template has or had: notes moved before the template changed still have the old ones.
+			() => [...this.settings.templateH1s, ...this.settings.kinds.map((kind) => kind.name)],
+			() => this.refreshViews(),
+		);
 		this.eventStore = new EventStore(this.app, this.dailyNotes, () => this.scheduleRules());
 
 		this.registerView(VIEW_TYPE_SIDEBAR_CALENDAR, (leaf) => new CalendarView(leaf, this));
@@ -145,6 +151,8 @@ export default class SidebarCalendarPlugin extends Plugin {
 			const day = this.dailyNotes.dayOf(file);
 			// An open editor is never behind the saved text; typing there already updated the note.
 			if (day !== null && this.eventStore.updateNote(file.path, day, openEditor(this.app, file.path)?.getValue() ?? data)) renderEdit();
+			// A note named by date outside the daily notes gained or lost a category's H1, or was indexed for the first time.
+			else if (day === null && this.dailyNotes.headingsChanged(file)) redraw();
 		}));
 		this.registerEvent(this.app.vault.on('create', (file) => vaultChanged(file)));
 		this.registerEvent(this.app.vault.on('delete', (file) => vaultChanged(file)));
@@ -156,6 +164,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 		// one refresh after that catches anything read before it.
 		const resolved = this.app.metadataCache.on('resolved', () => {
 			this.app.metadataCache.offref(resolved);
+			this.dailyNotes.invalidate();
 			refresh();
 		});
 		this.registerEvent(resolved);

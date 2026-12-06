@@ -91,8 +91,9 @@ export interface PaneHeights {
  * Below this room for the day list, the whole month folds to one week: it is what the list's
  * heading, a group label and its first row take at the default sizes (34, 18 and 40 px), so above
  * it the month stays whole with the list visibly starting under it and scrolling with the pane, as
- * under a number of weeks set. A five-row month stays whole down to a 680 px pane (a maximized
- * 1366×768 window), a six-row one down to 784 px.
+ * under a number of weeks set. At the default sizes on a desktop (rows of 56 px and 16 a lane), a
+ * five-row month stays whole with three lanes down to a 680 px pane (a maximized 1366×768 window),
+ * and with one lane down to 520 px; a six-row one down to 784 and 592 px.
  */
 export const LIST_FOLD_ROOM = 92;
 
@@ -116,7 +117,9 @@ export interface PaneFit {
  *
  * - `lanes`: `maxLanes`, the bar rows set. Where `adapt` (a phone or a tablet, whose pane is the
  *   size of its screen) the rows give up lanes, down to one, until the list gets `LIST_SCROLL_ROOM`
- *   under them, rather than push the list off the screen or fold the month.
+ *   under them, rather than push the list off the screen or fold the month. Elsewhere the whole
+ *   month gives up lanes, down to one, only as far as it takes to leave the list `LIST_FOLD_ROOM`,
+ *   so a six-row month on a laptop shows fewer bars rather than one week.
  * - `compact`: the whole month folds to one week only when even then the list would get less than
  *   `LIST_FOLD_ROOM`; a number of weeks never folds. The one row then gets its lanes back as far
  *   as the room allows.
@@ -139,9 +142,24 @@ export function fitPane(heights: PaneHeights, rows: number, wholeMonth: boolean,
 		return lanes;
 	};
 	let lanes = fit(rows);
+	// Elsewhere a whole month gives up lanes too, but only as many as keep it from folding.
+	if (wholeMonth && !adapt) while (lanes > 1 && room(rows, lanes) < LIST_FOLD_ROOM) lanes--;
 	const compact = wholeMonth && room(rows, lanes) < LIST_FOLD_ROOM;
 	if (compact) lanes = fit(1);
 	return { lanes, compact, pinned: room(compact ? 1 : rows, lanes) - above >= LIST_SCROLL_ROOM };
+}
+
+/**
+ * The rows `fitPane` decides on for the whole month: the window's own, or in the one-week view
+ * (`compact`) the rows of the month its row is named after. A window slid a week at a time keeps
+ * its rows, so one that fits never folds when its top row reaches a longer month; a step into that
+ * month brings its rows, which fold when they do not fit; and the one-week view unfolds into the
+ * whole month it is in once that fits, whose rows are the ones it decided on, so it never flips back.
+ */
+export function fitRows(window: WeekWindow, compact: boolean, weekStart: Weekday): number {
+	if (!compact) return window.rows;
+	const { year, month } = windowMonth(window);
+	return monthWindow(year, month, weekStart).rows;
 }
 
 /** How many of the window's rows are drawn: one in the one-week view, and at least `DRAG_ROWS` during a drag. */

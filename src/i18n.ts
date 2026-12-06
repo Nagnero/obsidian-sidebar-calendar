@@ -166,7 +166,10 @@ export interface WarningStrings {
 	folderMissing: (folder: string) => string;
 	folderCaseVariant: (folder: string, actual: string) => string;
 	notesElsewhere: (folder: string) => string;
-	movedNotes: (count: number, folder: string) => string;
+	/** Notes that look like daily notes (named by date, with a category's H1) in `folders`, with no daily notes folder set. */
+	movedNotes: (count: number, folders: readonly string[]) => string;
+	/** Notes that look like daily notes in `places` (the root or the location for new notes), outside the daily notes `folder`. */
+	notesOutside: (count: number, places: readonly string[], folder: string) => string;
 	templateMissing: (path: string) => string;
 	templateNone: string;
 	localeFormat: (format: string) => string;
@@ -177,6 +180,12 @@ export interface WarningStrings {
 /** A folder as the warnings show it; "" is the vault root. */
 const shown = (folder: string) => `"${folder || '/'}"`;
 
+/** Folders as the English warnings list them: `"A"`, `"A" and "B"`, `"A", "B", and "C"`. */
+const shownEn = (folders: readonly string[]) => new Intl.ListFormat('en', { type: 'conjunction' }).format(folders.map(shown));
+
+/** Folders as the Korean warnings list them, before 폴더: `"A", "B"`. */
+const shownKo = (folders: readonly string[]) => folders.map(shown).join(', ');
+
 export const WARNING_STRINGS: Record<SettingsLanguage, WarningStrings> = {
 	en: {
 		heading: 'Daily notes settings',
@@ -185,8 +194,10 @@ export const WARNING_STRINGS: Record<SettingsLanguage, WarningStrings> = {
 		folderCaseVariant: (folder, actual) =>
 			`The daily notes folder is set to ${shown(folder)}, but the vault has ${shown(actual)}. Until you fix the case in Settings → Daily notes, entries you add go into ${shown(actual)}.`,
 		notesElsewhere: (folder) => `Notes that look like daily notes are in ${shown(folder)}.`,
-		movedNotes: (count, folder) =>
-			`${count} notes that look like daily notes are in ${shown(folder)}, but no daily notes folder is set, so the calendar does not show them or add to their days. Set New file location to ${shown(folder)} in Settings → Daily notes.`,
+		movedNotes: (count, folders) =>
+			`${count === 1 ? '1 note' : `${count} notes`} in ${shownEn(folders)} ${count === 1 ? 'looks like a daily note' : 'look like daily notes'}: named by date, with your template's headings. No daily notes folder is set, so the calendar does not show ${count === 1 ? 'it' : 'them'} and makes no second note for ${count === 1 ? 'its day' : 'their days'}. If they are daily notes, set New file location to ${folders.length === 1 ? shown(folders[0] ?? '') : 'their folder'} in Settings → Daily notes.`,
+		notesOutside: (count, places, folder) =>
+			`${count === 1 ? '1 note' : `${count} notes`} in ${shownEn(places)} ${count === 1 ? 'looks like a daily note' : 'look like daily notes'} (named by date, with your template's headings) but ${count === 1 ? 'is' : 'are'} outside the daily notes folder ${shown(folder)}: the calendar does not show ${count === 1 ? 'it' : 'them'} and makes no second note for ${count === 1 ? 'its day' : 'their days'}. Move ${count === 1 ? 'it' : 'them'} into ${shown(folder)}.`,
 		templateMissing: (path) =>
 			`The template "${path}" was not found. The calendar keeps its last headings; fix it in Settings → Daily notes.`,
 		templateNone: en.templateNone,
@@ -203,8 +214,10 @@ export const WARNING_STRINGS: Record<SettingsLanguage, WarningStrings> = {
 		folderCaseVariant: (folder, actual) =>
 			`일일 노트 폴더는 ${shown(folder)} 폴더로 지정되어 있지만, 보관소에 있는 폴더는 ${shown(actual)} 폴더입니다. 설정 → 일일 노트에서 대소문자를 고치기 전까지 새 일정은 ${shown(actual)} 폴더에 기록됩니다.`,
 		notesElsewhere: (folder) => `일일 노트로 보이는 노트는 ${shown(folder)} 폴더에 있습니다.`,
-		movedNotes: (count, folder) =>
-			`일일 노트로 보이는 노트 ${count}개가 ${shown(folder)} 폴더에 있지만, 일일 노트 폴더가 지정되지 않아 캘린더에 표시하지 않고 그 날짜에 일정도 추가하지 않습니다. 설정 → 일일 노트에서 '새 파일 위치'를 ${shown(folder)} 폴더로 지정하세요.`,
+		movedNotes: (count, folders) =>
+			`${shownKo(folders)} 폴더의 노트 ${count}개는 이름이 날짜이고 템플릿의 제목이 들어 있어 일일 노트로 보입니다. 일일 노트 폴더가 지정되지 않아 캘린더는 이 노트를 표시하지 않고, 그 날짜에 노트를 하나 더 만들지도 않습니다. 일일 노트가 맞다면 설정 → 일일 노트에서 '새 파일 위치'를 ${folders.length === 1 ? `${shown(folders[0] ?? '')} 폴더` : '그 폴더'}로 지정하세요.`,
+		notesOutside: (count, places, folder) =>
+			`${shownKo(places)} 폴더의 노트 ${count}개는 이름이 날짜이고 템플릿의 제목이 들어 있어 일일 노트로 보이지만, 일일 노트 폴더 ${shown(folder)} 밖에 있어 캘린더는 이 노트를 표시하지 않고, 그 날짜에 노트를 하나 더 만들지도 않습니다. 이 노트를 ${shown(folder)} 폴더로 옮기세요.`,
 		templateMissing: (path) =>
 			`템플릿 "${path}" 파일을 찾을 수 없습니다. 마지막으로 읽은 제목을 그대로 씁니다. 설정 → 일일 노트에서 고치세요.`,
 		templateNone: ko.templateNone,
@@ -297,7 +310,9 @@ export function dailyNotesWarnings(
 		} else if (issue.kind === 'unrecognized-notes') {
 			warnings.push(t.unrecognizedNotes(issue.count, issue.folder, issue.format, issue.example));
 		} else if (issue.kind === 'moved-notes') {
-			warnings.push(t.movedNotes(issue.count, issue.folder));
+			warnings.push(t.movedNotes(issue.count, issue.folders));
+		} else if (issue.kind === 'notes-outside') {
+			warnings.push(t.notesOutside(issue.count, issue.places, issue.folder));
 		} else if (show.localeFormat) {
 			warnings.push(t.localeFormat(issue.format));
 		}
@@ -479,6 +494,7 @@ export interface MessageStrings {
 	noKindsAllOff: string;
 	strayNote: (path: string, day: string, format: string) => string;
 	movedNote: (path: string, day: string, folder: string) => string;
+	outsideNote: (path: string, day: string, folder: string) => string;
 	folderMissing: (folder: string, elsewhere: string | null) => string;
 	createFailed: (path: string, error: string) => string;
 	createFolderFailed: (path: string, error: string) => string;
@@ -521,7 +537,9 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		strayNote: (path, day, format) =>
 			`${path} seems to be the daily note of ${day}, but its name does not match the date format "${format}" in the language Obsidian uses now, so no second note was made. Rename it, or set the format back in Settings → Daily notes.`,
 		movedNote: (path, day, folder) =>
-			`${path} seems to be the daily note of ${day}, but no daily notes folder is set, so the calendar does not read it and made no second note. Set New file location to "${folder}" in Settings → Daily notes.`,
+			`${path} seems to be the daily note of ${day} (it has your template's headings), but no daily notes folder is set, so the calendar does not read it and made no second note. If your daily notes are kept in "${folder || '/'}", set New file location to it in Settings → Daily notes.`,
+		outsideNote: (path, day, folder) =>
+			`${path} seems to be the daily note of ${day} (it has your template's headings), but it is outside the daily notes folder "${folder}", so the calendar does not read it and made no second note. Move it into "${folder}".`,
 		folderMissing: (folder, elsewhere) =>
 			`the daily notes folder "${folder}" does not exist, so no note was made.${elsewhere === null ? '' : ` Notes named like daily notes are in "${elsewhere || '/'}".`} Fix the folder in Settings → Daily notes, or create "${folder}".`,
 		createFailed: (path, error) => `Could not create ${path}: ${error}`,
@@ -565,7 +583,9 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		strayNote: (path, day, format) =>
 			`${path} 노트는 ${day} 일일 노트로 보이지만, 이름이 지금 Obsidian 언어의 날짜 형식 "${format}"에 맞지 않아 노트를 새로 만들지 않았습니다. 노트 이름을 바꾸거나, 설정 → 일일 노트에서 형식을 되돌리세요.`,
 		movedNote: (path, day, folder) =>
-			`${path} 노트는 ${day} 일일 노트로 보이지만, 일일 노트 폴더가 지정되지 않아 캘린더가 읽지 않으므로 노트를 하나 더 만들지 않았습니다. 설정 → 일일 노트에서 '새 파일 위치'를 "${folder}" 폴더로 지정하세요.`,
+			`${path} 노트는 템플릿의 제목이 들어 있어 ${day} 일일 노트로 보이지만, 일일 노트 폴더가 지정되지 않아 캘린더가 읽지 않으므로 노트를 하나 더 만들지 않았습니다. 일일 노트를 "${folder || '/'}" 폴더에 두고 있다면 설정 → 일일 노트에서 '새 파일 위치'를 그 폴더로 지정하세요.`,
+		outsideNote: (path, day, folder) =>
+			`${path} 노트는 템플릿의 제목이 들어 있어 ${day} 일일 노트로 보이지만, 일일 노트 폴더 "${folder}" 밖에 있어 캘린더가 읽지 않으므로 노트를 하나 더 만들지 않았습니다. 이 노트를 "${folder}" 폴더로 옮기세요.`,
 		folderMissing: (folder, elsewhere) =>
 			`일일 노트 폴더로 지정된 "${folder}" 폴더가 없어 노트를 만들지 않았습니다.${elsewhere === null ? '' : ` 일일 노트 이름의 노트는 "${elsewhere || '/'}" 폴더에 있습니다.`} 설정 → 일일 노트에서 폴더를 고치거나 "${folder}" 폴더를 만드세요.`,
 		createFailed: (path, error) => `${path} 파일을 만들지 못했습니다: ${error}`,

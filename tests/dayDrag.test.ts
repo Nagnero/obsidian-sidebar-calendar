@@ -349,3 +349,26 @@ test('a sideways flick that starts on an end handle steps the week; a drag of th
 		assert.deepEqual(log, expected, `lifted at ${lift} ms`);
 	}
 });
+
+test('a row of the day list held still as long as a bar and lifted opens its menu, without a buzz; a tap or a scroll does not', () => {
+	// v4-retest: a 0.6 s hold on a row, lifted, was a tap that opened the note and closed the drawer.
+	for (const [ms, moveTo, expected] of [
+		[LONG_PRESS_MS - 100, null, []],
+		[LONG_PRESS_MS, null, ['menu']],
+		[LIST_HOLD_MS - 100, null, ['menu']],
+		[LONG_PRESS_MS + 100, 440, []],
+	] as const) {
+		const { grid, fire, hold, buzzes, cards } = setup();
+		const log: string[] = [];
+		const drag = createDayDrag(handlers(log));
+		drag.attach(grid(1, 6));
+		drag.startMove(event, touchPress(100, 400, false), () => log.push('menu'), LIST_HOLD_MS);
+		hold(ms);
+		if (moveTo !== null) fire('pointermove', touch(100, moveTo, ms + 10));
+		fire('pointerup', touch(102, moveTo ?? 401, ms + 20));
+		assert.deepEqual(log, expected, `held ${ms} ms${moveTo === null ? '' : ', then scrolled'}`);
+		assert.deepEqual([buzzes.length, cards.length], [0, 0], 'nothing is picked up');
+		hold(LIST_HOLD_MS);
+		assert.equal(buzzes.length, 0, 'the lifted finger is not picked up later');
+	}
+});

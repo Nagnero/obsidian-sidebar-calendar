@@ -12,6 +12,7 @@ import {
 	slideWindow,
 	startOfWeek,
 	fitPane,
+	fitRows,
 	LIST_FOLD_ROOM,
 	LIST_SCROLL_ROOM,
 	windowMonth,
@@ -136,22 +137,27 @@ test('a drop outside the rows left after a drag brings its week to the top; one 
 test('the whole month folds to one week only when the pane cannot show it and the start of the list', () => {
 	// Sizes from the real app: 104 px rows (56 px and three 16 px lanes), 68 px of header and
 	// weekday names. A 1280×900 or 1440×900 window gives the sidebar an 860 px pane, a 1366×816
-	// one 776 px, a maximized 1366×768 one about 680 px. A desktop keeps the lanes set.
+	// one 776 px, a maximized 1366×768 one about 680 px. A desktop keeps the lanes set unless the
+	// whole month would fold.
 	const fit = (pane: number, rows: number, wholeMonth = true, above = 0) => fitPane({ pane, header: 68, above, fixed: 56, lane: 16 }, rows, wholeMonth, 3, false);
 	assert.deepEqual(fit(860, 6), { lanes: 3, compact: false, pinned: false }, 'a six-row month on a 900 px window stays whole');
 	assert.deepEqual(fit(860, 6, false), fit(860, 6), 'as six weeks set in the settings show');
 	assert.deepEqual(fit(776, 5), { lanes: 3, compact: false, pinned: false }, 'a five-row month on a 816 px window too');
-	assert.equal(fit(680, 5)?.compact, false, 'and on a maximized 1366×768 window');
-	assert.equal(fit(776, 6)?.compact, true, 'a six-row month there would leave the list only its heading');
+	assert.deepEqual(fit(680, 5), { lanes: 3, compact: false, pinned: false }, 'and on a maximized 1366×768 window');
+	// v4-retest: six-row months folded to one week on these laptop windows.
+	assert.deepEqual(fit(776, 6), { lanes: 2, compact: false, pinned: false }, 'a six-row month on a 816 px window gives up a lane rather than fold');
+	assert.deepEqual(fit(680, 6), { lanes: 1, compact: false, pinned: false }, 'and two on a maximized 1366×768 window');
+	assert.deepEqual(fit(776, 6, false), { lanes: 3, compact: false, pinned: false }, 'six weeks set keep their lanes; the pane scrolls');
 	assert.deepEqual(fit(960, 6), { lanes: 3, compact: false, pinned: true }, 'with room, the list scrolls on its own');
 	assert.deepEqual(fit(960, 6, true, 100), { lanes: 3, compact: false, pinned: false }, 'unless a warning above takes that room');
-	assert.equal(fit(560, 5)?.compact, true, 'a short pane folds');
-	assert.equal(fit(560, 5, false)?.compact, false, 'a number of weeks never folds');
-	assert.equal(fit(68 + 5 * 104 + LIST_FOLD_ROOM - 1, 5)?.compact, true);
-	assert.equal(fit(68 + 5 * 104 + LIST_FOLD_ROOM, 5)?.compact, false);
+	assert.equal(fit(500, 5)?.compact, true, 'a short pane folds');
+	assert.equal(fit(500, 5, false)?.compact, false, 'a number of weeks never folds');
+	assert.equal(fit(68 + 5 * 72 + LIST_FOLD_ROOM - 1, 5)?.compact, true, 'not even one lane a row leaves the list its room');
+	assert.deepEqual(fit(68 + 5 * 72 + LIST_FOLD_ROOM, 5), { lanes: 1, compact: false, pinned: false });
 	// Folded to one row, the decision still counts all the month's rows, so it does not flip back;
-	// the one row leaves the list room to scroll on its own.
-	assert.deepEqual(fit(560, 5), { lanes: 3, compact: true, pinned: true });
+	// the one row gets its lanes back and leaves the list room to scroll on its own.
+	assert.deepEqual(fit(500, 5), { lanes: 3, compact: true, pinned: true });
+
 	// A hidden pane, or rows not laid out yet, says nothing.
 	assert.equal(fitPane({ pane: 0, header: 68, above: 0, fixed: 56, lane: 16 }, 5, true, 3, false), null);
 	assert.equal(fitPane({ pane: 860, header: 0, above: 0, fixed: 0, lane: 0 }, 5, true, 3, false), null);
@@ -215,4 +221,28 @@ test('a changed week start keeps the month whole and the shown week in view', ()
 	assert.ok(windowWeeks(oneWeek).flat().includes('2026-12-04'));
 	const same = monthWindow(2026, 12, 1);
 	assert.equal(restartWeeks(same, true, 1), same);
+});
+
+test('sliding the whole month a week at a time never folds a window whose rows fit, while a step into a longer month still does', () => {
+	// v5-review: Dec 27-Jan 30 (5 rows, which fit) folded because its top row names January, a
+	// six-row month. Desktop sizes k1 measured: header 68 px, rows of 68 px and 3 lanes of 12. A
+	// 600 px pane fits five rows with one lane each, never six.
+	const fit = (rows: number, pane = 600) => fitPane({ pane, header: 68, above: 0, fixed: 68, lane: 12 }, rows, true, 3, false);
+	let window = monthWindow(2026, 12, 0);
+	assert.equal(window.rows, 5);
+	for (let i = 0; i < 4; i++) {
+		window = slideWindow(window, 1);
+		assert.deepEqual(fit(fitRows(window, false, 0)), { lanes: 1, compact: false, pinned: false }, `the ${window.rows} rows from ${window.top} fit`);
+		assert.equal(fit(fitRows(window, false, 0), 760)?.lanes, 3, 'and on a taller pane keep their lanes');
+	}
+	assert.equal(windowMonth(window).month, 1, 'the top row now names January');
+	const january = shiftMonth(monthWindow(2026, 12, 0), 1, 0);
+	assert.equal(fit(fitRows(january, false, 0))?.compact, true, 'stepping into January, six rows, folds');
+	// Folded, the one row decides by its month's rows: January's keep it folded, December's unfold it,
+	// into December's own rows, which then decide the same way.
+	assert.equal(fitRows({ ...january, top: '2027-01-03' }, true, 0), 6);
+	const december = { top: '2026-12-13', rows: 6 };
+	assert.equal(fitRows(december, true, 0), 5);
+	assert.equal(fit(fitRows(december, true, 0))?.compact, false);
+	assert.equal(fitRows(monthWindow(2026, 12, 0), false, 0), 5);
 });

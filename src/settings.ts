@@ -9,9 +9,11 @@ import {
 	MAX_LANES,
 	MAX_WEEKS,
 	MIN_LANES,
+	renameWarning,
 	sanitizeSubheading,
 	sanitizeSubheadingLevel,
 	sanitizeWeeks,
+	SubheadingRename,
 } from './settingsData';
 import type SidebarCalendarPlugin from './main';
 import { canOpenSettingsTab, closeSettings, openSettingsTab } from './settingsNav';
@@ -22,8 +24,11 @@ export type { SidebarCalendarSettings } from './settingsData';
 
 export class SidebarCalendarSettingTab extends PluginSettingTab {
 	plugin: SidebarCalendarPlugin;
-	/** The warning that sub-headings still have the to-do sub-heading's old name, while any do; see `hide`. */
-	private renamed: string | null = null;
+	/**
+	 * The to-do sub-heading's name when the tab opened, and how many sub-headings still have it once
+	 * it is renamed; see `hide`. Kept on the tab, so a render for another language keeps the warning.
+	 */
+	private rename: SubheadingRename | null = null;
 
 	constructor(app: App, plugin: SidebarCalendarPlugin) {
 		super(app, plugin);
@@ -191,13 +196,16 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 		let levelOptions = () => {};
 		// The notes are not rewritten, so sub-headings with the name it had when the tab opened now
 		// hold events; say how many, as soon as the new name is saved, until it is set back.
-		const before = settings.hiddenSubheading;
+		const rename = (this.rename ??= { from: settings.hiddenSubheading, count: 0 });
 		let renamed: HTMLElement | null = null;
+		const showRename = () => {
+			const warning = renameWarning(t, rename, settings.hiddenSubheading);
+			renamed?.setText(warning ?? '');
+			renamed?.toggle(warning !== null);
+		};
 		const checkRename = () => {
-			const count = sameSubheading(before, settings.hiddenSubheading) ? 0 : plugin.countSubheadings(before);
-			this.renamed = count > 0 ? t.subheadingRenamed(count, before, settings.hiddenSubheading) : null;
-			renamed?.setText(this.renamed ?? '');
-			renamed?.toggle(this.renamed !== null);
+			rename.count = sameSubheading(rename.from, settings.hiddenSubheading) ? 0 : plugin.countSubheadings(rename.from);
+			showRename();
 		};
 		// Saved, and the notes read with it, once typing pauses or the field is left, not with every half-typed name.
 		const saveName = debounce(() => {
@@ -209,7 +217,7 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 			.setDesc(t.hiddenSubheadingDesc)
 			.then((setting) => {
 				renamed = setting.infoEl.createDiv({ cls: 'setting-item-description mod-warning sidebar-calendar-settings-note' });
-				renamed.hide();
+				showRename();
 			})
 			.addText((text) => {
 				text
@@ -255,8 +263,10 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 	 * once more, as a notice, in case the warning under the field went unread.
 	 */
 	hide(): void {
-		if (this.renamed !== null) new Notice(this.renamed, 10_000);
-		this.renamed = null;
+		const { settings } = this.plugin;
+		const warning = renameWarning(SETTINGS_STRINGS[settings.settingsLanguage], this.rename, settings.hiddenSubheading);
+		if (warning !== null) new Notice(warning, 10_000);
+		this.rename = null;
 	}
 
 	/**

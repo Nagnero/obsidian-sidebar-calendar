@@ -57,6 +57,8 @@ interface MockOptions {
 	unreadable?: string[];
 	/** Obsidian's "Default location for new notes" when it is a folder; the root otherwise. */
 	newFileFolder?: string;
+	/** Paths the metadata cache has not indexed yet, as while Obsidian starts or after a sync. */
+	uncached?: string[];
 }
 
 export function mockApp(opts: MockOptions) {
@@ -121,6 +123,7 @@ export function mockApp(opts: MockOptions) {
 			return contents.get(file.path) ?? '';
 		},
 		async cachedRead(file: TFile) {
+			reads.set(file.path, (reads.get(file.path) ?? 0) + 1);
 			return contents.get(file.path) ?? '';
 		},
 		async process(file: TFile, fn: (text: string) => string) {
@@ -129,10 +132,23 @@ export function mockApp(opts: MockOptions) {
 			return next;
 		},
 	};
+	const uncached = new Set(opts.uncached ?? []);
+	/** Reads per path, to tell a note read from the file from one whose headings the cache gave. */
+	const reads = new Map<string, number>();
 	const metadataCache = {
 		getFirstLinkpathDest: (link: string) => {
 			const file = byPath.get(link.endsWith('.md') ? link : `${link}.md`);
 			return file instanceof TFile ? file : null;
+		},
+		/** Headings as Obsidian's cache lists them, from the text as it is now; null while `uncached`. */
+		getFileCache: (file: TFile) => {
+			if (uncached.has(file.path) || !contents.has(file.path)) return null;
+			const headings = (contents.get(file.path) ?? '')
+				.split('\n')
+				.map((line) => /^(#{1,6})\s+(.*?)\s*$/.exec(line))
+				.filter((match) => match !== null)
+				.map((match) => ({ level: match[1]?.length ?? 1, heading: match[2] ?? '' }));
+			return headings.length > 0 ? { headings } : {};
 		},
 	};
 	const state = { daily: opts.daily === undefined ? {} : opts.daily };
@@ -163,5 +179,15 @@ export function mockApp(opts: MockOptions) {
 		add(new TFile(path));
 		contents.set(path, text);
 	};
-	return { app, vault, contents, log, addFile, setDaily: (next: MockOptions['daily']) => (state.daily = next ?? null) };
+	return {
+		app,
+		vault,
+		contents,
+		log,
+		addFile,
+		reads,
+		/** The metadata cache indexes `path`, as it does some time after Obsidian starts or a sync. */
+		index: (path: string) => uncached.delete(path),
+		setDaily: (next: MockOptions['daily']) => (state.daily = next ?? null),
+	};
 }
