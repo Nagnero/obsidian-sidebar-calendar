@@ -358,7 +358,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 	/**
 	 * Adds an entry's items to a context menu, which a long press opens on touch: "Open note" when
 	 * `open` is given (the editor's own menu is already in the note), "Mark done" or "Mark not done"
-	 * for a task, "Change duration…" (its start and end) for an entry on the calendar (a to-do is
+	 * for a task, "Change dates…" (its start and end) for an entry on the calendar (a to-do is
 	 * meant for its one day), "Move to date…" for either, and "Change category…" when there is
 	 * another category to move it to. A menu opened in a calendar `view` has its moves shown there;
 	 * see `moveEntry`.

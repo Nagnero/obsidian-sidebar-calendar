@@ -1,6 +1,6 @@
 # To do sub-heading
 
-Inside an enabled category's H1 section, a sub-heading (`##` or deeper) whose text is the **To-do sub-heading** setting (default `To do`, any case) starts a region that runs until the next heading of the same or a higher level, or the next H1. Top-level list items in that region are still entries: they show in the selected day's list, an unchecked one still puts the open-task ring on its day, and **Change duration…** works on them. They get no bar and do not count toward `+N`. Adding an entry by drag or double-click writes it into the visible part of the category section, after its last visible item and above the hidden sub-heading.
+Inside an enabled category's H1 section, a sub-heading (`##` or deeper) whose text is the **To-do sub-heading** setting (default `To do`, any case) starts a region that runs until the next heading of the same or a higher level, or the next H1. Top-level list items in that region are still entries: they show in the selected day's list, an unchecked one still puts the open-task ring on its day, and **Change dates…** works on them. They get no bar and do not count toward `+N`. Adding an entry by drag or double-click writes it into the visible part of the category section, after its last visible item and above the hidden sub-heading.
 
 ## Sub-features
 

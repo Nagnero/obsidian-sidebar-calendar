@@ -4,7 +4,7 @@ An event or a to-do moves to another day by dragging its bar, or its row in the 
 
 ## Sub-features
 
-- `p-menu` shows **Open note** (in the calendar), **Mark done** or **Mark not done** for a task, **Move to date…** for events and to-dos, and **Change duration…** only for events, in the calendar and the editor.
+- `p-menu` shows **Open note** (in the calendar), **Mark done** or **Mark not done** for a task, **Move to date…** for events and to-dos, and **Change dates…** only for events, in the calendar and the editor.
 - `p-drag-bar` moves an event by dragging its bar, creating the target note.
 - `p-drag-row` moves a to-do by dragging its day-list row, under `###### To do` in the target note.
 - `p-dialog` moves an entry from the dialog, keeping its length.
@@ -18,7 +18,7 @@ An event or a to-do moves to another day by dragging its bar, or its row in the 
 
 Preconditions: baseline fixtures.
 
-- **Menus.** Click D(10). `node $V rightclick ".sidebar-calendar__event-item[data-event=\"$(node $V day 10).md:3\"]"` shows `Open note`, `Mark done` and `Move to date…`; on `D(10).md:1` (a plain item) it shows `Open note`, `Change duration…` and `Move to date…`. In the open D(10) editor, right-clicking `.cm-line:has-text("메리츠증권")` ends the menu with `Mark done` and `Move to date…`, and `.cm-line:has-text("18시")` with `Change duration…` and `Move to date…`.
+- **Menus.** Click D(10). `node $V rightclick ".sidebar-calendar__event-item[data-event=\"$(node $V day 10).md:3\"]"` shows `Open note`, `Mark done` and `Move to date…`; on `D(10).md:1` (a plain item) it shows `Open note`, `Change dates…` and `Move to date…`. In the open D(10) editor, right-clicking `.cm-line:has-text("메리츠증권")` ends the menu with `Mark done` and `Move to date…`, and `.cm-line:has-text("18시")` with `Change dates…` and `Move to date…`.
 - **Drag a bar.** `node $V drag ".sidebar-calendar__bar[data-event=\"$(node $V day 20).md:1\"]" ".sidebar-calendar__day[data-date=\"$(node $V day 21)\"]"` prints `inRangeBeforeRelease` `[D(21)]`. After 1.5 s `D(20).md` no longer has `- Crowded 1`, and the new `D(21).md` is the template with `- Crowded 1` right after `# 업무`.
 - **Drag a row.** With D(10) selected, drag `.sidebar-calendar__event-item[data-event="D(10).md:3"]` onto D(12). The D(10) editor loses `- [ ] 메리츠증권 자소서 작성` but keeps `## To do` (`### Later` is still under it, and `Renew passport` stays in the list without a bar), and the new `D(12).md` has `###### To do` and the item right after `# 개인`.
 - **Dialog.** Right-click bar `D(27).md:4` (Budget, two days), click `Move to date`, `fill '.modal-container input[type=date]' D(29)`; the preview is `<D(29)> – <D(30)>`. Press Enter. `D(27).md` loses the Budget line and `D(29).md` has `- [ ] Budget ~MM-30` under `# 업무`.
