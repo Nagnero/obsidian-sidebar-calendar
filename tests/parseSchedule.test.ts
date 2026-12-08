@@ -361,6 +361,28 @@ test('takeEntry lifts an entry with its indented lines and moves its range to th
 	assert.equal(takeEntry(text, DAY, RULES, 2, '2026-10-25'), null);
 });
 
+test('takeEntry given an end rewrites the range to run from the new start to that end', () => {
+	const text = '# 업무\n- [ ] 출장 ~10-23 (부산)\n  - KTX\n- 회의\n';
+	const take = (to: string, end: string) => takeEntry(text, DAY, RULES, 1, to, [], 6, end)?.block.lines;
+	assert.deepEqual(take('2026-10-18', '2026-10-23'), ['- [ ] 출장 ~10-23 (부산)', '  - KTX'], 'starts earlier, same end');
+	assert.deepEqual(take('2026-10-22', '2026-10-23'), ['- [ ] 출장 ~10-23 (부산)', '  - KTX'], 'starts later, same end');
+	assert.deepEqual(take('2026-10-23', '2026-10-23'), ['- [ ] 출장 (부산)', '  - KTX'], 'down to its last day, one day long');
+	assert.deepEqual(take('2026-10-19', '2026-10-25'), ['- [ ] 출장 ~10-25 (부산)', '  - KTX'], 'both ends at once');
+	assert.equal(take('2026-10-24', '2026-10-23'), undefined, 'an end before the start takes nothing');
+	assert.deepEqual(takeEntry('# 업무\n- 회의\n', DAY, RULES, 1, '2026-10-19', [], 6, DAY)?.block.lines, ['- 회의 ~10-20'], 'a one-day entry on the 20th now covers the 19th too');
+	// Into the year before: the end is written with its year.
+	assert.deepEqual(takeEntry('# 업무\n- 휴가 ~01-03\n', '2027-01-02', RULES, 1, '2026-12-30', [], 6, '2027-01-03')?.block.lines, ['- 휴가 ~2027-01-03']);
+	// On its own day, a new end is written as `setEntryEnd` writes it.
+	assert.equal(takeEntry(text, DAY, RULES, 1, DAY, [], 6, '2026-10-21')?.block.lines[0], '- [ ] 출장 ~10-21 (부산)');
+});
+
+test('an entry given a new start parses back on that day with its end kept', () => {
+	const taken = takeEntry('# 업무\n- [ ] 회의\n- 출장 ~10-22\n', DAY, RULES, 2, '2026-10-17', [], 6, '2026-10-22');
+	assert.ok(taken);
+	assert.equal(taken.text, '# 업무\n- [ ] 회의\n');
+	assert.deepEqual(parse(putEntry('# 업무\n', taken.block, HIDDEN), '2026-10-17').map((e) => [e.title, e.end]), [['출장', '2026-10-22']]);
+});
+
 test('putEntry puts an event after the visible items and a to-do under the To do heading', () => {
 	const target = '# 업무\n- 회의\n## To do\n- [ ] 메일\n### Later\n- [ ] 여권\n';
 	const event = { lines: ['- [ ] 출장'], kind: '업무', onCalendar: true };

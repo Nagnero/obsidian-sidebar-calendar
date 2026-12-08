@@ -51,8 +51,8 @@ interface DailyNoteOptions {
 	readFolders: readonly string[];
 	/**
 	 * With a folder set, where daily notes went while the option was empty and stay when it is set:
-	 * the vault root and the location for new notes, when outside the folder. Only notes directly in
-	 * them count (see `lookalikeDate`).
+	 * the vault root and the location for new notes, when outside the folder. Only notes where the
+	 * core plugin put them there count (see `leftBehindDate`).
 	 */
 	formerFolders: readonly string[];
 	/**
@@ -326,7 +326,7 @@ export class DailyNotes {
 		const verdicts = new Map<string, Verdict>();
 		const files = this.app.vault
 			.getMarkdownFiles()
-			.filter((file) => options.readFolders.some((folder) => dailyNoteName(folder, file.path) !== null) || options.formerFolders.includes(parentFolder(file.path)))
+			.filter((file) => options.readFolders.some((folder) => dailyNoteName(folder, file.path) !== null) || mayBeLeftBehind(file.path, options))
 			.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 		for (const file of files) {
 			let verdict = this.verdicts.get(file.path);
@@ -756,19 +756,49 @@ function dayIn(options: DailyNoteOptions, path: string): DayKey | null {
 }
 
 /**
- * The date a note the calendar does not read is named for in the current format (its basename,
- * as a dedicated folder would read it; see `basenameDate`), when it is where daily notes go out
- * of the calendar's reach: with the folder option empty, any sub-folder (moved there); with a
- * folder set, directly in the root or the location for new notes (left behind when it was set).
- * Null elsewhere. Only such a note with a category's H1 is taken for a daily note (`looksDaily`):
+ * The date a note the calendar does not read is named for in the current format, when it is where
+ * daily notes go out of the calendar's reach: with the folder option empty, any sub-folder (moved
+ * there; its basename, as a dedicated folder would read it, see `basenameDate`); with a folder
+ * set, where the core plugin put them before it was set (left behind, see `leftBehindDate`). Null
+ * elsewhere. Only such a note with a category's H1 is taken for a daily note (`looksDaily`):
  * meeting notes named by date are not one.
  */
 function lookalikeDate(path: string, options: DailyNoteOptions): DayKey | null {
-	if (options.dedicated ? !options.formerFolders.includes(parentFolder(path)) : !path.includes('/')) return null;
+	if (!options.dedicated && !path.includes('/')) return null;
 	// Cheap first, since this runs for every note in the vault: a date has at least four digits.
 	if ((path.slice(path.lastIndexOf('/') + 1).match(/\d/g)?.length ?? 0) < 4) return null;
-	const date = basenameDate(options.format, path, parseStrict);
+	const date = options.dedicated ? leftBehindDate(path, options) : basenameDate(options.format, path, parseStrict);
 	return date === null ? null : parseDayKey(date);
+}
+
+/**
+ * With a folder set, the date of a note where the core plugin put daily notes while the option was
+ * empty, which stay there when it is set: in the vault root or the location for new notes, named in
+ * the format's last part directly in it, or for a format with folders (`YYYY/MM/YYYY-MM-DD`) at the
+ * path the whole format gives under it. Null for any other note, and for one in the folder itself.
+ */
+function leftBehindDate(path: string, options: DailyNoteOptions): string | null {
+	if (dailyNoteName(options.folder, path) !== null) return null;
+	for (const place of options.formerFolders) {
+		const name = dailyNoteName(place, path);
+		if (name === null) continue;
+		const date = name.includes('/') ? dailyNoteDate(place, options.format, path, parseStrict, false) : basenameDate(options.format, path, parseStrict);
+		if (date !== null) return date;
+	}
+	return null;
+}
+
+/**
+ * Whether `leftBehindDate` may find a date for `path`: it is directly in one of the places, or as
+ * many folders deep under one as the format has parts. A path check with no parse, as it runs for
+ * every note in the vault.
+ */
+function mayBeLeftBehind(path: string, options: DailyNoteOptions): boolean {
+	const parts = options.format.replace(/^\/+|\/+$/g, '').split('/').length;
+	return options.formerFolders.some((place) => {
+		const name = dailyNoteName(place, path);
+		return name !== null && (!name.includes('/') || name.split('/').length === parts);
+	});
 }
 
 /** Whether one of `h1s` is one of `kinds` (composed), compared as kinds are (`sameName`). */

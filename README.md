@@ -11,7 +11,7 @@ A monthly calendar in the [Obsidian](https://obsidian.md) sidebar for the schedu
 
 - **Multi-day entries at a glance.** An entry that spans several days is one bar from its first day to its last, with its title and a color per category.
 - **Events and to-dos.** Events go on the calendar. To-dos stay in the list for their day.
-- **Drag to add and move.** Drag across days to add an entry, drag a bar to move it, drag its end to change its length.
+- **Drag to add and move.** Drag across days to add an entry, drag a bar to move it, drag either end of it to change when it starts or ends.
 - **Check off from the list.** Tick tasks in the list under the calendar, from any day an entry covers.
 - **Overdue to-dos.** Unfinished to-dos from earlier days show up on today.
 - **Your notes stay Markdown.** Everything is read from and written back to lines in your daily notes.
@@ -109,9 +109,13 @@ You can also right-click an entry and choose **Move to date…**. Pick the new s
 
 Right-click an entry and choose **Change category…**, then pick the category. The entry and its indented lines move under that `#` heading in the same note, keeping their dates; a to-do stays a to-do. Moving a to-do line under another heading by hand would make it an event unless the `To do` sub-heading comes along.
 
-### Change how long it lasts
+### Change when it starts or ends
 
-Drag the right end of a bar, or right-click an event and choose **Change duration…**. To-dos are meant to be finished within their day, so they have no duration.
+Drag either end of a bar. The right end sets the last day; the left end sets the first day and keeps the last, so an entry on the 20th dragged by its left end to the 19th covers the 19th and the 20th. Neither end goes past the other. While you drag, the days it would cover light up and a card shows them; press Escape to cancel. To-dos are meant to be finished within their day, so they have no duration and no ends to drag.
+
+An entry is written in the daily note of its first day, so a new first day moves its line, with the lines indented under it, to that day's note, made from your template when there is none, just as a move does; its last day stays as it was. The calendar then shows the new days, and a notice says where the entry went.
+
+Or right-click an event and choose **Change duration…**, which also works from the keyboard and on a phone. It shows **Starts** and **Ends** as dates, with **Days** and the chips in between. A new start keeps the end, as dragging the left end does, so the number of days follows it. The days, the **−** and **+** buttons and the chips count from the start shown and move the end, and a new end keeps the start. When the start changes, the dialog says which day's note the entry will move to. A start after the end is not accepted until you set the days or the end again.
 
 ### Select a day, check off and open notes
 
@@ -224,7 +228,7 @@ Touch support is new in 0.2 and has not been tested much on real devices yet; pl
 - **Add an entry:** touch and hold a day for half a second (the phone buzzes where it can), then drag across days and lift. Holding a day and lifting without moving adds an entry for that day (double-tap is not reliable on touch screens). After the add, the list shows the day it went to.
 - **Move an entry:** touch and hold its bar for half a second, or its row in the list for a little longer, about 0.8 s (the list is what your thumb scrolls, so a thumb resting there while you read and then scrolling still scrolls). The phone buzzes and the entry lifts into a card above your finger; drag it to another day and lift. A finger lifted while still flicking puts nothing down, so a hold that turns into a scroll moves nothing. The list then shows the day it went to.
 - **Open an entry's menu** (**Open note**, **Mark done**, **Change duration…**, **Move to date…**, **Change category…**): touch and hold its bar or row for half a second and lift without moving. A shorter tap on a row opens its note at that line.
-- **Change how long an entry lasts:** drag the right end of its bar; it moves at once, without a hold. On a touch screen the end takes the bar's last 20 px. The menu's **Change duration…** is easier on a narrow bar.
+- **Change when an entry starts or ends:** drag the left or right end of its bar; it moves at once, without a hold. On a touch screen each end takes the bar's first or last 20 px, and on a one-day bar a third of it each, so a hold in the middle still picks the entry up. The menu's **Change duration…** sets both dates and is easier on a narrow bar.
 - **Other weeks:** swipe left over the weeks for the next week, right for the one before. So a right swipe that starts on the weeks steps back a week and leaves the drawer open; to close the drawer, swipe right on the list below the weeks, or tap outside the drawer. **‹** and **›** in the header do the same in a view of a few weeks. Tapping a day selects it, as a click does on desktop, and keeps the drawer open; **Open note** in the list opens its note.
 - **Weeks shown on phone:** **Whole month** shows the whole month with fewer bar rows, so the list fits below it. With one hand, **2** weeks works well: this week and the next, with the list under your thumb. Held sideways, a phone shows one week and you swipe the pane up to reach the list.
 - **Reach another week while dragging:** hold the drag just above or below the weeks; they slide one week at a time, and that edge of the weeks lights up. When the pane shows one or two weeks, a drag under way opens the weeks after them as well, and the list moves down until you let go.

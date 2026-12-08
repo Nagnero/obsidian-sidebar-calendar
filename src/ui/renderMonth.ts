@@ -190,9 +190,11 @@ function renderWeek(
 		barEl.addEventListener('click', (evt) => handlers.onOpenEvent(bar.event, evt));
 		barEl.addEventListener('contextmenu', (evt) => handlers.onEventMenu(bar.event, evt));
 		barEl.addEventListener('pointerdown', (evt) => drag.startMove(bar.event, evt, (at) => handlers.onEventMenu(bar.event, at)));
-		if (!bar.continuesAfter) {
-			const handle = barEl.createDiv({ cls: 'sidebar-calendar__bar-handle' });
-			handle.addEventListener('pointerdown', (evt) => drag.startResize(bar.event, evt));
+		// A handle at each end of the entry: its first day on the segment holding it, its last on its own.
+		const edges = (['start', 'end'] as const).filter((edge) => !(edge === 'start' ? bar.continuesBefore : bar.continuesAfter));
+		for (const edge of edges) {
+			const handle = barEl.createDiv({ cls: `sidebar-calendar__bar-handle is-${edge}` });
+			handle.addEventListener('pointerdown', (evt) => drag.startResize(bar.event, evt, edge));
 		}
 	}
 

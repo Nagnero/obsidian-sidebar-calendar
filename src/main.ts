@@ -358,9 +358,10 @@ export default class SidebarCalendarPlugin extends Plugin {
 	/**
 	 * Adds an entry's items to a context menu, which a long press opens on touch: "Open note" when
 	 * `open` is given (the editor's own menu is already in the note), "Mark done" or "Mark not done"
-	 * for a task, "Change duration…" for an entry on the calendar (a to-do is meant for its one day),
-	 * "Move to date…" for either, and "Change category…" when there is another category to move it to.
-	 * A menu opened in a calendar `view` has its moves shown there; see `moveEntry`.
+	 * for a task, "Change duration…" (its start and end) for an entry on the calendar (a to-do is
+	 * meant for its one day), "Move to date…" for either, and "Change category…" when there is
+	 * another category to move it to. A menu opened in a calendar `view` has its moves shown there;
+	 * see `moveEntry`.
 	 */
 	addEntryItems(menu: Menu, entry: EntryRef, open?: (evt: MouseEvent | KeyboardEvent) => void, view?: CalendarView): void {
 		const t = this.strings();
@@ -376,7 +377,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 		if (entry.onCalendar) {
 			menu.addItem((item) =>
 				item.setTitle(t.changeDuration).setIcon('calendar-range').onClick(() => {
-					new DurationModal(this.app, entry, this.strings(), this.dateLocale(), (end) => void this.setEntryEnd(entry, end)).open();
+					new DurationModal(this.app, entry, this.strings(), this.dateLocale(), (start, end) => void this.changeEntryDates(entry, start, end, view)).open();
 				}),
 			);
 		}
@@ -421,21 +422,32 @@ export default class SidebarCalendarPlugin extends Plugin {
 	}
 
 	/**
+	 * Makes `entry` run from `start` to `end`, as its start or end handle or its duration dialog
+	 * asks. A new end alone rewrites its line (`setEntryEnd`). A new start moves it to that day's
+	 * note, where an entry lives, ending on `end` (`moveEntry`).
+	 */
+	async changeEntryDates(entry: EntryRef, start: DayKey, end: DayKey, view?: CalendarView): Promise<void> {
+		if (start !== entry.start) await this.moveEntry(entry, start, view, end);
+		else if (end !== entry.end) await this.setEntryEnd(entry, end);
+	}
+
+	/**
 	 * Moves `entry`, with its indented lines, to the daily note of `to` (created if missing), keeping
-	 * its length, its kind, and whether it is a to-do, and says where it went: it may now be out of
-	 * view. A move made in a calendar `view` (a drop, its menu, Move to today) is shown there: that
-	 * view keeps a selected day the entry now covers, as a drop's, or else selects and shows `to`,
-	 * and on a phone or tablet the notice is then left out (`confirms`).
+	 * its length (or ending on `end` when given), its kind, and whether it is a to-do, and says where
+	 * it went: it may now be out of view. A move made in a calendar `view` (a drop, its menu, Move
+	 * to today, a start handle) is shown there: that view keeps a selected day the entry now covers,
+	 * as a drop's, or else selects and shows `to`, and on a phone or tablet the notice is then left
+	 * out (`confirms`).
 	 * The new note gets it first, so a failure between the two writes leaves a copy rather than
 	 * nothing; a note made for a move that is then refused is removed again (`withNote`).
 	 */
-	async moveEntry(entry: EntryRef, to: DayKey, view?: CalendarView): Promise<void> {
+	async moveEntry(entry: EntryRef, to: DayKey, view?: CalendarView, end?: DayKey): Promise<void> {
 		if (to === entry.start) return;
 		await this.queue((m) => m.couldNotMove(entry.title), async () => {
 			const rules = this.scheduleRules();
 			const subheadings = this.template.subheadings ?? [];
 			const take = (text: string) =>
-				this.holds(text, entry) ? takeEntry(text, entry.start, rules, entry.line, to, subheadings, this.settings.subheadingLevel) : null;
+				this.holds(text, entry) ? takeEntry(text, entry.start, rules, entry.line, to, subheadings, this.settings.subheadingLevel, end) : null;
 			const source = await noteText(this.app, entry.path);
 			const taken = source === null ? null : take(source);
 			if (!taken) {
@@ -459,13 +471,15 @@ export default class SidebarCalendarPlugin extends Plugin {
 			if (!copied) return;
 			const removed = await rewriteNote(this.app, entry.path, (text) => take(text)?.text ?? null);
 			const m = this.messages();
-			const end = addDays(to, diffDays(entry.start, entry.end));
+			const until = end ?? addDays(to, diffDays(entry.start, entry.end));
 			if (!removed) {
 				new Notice(m.copiedTwice(entry.title, targetPath, entry.path));
 				return;
 			}
-			if (view && !view.shows(to, end)) view.showDay(to);
-			if (!confirms(view, to, end)) new Notice(m.moved(entry.title, formatRange(to, end, this.dateLocale())));
+			if (view && !view.shows(to, until)) view.showDay(to);
+			if (confirms(view, to, until)) return;
+			const range = formatRange(to, until, this.dateLocale());
+			new Notice(end === undefined ? m.moved(entry.title, range) : m.datesChanged(entry.title, range));
 		});
 	}
 

@@ -479,7 +479,8 @@ async function snapshot(name) {
 					return t ? t.scrollWidth > t.clientWidth : null;
 				})(),
 				done: b.classList.contains('is-done'),
-				handle: !!b.querySelector('.sidebar-calendar__bar-handle'),
+				handle: !!b.querySelector('.sidebar-calendar__bar-handle.is-end'),
+				startHandle: !!b.querySelector('.sidebar-calendar__bar-handle.is-start'),
 				height: b.getBoundingClientRect().height,
 				width: Math.round(b.getBoundingClientRect().width),
 			})),

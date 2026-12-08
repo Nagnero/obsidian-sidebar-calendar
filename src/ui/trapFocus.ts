@@ -1,12 +1,16 @@
 /** What Tab can stop on, in document order. */
 const TABBABLE = 'button, input, select, textarea, a[href], [tabindex]';
 
+/** Inputs Tab moves through part by part (a date's year, month and day) before it leaves them. */
+const SEGMENTED = new Set(['date', 'time', 'datetime-local', 'month', 'week']);
+
 /**
  * Keeps the keyboard focus inside a dialog's `modalEl` until the returned function is called, when
  * the dialog closes. Tab and Shift+Tab wrap from its last control to its first and back, and focus
  * that still lands behind it (a re-render, a script) is brought back. Obsidian's dialogs leave both
  * to the browser, which lets Shift+Tab walk out to the calendar behind, where Enter would move an
- * entry while the dialog waits for a title.
+ * entry while the dialog waits for a title. A date field at either end keeps Tab for its own parts
+ * (an English date's day comes after its month): Tab wraps only once it leaves the field.
  */
 export function trapFocus(modalEl: HTMLElement): () => void {
 	const doc = modalEl.doc;
@@ -15,6 +19,8 @@ export function trapFocus(modalEl: HTMLElement): () => void {
 			(el) => el.tabIndex >= 0 && !(el as HTMLButtonElement | HTMLInputElement).disabled && el.isShown(),
 		);
 	let last: HTMLElement | null = null;
+	/** Where focus that a Tab took out of a date field at an end of the dialog wraps to; see `onFocusIn`. */
+	let wrapTo: HTMLElement | null = null;
 	modalEl.addEventListener('keydown', (evt) => {
 		if (evt.key !== 'Tab' || evt.altKey || evt.ctrlKey || evt.metaKey) return;
 		const stops = tabbable();
@@ -23,8 +29,15 @@ export function trapFocus(modalEl: HTMLElement): () => void {
 		if (!first || !end) return;
 		const at = doc.activeElement;
 		if (evt.shiftKey ? at === first || !modalEl.contains(at) : at === end || !modalEl.contains(at)) {
+			const target = evt.shiftKey ? end : first;
+			if (at !== null && modalEl.contains(at) && isSegmented(at)) {
+				// The browser moves to the field's next part, or out of the dialog, which wraps then.
+				wrapTo = target;
+				doc.defaultView?.setTimeout(() => (wrapTo = null), 0);
+				return;
+			}
 			evt.preventDefault();
-			(evt.shiftKey ? end : first).focus();
+			target.focus();
 		}
 	});
 	const onFocusIn = (evt: FocusEvent) => {
@@ -35,8 +48,14 @@ export function trapFocus(modalEl: HTMLElement): () => void {
 		}
 		// Another dialog, menu or suggestion list over this one keeps its focus.
 		if ((target as HTMLElement | null)?.closest?.('.modal-container, .menu, .suggestion-container')) return;
-		(last ?? tabbable()[0])?.focus();
+		(wrapTo ?? last ?? tabbable()[0])?.focus();
+		wrapTo = null;
 	};
 	doc.addEventListener('focusin', onFocusIn, true);
 	return () => doc.removeEventListener('focusin', onFocusIn, true);
+}
+
+/** Whether `el` is an input Tab moves through part by part. */
+function isSegmented(el: Element): boolean {
+	return el.tagName === 'INPUT' && SEGMENTED.has((el as HTMLInputElement).type);
 }

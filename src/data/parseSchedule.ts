@@ -234,11 +234,12 @@ export function putEntry(text: string, block: EntryBlock, hiddenSubheading: stri
 
 /**
  * `text` without the entry on 0-based `line` of the note dated `day`, and that entry's lines with
- * its range rewritten to start on `to` and last as many days. Taking the last to-do under the
- * hidden sub-heading takes that heading too when it looks like one `putEntry` wrote: the template
- * does not have it under the entry's H1 (`templateSubheadings`), and it is at `subheadingLevel`,
- * the level the calendar writes it at. A heading every note is meant to have stays, and so does
- * one the user wrote at another level. Null when the line is not an entry.
+ * its range rewritten to run from `to` to `end`, or without an `end`, to start on `to` and last as
+ * many days. Taking the last to-do under the hidden sub-heading takes that heading too when it
+ * looks like one `putEntry` wrote: the template does not have it under the entry's H1
+ * (`templateSubheadings`), and it is at `subheadingLevel`, the level the calendar writes it at. A
+ * heading every note is meant to have stays, and so does one the user wrote at another level.
+ * Null when the line is not an entry, or `end` is before `to`.
  */
 export function takeEntry(
 	text: string,
@@ -248,22 +249,25 @@ export function takeEntry(
 	to: DayKey,
 	templateSubheadings: readonly TemplateSubheading[] = [],
 	subheadingLevel = 6,
+	end?: DayKey,
 ): { text: string; block: EntryBlock } | null {
 	const entry = parseSchedule(text, day, rules).find((e) => e.line === line);
 	if (!entry) return null;
+	const until = end ?? addDays(to, diffDays(day, entry.end));
+	if (until < to) return null;
 	const { lines, breaks } = splitLines(text);
 	const { classes } = classify(lines);
-	let end = line + 1;
-	while (end < lines.length && classes[end]?.kind === 'text' && CONTINUATION_RE.test(lines[end] ?? '')) end++;
-	const taken = lines.splice(line, end - line);
-	breaks.splice(line, end - line);
+	let after = line + 1;
+	while (after < lines.length && classes[after]?.kind === 'text' && CONTINUATION_RE.test(lines[after] ?? '')) after++;
+	const taken = lines.splice(line, after - line);
+	breaks.splice(line, after - line);
 	// Taking the note's last lines leaves the line before them last, without a break.
 	if (line === lines.length) breaks[line - 1] = '';
 	if (!entry.onCalendar && templateSubheadingLevel(templateSubheadings, entry.kind, rules.hiddenSubheading) === null) {
 		dropEmptySubheading(lines, breaks, line, rules.hiddenSubheading, subheadingLevel);
 	}
-	// An entry staying on its day keeps its range as written.
-	if (to !== day) taken[0] = withRange(taken[0] ?? '', to, addDays(to, diffDays(day, entry.end)));
+	// An entry keeping its days keeps its range as written.
+	if (to !== day || until !== entry.end) taken[0] = withRange(taken[0] ?? '', to, until);
 	return { text: joinLines(lines, breaks), block: { lines: taken, kind: entry.kind, onCalendar: entry.onCalendar } };
 }
 

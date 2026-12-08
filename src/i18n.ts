@@ -371,6 +371,8 @@ export interface CalendarStrings {
 	presetDays: (days: number) => string;
 	ends: string;
 	invalidDuration: string;
+	/** Under the duration dialog's preview when the start changed: the entry goes to the note of `day`. */
+	startMoves: (day: string) => string;
 	starts: string;
 	chooseDate: string;
 	cancel: string;
@@ -415,6 +417,7 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		presetDays: (days) => (days === 7 ? '1 week' : days === 1 ? '1 day' : `${days} days`),
 		ends: 'Ends',
 		invalidDuration: 'Enter a whole number of days, 1 or more, or an end date on or after the start.',
+		startMoves: (day) => `The entry moves to the daily note of ${day}, its new first day.`,
 		starts: 'Starts',
 		chooseDate: 'Choose a date.',
 		cancel: 'Cancel',
@@ -457,6 +460,7 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		presetDays: (days) => (days === 7 ? '1주' : `${days}일`),
 		ends: '종료일',
 		invalidDuration: '1 이상의 일수를 입력하거나, 시작일과 같거나 그 뒤인 종료일을 고르세요.',
+		startMoves: (day) => `항목은 새 첫날인 ${day} 일일 노트로 옮겨집니다.`,
 		starts: '시작일',
 		chooseDate: '날짜를 고르세요.',
 		cancel: '취소',
@@ -479,6 +483,8 @@ export interface MessageStrings {
 	changedBeforeMove: (title: string) => string;
 	/** A move that went through; `range` is where the entry is now. */
 	moved: (title: string, range: string) => string;
+	/** A new start that went through, which moved the entry to that day's note; `range` is its days now. */
+	datesChanged: (title: string, range: string) => string;
 	/** A change of category that went through; `kind` is the H1 the entry is under now. */
 	kindChanged: (title: string, kind: string) => string;
 	couldNotCreateNote: (day: string) => string;
@@ -521,6 +527,7 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		couldNotChange: (title) => `Could not change "${title}"`,
 		changedBeforeMove: (title) => `"${title}" changed before it could be moved. Try again.`,
 		moved: (title, range) => `Moved "${title}" to ${range}.`,
+		datesChanged: (title, range) => `"${title}" now runs ${range}. It moved to the daily note of its first day.`,
 		kindChanged: (title, kind) => `Moved "${title}" to # ${kind}.`,
 		couldNotCreateNote: (day) => `Could not create the note for ${day}`,
 		coreOffOpen: 'Turn on the core Daily notes plugin to open daily notes.',
@@ -567,6 +574,7 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		couldNotChange: (title) => `"${title}" 항목을 바꾸지 못했습니다`,
 		changedBeforeMove: (title) => `옮기기 전에 "${title}" 항목이 바뀌었습니다. 다시 시도하세요.`,
 		moved: (title, range) => `"${title}" 항목을 ${range}에 옮겼습니다.`,
+		datesChanged: (title, range) => `"${title}" 항목의 기간을 바꿨습니다(${range}). 항목은 첫날 일일 노트로 옮겼습니다.`,
 		kindChanged: (title, kind) => `"${title}" 항목을 # ${kind} 분류에 옮겼습니다.`,
 		couldNotCreateNote: (day) => `${day} 노트를 만들지 못했습니다`,
 		coreOffOpen: "일일 노트를 열려면 코어 플러그인 '일일 노트'를 켜세요.",

@@ -118,7 +118,7 @@ function setup() {
 function handlers(log: string[], extra: Partial<DayDragHandlers> = {}): DayDragHandlers {
 	return {
 		onSelect: (start, end) => log.push(`select ${start}..${end}`),
-		onResize: (_, end) => log.push(`resize ${end}`),
+		onResize: (_, start, end) => log.push(`resize ${start}..${end}`),
 		onMove: (_, start) => log.push(`move to ${start}`),
 		describe: () => '',
 		onEdge: (direction) => log.push(`edge ${direction}`),
@@ -178,7 +178,7 @@ test('one-week view: a range or an end dragged straight down opens the rows befo
 		const drag = createDayDrag(handlers(log));
 		drag.attach(grid(1, 6));
 		if (kind === 'select') gridListeners.get('pointerdown')?.({ button: 0, pointerType: 'mouse', pointerId: 1, clientX: 100, clientY: 125 });
-		else drag.startResize(event, press(100, 125));
+		else drag.startResize(event, press(100, 125), 'end');
 		fire('pointermove', { clientX: 100, clientY: 160 });
 		tick();
 		assert.deepEqual(log, ['begin', 'spread', 'edge 1'], kind);
@@ -338,12 +338,12 @@ test('a finger swiping sideways over the weeks before its hold steps a week; up 
 });
 
 test('a sideways flick that starts on an end handle steps the week; a drag of the handle that settles resizes', () => {
-	for (const [lift, expected] of [[64, ['begin', 'spread', 'end false null', 'swipe -1']], [400, ['begin', 'spread', 'end true null', 'resize 2026-12-10']]] as const) {
+	for (const [lift, expected] of [[64, ['begin', 'spread', 'end false null', 'swipe -1']], [400, ['begin', 'spread', 'end true null', 'resize 2026-12-08..2026-12-10']]] as const) {
 		const { grid, fire } = setup();
 		const log: string[] = [];
 		const drag = createDayDrag(handlers(log));
 		drag.attach(grid(1, 6));
-		drag.startResize(event, touchPress(100, 125, true));
+		drag.startResize(event, touchPress(100, 125, true), 'end');
 		for (let i = 1; i <= 3; i++) fire('pointermove', touch(100 + i * 20, 125, 16 * i));
 		fire('pointerup', touch(160, 125, lift));
 		assert.deepEqual(log, expected, `lifted at ${lift} ms`);
@@ -371,4 +371,85 @@ test('a row of the day list held still as long as a bar and lifted opens its men
 		hold(LIST_HOLD_MS);
 		assert.equal(buzzes.length, 0, 'the lifted finger is not picked up later');
 	}
+});
+
+const trip = { id: 'trip', title: 'Trip', start: '2026-12-15', end: '2026-12-17' } as CalendarEvent;
+
+test('a start handle dragged left starts the entry earlier, across a week too, and keeps its end', () => {
+	for (const [x, y, expected] of [[100, 175, 'resize 2026-12-14..2026-12-17'], [220, 125, 'resize 2026-12-10..2026-12-17']] as const) {
+		const { grid, fire } = setup();
+		const log: string[] = [];
+		const drag = createDayDrag(handlers(log));
+		drag.attach(grid(3, 6));
+		// December 15 is the third day of the second row.
+		drag.startResize(trip, press(100, 175), 'start');
+		fire('pointermove', { clientX: x - 40, clientY: y });
+		fire('pointerup', { clientX: x - 40, clientY: y });
+		assert.deepEqual(log, ['begin', 'spread', 'end true null', expected], `to ${x - 40}, ${y}`);
+	}
+});
+
+test('a start handle dragged right starts the entry later, never after its end; back on its own day it changes nothing', () => {
+	for (const [x, y, expected] of [[140, 175, 'resize 2026-12-16..2026-12-17'], [260, 225, 'resize 2026-12-17..2026-12-17']] as const) {
+		const { grid, fire } = setup();
+		const log: string[] = [];
+		const drag = createDayDrag(handlers(log));
+		drag.attach(grid(3, 6));
+		drag.startResize(trip, press(100, 175), 'start');
+		fire('pointermove', { clientX: x, clientY: y });
+		fire('pointerup', { clientX: x, clientY: y });
+		assert.equal(log.at(-1), expected);
+	}
+	const { grid, fire } = setup();
+	const log: string[] = [];
+	const drag = createDayDrag(handlers(log));
+	drag.attach(grid(3, 6));
+	drag.startResize(trip, press(100, 175), 'start');
+	fire('pointermove', { clientX: 60, clientY: 175 });
+	fire('pointermove', { clientX: 100, clientY: 175 });
+	fire('pointerup', { clientX: 100, clientY: 175 });
+	assert.deepEqual(log, ['begin', 'spread', 'end false null']);
+});
+
+test('Escape cancels a start handle drag, and its release then does nothing', () => {
+	const { grid, fire } = setup();
+	const log: string[] = [];
+	const drag = createDayDrag(handlers(log));
+	drag.attach(grid(3, 6));
+	drag.startResize(trip, press(100, 175), 'start');
+	fire('pointermove', { clientX: 20, clientY: 125 });
+	fire('keydown', { key: 'Escape', stopPropagation() {} });
+	fire('pointerup', { clientX: 20, clientY: 125 });
+	assert.deepEqual(log, ['begin', 'spread', 'end false null']);
+});
+
+test('a handle drag shows the days the entry would cover on a card once the pointer leaves the handle', () => {
+	const { grid, fire, cards } = setup();
+	const described: string[] = [];
+	const drag = createDayDrag(handlers([], { describe: (start, end) => (described.push(`${start}..${end}`), '') }));
+	drag.attach(grid(3, 6));
+	drag.startResize(trip, press(100, 175), 'start');
+	fire('pointermove', { clientX: 102, clientY: 175 });
+	assert.equal(cards.length, 0, 'not for a press that stays on the handle');
+	fire('pointermove', { clientX: 20, clientY: 175 });
+	assert.equal(cards.length, 1);
+	assert.equal(described.at(-1), '2026-12-13..2026-12-17');
+	drag.cancel();
+});
+
+test('a press while an earlier drag never got its release (a mouse let go outside the window) ends that drag first, card and all', () => {
+	const { grid, fire, cards } = setup();
+	const removed: unknown[] = [];
+	const log: string[] = [];
+	const drag = createDayDrag(handlers(log));
+	drag.attach(grid(3, 6));
+	drag.startResize(trip, press(100, 175), 'start');
+	fire('pointermove', { clientX: 20, clientY: 175 });
+	const [first] = cards as { remove: () => void }[];
+	assert.ok(first);
+	first.remove = () => removed.push(first);
+	drag.startResize(trip, press(100, 175), 'end');
+	assert.deepEqual(removed, [first]);
+	assert.deepEqual(log, ['begin', 'spread', 'end false null', 'begin']);
+	drag.cancel();
 });

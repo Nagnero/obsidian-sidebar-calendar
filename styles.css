@@ -189,7 +189,7 @@
 	-webkit-touch-callout: none;
 }
 
-/* The end handle drags at once on touch, so it never pans the page; it is wider for a finger (below). */
+/* The handles drag at once on touch, so they never pan the page; they are wider for a finger (below). */
 .sidebar-calendar__bar-handle {
 	touch-action: none;
 }
@@ -320,7 +320,8 @@ body.sidebar-calendar-is-moving * {
 	cursor: pointer;
 }
 
-/* The end handle sits on the segment holding the entry's last day. */
+/* The start handle sits at the left end of the segment holding the entry's first day, the end
+   handle at the right end of the one holding its last. */
 .sidebar-calendar__bar {
 	position: relative;
 }
@@ -328,19 +329,31 @@ body.sidebar-calendar-is-moving * {
 .sidebar-calendar__bar-handle {
 	position: absolute;
 	top: 0;
-	right: 0;
 	bottom: 0;
 	width: 6px;
 	cursor: ew-resize;
 }
 
-/* For a finger: the bar's last 20 px, a little above and below it too. After the rule above, which
-   it overrides. A press that still misses it and slides sideways steps the weeks; it never closes
-   a phone's drawer. */
+.sidebar-calendar__bar-handle.is-start {
+	left: 0;
+}
+
+.sidebar-calendar__bar-handle.is-end {
+	right: 0;
+}
+
+/* For a finger: the bar's first or last 20 px, a little above and below it too. After the rule
+   above, which it overrides. A press that still misses it and slides sideways steps the weeks; it
+   never closes a phone's drawer. A segment with both handles (a one-day entry's) gives each at
+   most a third, so they never overlap and its middle still picks the entry up. */
 .is-mobile .sidebar-calendar__bar-handle {
 	top: -4px;
 	bottom: -4px;
 	width: min(20px, 50%);
+}
+
+.is-mobile .sidebar-calendar__bar:not(.is-continued-before):not(.is-continued-after) .sidebar-calendar__bar-handle {
+	width: min(20px, 33%);
 }
 
 @media (pointer: coarse) {
@@ -349,18 +362,38 @@ body.sidebar-calendar-is-moving * {
 		bottom: -4px;
 		width: min(20px, 50%);
 	}
+
+	.sidebar-calendar__bar:not(.is-continued-before):not(.is-continued-after) .sidebar-calendar__bar-handle {
+		width: min(20px, 33%);
+	}
 }
 
 .sidebar-calendar__bar:hover .sidebar-calendar__bar-handle::after {
 	content: "";
 	position: absolute;
 	top: 3px;
-	right: 2px;
 	bottom: 3px;
 	width: 2px;
 	border-radius: 1px;
 	background-color: var(--sidebar-calendar-bar-text, var(--text-on-accent));
 	opacity: 0.7;
+}
+
+.sidebar-calendar__bar:hover .sidebar-calendar__bar-handle.is-start::after {
+	left: 2px;
+}
+
+.sidebar-calendar__bar:hover .sidebar-calendar__bar-handle.is-end::after {
+	right: 2px;
+}
+
+/* On a titled bar the lines sit in the title's padding, or the first letter would hide the start's. */
+.sidebar-calendar__weeks.is-titled .sidebar-calendar__bar:hover .sidebar-calendar__bar-handle.is-start::after {
+	left: 0;
+}
+
+.sidebar-calendar__weeks.is-titled .sidebar-calendar__bar:hover .sidebar-calendar__bar-handle.is-end::after {
+	right: 0;
 }
 
 .sidebar-calendar__weeks.is-resizing,
@@ -756,6 +789,17 @@ body.sidebar-calendar-is-moving * {
 
 .sidebar-calendar__duration-preview {
 	color: var(--text-muted);
+}
+
+/* Says where the entry goes when its start changes; nothing is shown, and no room taken, otherwise. */
+.sidebar-calendar__duration-note {
+	margin-top: var(--size-2-2);
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+
+.sidebar-calendar__duration-note:empty {
+	display: none;
 }
 
 .sidebar-calendar-color {

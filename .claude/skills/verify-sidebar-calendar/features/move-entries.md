@@ -32,6 +32,6 @@ Preconditions: baseline fixtures.
 ## Gotchas
 
 - A note open in an editor is changed in the editor; read it from the editor, since the file lags by Obsidian's autosave.
-- `drag` presses at the source's center. A press on a bar's end handle resizes instead of moving.
+- `drag` presses at the source's center. A press on a bar's start or end handle changes that day instead of moving; on a one-day bar the middle between them still moves it.
 - In the one-week view the wheel moves a week, so other weeks are reachable while dragging too.
 - The release point decides the day, so a screenshot taken mid-drag (which can make the browser report a stray move) does not change the drop.

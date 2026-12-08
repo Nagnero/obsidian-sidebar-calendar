@@ -1,9 +1,10 @@
 import { App, Modal } from 'obsidian';
-import { addDays, DayKey, diffDays, parseDayKey } from '../date/dayKey';
+import { DayKey, parseDayKey } from '../date/dayKey';
 import type { CalendarStrings } from '../i18n';
 import { trapFocus } from './trapFocus';
 import type { CalendarEvent } from '../types';
 import { formatRange } from '../date/formatDay';
+import { DatesEdit, DialogDates, editDates, rangeDays } from './durationDates';
 
 /** What the duration dialog needs to know about an entry. */
 export type EntryRange = Pick<CalendarEvent, 'title' | 'start' | 'end'>;
@@ -12,9 +13,11 @@ export type EntryRange = Pick<CalendarEvent, 'title' | 'start' | 'end'>;
 const PRESETS = [1, 2, 3, 7] as const;
 
 /**
- * Asks how long an entry lasts: a number of days with − and + buttons, preset chips, or an end
- * date, kept in sync and previewed as a range. Apply or Enter in a field writes the new end;
- * Cancel or Escape closes. An unchanged end writes nothing.
+ * Asks when an entry starts and how long it lasts: a start date, a number of days with − and +
+ * buttons, preset chips, and an end date, kept in sync (see `editDates`: a new start keeps the
+ * end; the days and chips count from the start) and previewed as a range, with a word on the note
+ * the entry goes to when its start changes. Apply or Enter in a field writes the new dates; Cancel
+ * or Escape closes. Unchanged dates write nothing.
  */
 export class DurationModal extends Modal {
 	constructor(
@@ -22,7 +25,7 @@ export class DurationModal extends Modal {
 		private entry: EntryRange,
 		private t: CalendarStrings,
 		private locale: string,
-		private onSubmit: (end: DayKey) => void,
+		private onSubmit: (start: DayKey, end: DayKey) => void,
 	) {
 		super(app);
 	}
@@ -32,11 +35,13 @@ export class DurationModal extends Modal {
 
 	onOpen(): void {
 		this.releaseFocus = trapFocus(this.modalEl);
-		const { start } = this.entry;
-		const { contentEl, t } = this;
-		this.setTitle(this.entry.title);
-		/** The chosen end; null while a field holds something that is not a valid end. */
-		let end: DayKey | null = this.entry.end;
+		const { contentEl, entry, t } = this;
+		this.setTitle(entry.title);
+		let dates: DialogDates = { start: entry.start, end: entry.end };
+
+		const startRow = contentEl.createEl('label', { cls: 'sidebar-calendar__duration' });
+		startRow.createSpan({ cls: 'sidebar-calendar__duration-label', text: t.starts });
+		const startDate = startRow.createEl('input', { type: 'date', cls: 'sidebar-calendar__duration-date sidebar-calendar__duration-start' });
 
 		const daysRow = contentEl.createDiv({ cls: 'sidebar-calendar__duration' });
 		daysRow.createSpan({ cls: 'sidebar-calendar__duration-label', text: t.days });
@@ -51,54 +56,59 @@ export class DurationModal extends Modal {
 		const presetRow = contentEl.createDiv({ cls: 'sidebar-calendar__duration-presets' });
 		const presets = PRESETS.map((days) => {
 			const chip = presetRow.createEl('button', { cls: 'sidebar-calendar__duration-preset', text: t.presetDays(days) });
-			chip.addEventListener('click', () => set(addDays(start, days - 1)));
+			chip.addEventListener('click', () => edit({ days }));
 			return { days, chip };
 		});
 
 		const endRow = contentEl.createEl('label', { cls: 'sidebar-calendar__duration' });
 		endRow.createSpan({ cls: 'sidebar-calendar__duration-label', text: t.ends });
-		const date = endRow.createEl('input', { type: 'date', cls: 'sidebar-calendar__duration-date', attr: { min: start } });
+		const date = endRow.createEl('input', { type: 'date', cls: 'sidebar-calendar__duration-date sidebar-calendar__duration-end' });
 
 		const preview = contentEl.createDiv({ cls: 'sidebar-calendar__duration-preview' });
+		const moves = contentEl.createDiv({ cls: 'sidebar-calendar__duration-note' });
 		const buttons = contentEl.createDiv({ cls: 'modal-button-container' });
 		buttons.createEl('button', { text: t.cancel }).addEventListener('click', () => this.close());
 		const apply = buttons.createEl('button', { cls: 'mod-cta', text: t.apply });
 
-		/** Shows `end` everywhere except in the field being typed in, which keeps the user's text. */
-		const set = (next: DayKey | null, typedIn?: HTMLInputElement) => {
-			end = next;
-			const days = end === null ? null : diffDays(start, end) + 1;
+		/** Applies `change` and shows the dates everywhere except in the field typed in, which keeps the user's text. */
+		const edit = (change: DatesEdit, typedIn?: HTMLInputElement) => {
+			dates = editDates(dates, change);
+			const { start, end } = dates;
+			const days = rangeDays(dates);
+			if (typedIn !== startDate) startDate.value = start ?? '';
 			if (typedIn !== input) input.value = days === null ? '' : String(days);
 			if (typedIn !== date) date.value = end ?? '';
+			date.min = start ?? '';
 			minus.disabled = days === null || days <= 1;
-			plus.disabled = end === null;
-			apply.disabled = end === null;
-			for (const { days: preset, chip } of presets) chip.setAttr('aria-pressed', String(preset === days));
-			preview.setText(end === null ? t.invalidDuration : formatRange(start, end, this.locale));
+			plus.disabled = days === null;
+			apply.disabled = days === null;
+			for (const { days: preset, chip } of presets) {
+				chip.disabled = start === null;
+				chip.setAttr('aria-pressed', String(preset === days));
+			}
+			preview.setText(start === null ? t.chooseDate : end === null || days === null ? t.invalidDuration : formatRange(start, end, this.locale));
+			moves.setText(start !== null && days !== null && start !== entry.start ? t.startMoves(formatRange(start, start, this.locale)) : '');
+		};
+		/** The number of days now plus `by`, when the dates are a range and that is at least one day. */
+		const step = (by: number) => {
+			const days = rangeDays(dates);
+			if (days !== null && days + by >= 1) edit({ days: days + by });
 		};
 
-		input.addEventListener('input', () => {
-			const days = Number(input.value);
-			set(input.value !== '' && Number.isInteger(days) && days >= 1 ? addDays(start, days - 1) : null, input);
-		});
-		date.addEventListener('input', () => {
-			const day = parseDayKey(date.value);
-			set(day !== null && day >= start ? day : null, date);
-		});
-		minus.addEventListener('click', () => {
-			if (end !== null && end > start) set(addDays(end, -1));
-		});
-		plus.addEventListener('click', () => {
-			if (end !== null) set(addDays(end, 1));
-		});
+		startDate.addEventListener('input', () => edit({ start: parseDayKey(startDate.value) }, startDate));
+		input.addEventListener('input', () => edit({ days: input.value === '' ? null : Number(input.value) }, input));
+		date.addEventListener('input', () => edit({ end: parseDayKey(date.value) }, date));
+		minus.addEventListener('click', () => step(-1));
+		plus.addEventListener('click', () => step(1));
 
 		const submit = () => {
-			if (end === null) return;
+			const { start, end } = dates;
+			if (start === null || end === null || rangeDays(dates) === null) return;
 			this.close();
-			if (end !== this.entry.end) this.onSubmit(end);
+			if (start !== entry.start || end !== entry.end) this.onSubmit(start, end);
 		};
 		apply.addEventListener('click', submit);
-		for (const field of [input, date]) {
+		for (const field of [startDate, input, date]) {
 			field.addEventListener('keydown', (evt) => {
 				// Enter also confirms a Korean or Japanese IME composition; only a plain Enter applies.
 				if (evt.key !== 'Enter' || evt.isComposing) return;
@@ -107,9 +117,13 @@ export class DurationModal extends Modal {
 			});
 		}
 
-		set(end);
-		input.focus();
-		input.select();
+		edit({ start: entry.start });
+		// Obsidian focuses a dialog's first control once `onOpen` returns, here the start date, where
+		// typed digits would change the year; the number of days stays the field typed in first.
+		queueMicrotask(() => {
+			input.focus();
+			input.select();
+		});
 	}
 
 	onClose(): void {

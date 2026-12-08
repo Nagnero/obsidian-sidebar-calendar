@@ -101,7 +101,7 @@ export class CalendarView extends ItemView {
 		this.plugin = plugin;
 		this.drag = createDayDrag({
 			onSelect: (start, end) => void this.plugin.promptEntry(start, end, this),
-			onResize: (event, end) => void this.plugin.setEntryEnd(event, end),
+			onResize: (event, start, end) => void this.plugin.changeEntryDates(event, start, end, this),
 			onMove: (event, start) => void this.plugin.moveEntry(event, start, this),
 			describe: (start, end) => formatRange(start, end, this.plugin.dateLocale()),
 			onEdge: (direction) => this.slideWeeks(direction),

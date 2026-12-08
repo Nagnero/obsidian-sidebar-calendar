@@ -568,6 +568,28 @@ test('folder set: daily notes left at the root when it was set are warned about,
 	assert.deepEqual(old.notes.issues(), [], 'notes filed in another folder never count');
 });
 
+test('folder set, format with folders: daily notes left where the format put them under the root or the location for new notes are guarded', async () => {
+	// g3-gate: with `YYYY/MM/YYYY-MM-DD` the core plugin put notes at `2026/12/2026-12-16.md` while the
+	// option was empty; once it was set, that note's day got a second note in the folder.
+	const files = {
+		'Daily/2026/12/2026-12-07.md': '# Work\n',
+		'2026/12/2026-12-16.md': '# Work\n- [ ] Added on another day\n',
+		'Inbox/2026/12/2026-12-17.md': '# Work\n',
+		'2026-12-18.md': '# Work\n',
+		'Projects/Q4/2026-12-19.md': '# Work\n',
+		'2026/12/meeting 2026-12-20.md': '# Work\n',
+	};
+	const { notes, log } = setup({ files, daily: { folder: 'Daily', format: 'YYYY/MM/YYYY-MM-DD' }, newFileFolder: 'Inbox' }, '', ['Work']);
+	assert.deepEqual(notes.issues(), [{ kind: 'notes-outside', folder: 'Daily', places: ['', '2026/12', 'Inbox/2026/12'], count: 3 }]);
+	await assert.rejects(notes.noteFor('2026-12-16'), /^Error: 2026\/12\/2026-12-16\.md seems to be the daily note of 2026-12-16/);
+	await assert.rejects(notes.noteFor('2026-12-17'), /Inbox\/2026\/12\/2026-12-17\.md/);
+	await assert.rejects(notes.noteFor('2026-12-18'), /2026-12-18\.md/, 'a note directly in the root still counts');
+	assert.equal((await notes.noteFor('2026-12-19'))?.path, 'Daily/2026/12/2026-12-19.md', 'not where the format puts notes');
+	assert.equal((await notes.noteFor('2026-12-20'))?.path, 'Daily/2026/12/2026-12-20.md', 'not named by the format');
+	assert.deepEqual(log.filter((line) => line.startsWith('create')), ['create Daily/2026/12/2026-12-19.md', 'create Daily/2026/12/2026-12-20.md']);
+	assert.equal(notes.find('2026-12-07')?.path, 'Daily/2026/12/2026-12-07.md', 'the notes in the folder are read as before');
+});
+
 test('all() lists every daily note the format recognizes, and none with the core plugin off', () => {
 	const { notes } = setup({ files: { 'Daily/2026-10-15.md': '', 'Daily/2026/2026-10-16.md': '', 'Daily/Ideas.md': '', 'Other/2026-10-17.md': '' }, daily: { folder: 'Daily' } });
 	assert.deepEqual(notes.all().map((f) => f.path).sort(), ['Daily/2026-10-15.md', 'Daily/2026/2026-10-16.md']);

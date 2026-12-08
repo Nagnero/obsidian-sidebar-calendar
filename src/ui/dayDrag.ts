@@ -13,8 +13,11 @@ const EDGE_STEP_MS = 600;
 export interface DayDragHandlers {
 	/** A range of days was dragged across, or one day double-clicked outside its bars (or held, on touch). */
 	onSelect: (start: DayKey, end: DayKey) => void;
-	/** An entry's end handle was dragged to another day. `end` is never before the entry's start. */
-	onResize: (event: CalendarEvent, end: DayKey) => void;
+	/**
+	 * An entry's start or end handle was dragged to another day: the entry is to run from `start`
+	 * to `end`, one of which is its own, and `start` is never after `end`.
+	 */
+	onResize: (event: CalendarEvent, start: DayKey, end: DayKey) => void;
 	/** An entry was dragged so that it starts on `start`, a day other than its own. */
 	onMove: (event: CalendarEvent, start: DayKey) => void;
 	/** Text for the range an entry would cover, shown on the drag preview. */
@@ -31,7 +34,7 @@ export interface DayDragHandlers {
 	onSwipe: (direction: -1 | 1) => void;
 	/** A drag began. */
 	onBegin: () => void;
-	/** The drag left where it was pressed: a move shows its preview, a range or an end left its day. */
+	/** The drag left where it was pressed: a move shows its preview, a range or a handle left its day. */
 	onSpread: () => void;
 	/**
 	 * A drag ended; `acted` is false when it was cancelled or changed nothing. `dropDay` is the day
@@ -46,7 +49,8 @@ export interface DayDrag {
 	 * progress carries on into a newly shown month.
 	 */
 	attach: (weeksEl: HTMLElement) => void;
-	startResize: (event: CalendarEvent, evt: PointerEvent) => void;
+	/** Starts dragging the entry's first day (`start`, the handle at a bar's left end) or its last. */
+	startResize: (event: CalendarEvent, evt: PointerEvent, edge: Edge) => void;
 	/**
 	 * Starts moving an entry from a press on its bar or its row in the day list. On touch the press
 	 * must be held still for `holdMs` first, and a hold released without moving calls `onMenu`
@@ -58,11 +62,25 @@ export interface DayDrag {
 	cancel: () => void;
 }
 
-/** A press on a day that may become a range, or a press on an entry's end handle. */
+/** Which end of an entry a handle drags: its first day or its last. */
+export type Edge = 'start' | 'end';
+
+/** The card that follows the pointer with an entry's title and the days it would cover. */
+interface Card {
+	color: string;
+	/** The text color that reads on `color`; see `barTextColor`. */
+	text: string;
+	preview: HTMLElement | null;
+}
+
+/** A press on a day that may become a range, or a press on one of an entry's handles. */
 type Drag =
 	| { kind: 'select'; anchor: DayKey; current: DayKey }
-	/** `from` is where the handle was pressed, for a flick off it that is a swipe. */
-	| { kind: 'resize'; event: CalendarEvent; current: DayKey; from: { x: number; y: number } }
+	/**
+	 * `current` is the day the dragged `edge` is on. `from` is where the handle was pressed, for a
+	 * flick off it that is a swipe, and for the card, shown once the pointer leaves it.
+	 */
+	| ({ kind: 'resize'; edge: Edge; event: CalendarEvent; current: DayKey; from: { x: number; y: number } } & Card)
 	/**
 	 * `anchor` is the day pressed, which lands on `current`; null while off the grid. `moved` is set
 	 * once the press has travelled far enough to be a move. `preview` is the card at the pointer,
@@ -71,19 +89,18 @@ type Drag =
 	 * grow under that point when the drag spreads, and a day that slid under a pointer that has not
 	 * moved since is not one the user chose, so it counts only once the pointer moves on.
 	 */
-	| {
+	| ({
 			kind: 'move';
 			event: CalendarEvent;
 			anchor: DayKey;
 			current: DayKey | null;
 			from: { x: number; y: number };
-			color: string;
-			/** The text color that reads on `color`; see `barTextColor`. */
-			text: string;
 			moved: boolean;
-			preview: HTMLElement | null;
 			stillAt: { x: number; y: number } | null;
-	  };
+	  } & Card);
+
+/** A drag that shows a card. */
+type CardDrag = Extract<Drag, { kind: 'move' | 'resize' }>;
 
 /**
  * A drag driven by a finger or pen: only `pointerId` moves it, `source` holds pointer capture and
@@ -99,7 +116,8 @@ interface TouchDrag {
  * Drags over the month grid's days, across weeks too. Pressing on a day and releasing on another
  * selects that range; double-clicking a day selects just that day; a press and release on the
  * same day is left alone so the day's own click handler runs. `startResize`, called from a bar's
- * end handle, drags the entry's end to the day under the pointer instead. `startMove`, from a bar
+ * start or end handle, drags the entry's first or last day to the day under the pointer instead,
+ * never past its other end, and shows its new days on a card. `startMove`, from a bar
  * or a day-list row, drags the whole entry; a release off the grid or on its own place does
  * nothing, so the press stays a click. Escape cancels any of them. One instance lives as long as
  * the view, so a drag survives the re-render that shows another month.
@@ -107,7 +125,7 @@ interface TouchDrag {
  * Touch keeps taps and swipes for the browser: a day or entry becomes draggable only after a
  * still hold, which buzzes and lifts the entry into a card above the finger, and then the page
  * stops scrolling under the finger until it lifts. Holding a day and lifting selects that day;
- * holding an entry and lifting opens its menu. End handles drag at once. A finger lifted while
+ * holding an entry and lifting opens its menu. Handles drag at once. A finger lifted while
  * still flicking puts nothing down, so a hold that turns into a scroll never moves or adds
  * anything. A swipe across the weeks before the hold fires steps a week (`onSwipe`); the weeks
  * are marked so Obsidian does not take it for the drawer's own swipe. The mouse path is unchanged.
@@ -147,7 +165,9 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 			case 'select':
 				return ordered(d.anchor, d.current);
 			case 'resize':
-				return [d.event.start, d.current < d.event.start ? d.event.start : d.current];
+				return d.edge === 'end'
+					? [d.event.start, d.current < d.event.start ? d.event.start : d.current]
+					: [d.current > d.event.end ? d.event.end : d.current, d.event.end];
 			case 'move': {
 				if (d.current === null) return null;
 				const start = addDays(d.event.start, diffDays(d.anchor, d.current));
@@ -176,7 +196,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 	const sources = (event: CalendarEvent) =>
 		doc.querySelectorAll<HTMLElement>(`.sidebar-calendar [data-event="${CSS.escape(event.id)}"]`);
 
-	const showPreview = (d: Extract<Drag, { kind: 'move' }>) => {
+	const showPreview = (d: CardDrag) => {
 		const card = doc.body.createDiv({ cls: 'sidebar-calendar__drag-preview' });
 		// Above a finger, which would cover a card beside it; see `updatePreview`.
 		card.toggleClass('is-touch', touch !== null);
@@ -185,15 +205,16 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		card.createDiv({ cls: 'sidebar-calendar__drag-preview-title', text: d.event.title });
 		card.createDiv({ cls: 'sidebar-calendar__drag-preview-range' });
 		d.preview = card;
-		doc.body.addClass('sidebar-calendar-is-moving');
+		// A handle keeps its own cursor (`is-resizing`).
+		if (d.kind === 'move') doc.body.addClass('sidebar-calendar-is-moving');
 	};
 
-	const updatePreview = (d: Extract<Drag, { kind: 'move' }>, evt: { clientX: number; clientY: number }) => {
+	const updatePreview = (d: CardDrag, evt: { clientX: number; clientY: number }) => {
 		if (!d.preview) return;
 		d.preview.setCssStyles({ left: `${evt.clientX}px`, top: `${evt.clientY}px` });
 		const target = range(d);
 		// Faded over no day, once it is on its way: a card just picked up from the list is not.
-		d.preview.toggleClass('is-off-grid', target === null && d.moved);
+		d.preview.toggleClass('is-off-grid', target === null && d.kind === 'move' && d.moved);
 		d.preview.find('.sidebar-calendar__drag-preview-range')?.setText(target ? handlers.describe(...target) : '');
 		if (touch) {
 			// Centred over the finger, and kept inside the window.
@@ -207,8 +228,9 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 	};
 
 	const hidePreview = (d: Drag) => {
-		if (d.kind !== 'move' || !d.preview) return;
+		if (d.kind === 'select' || !d.preview) return;
 		d.preview.remove();
+		if (d.kind !== 'move') return;
 		sources(d.event).forEach((el) => el.removeClass('is-drag-source'));
 		doc.body.removeClass('sidebar-calendar-is-moving');
 	};
@@ -280,16 +302,19 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 			return;
 		}
 		const day = dayAt(evt);
+		const changed = day !== null && day !== drag.current;
+		if (changed) {
+			drag.current = day;
+			highlight();
+		}
+		if (drag.kind === 'resize') {
+			// The card shows once the pointer leaves the handle, so a click on it flashes nothing.
+			if (!drag.preview && Math.hypot(evt.clientX - drag.from.x, evt.clientY - drag.from.y) >= slop()) showPreview(drag);
+			updatePreview(drag, evt);
+		}
 		// Off the grid, the drag has left the pressed day: in the one-week view the weeks it may be
 		// headed for must open before the edge band below the one row starts sliding it away.
-		if (day === null) {
-			spread();
-			return;
-		}
-		if (day === drag.current) return;
-		drag.current = day;
-		highlight();
-		spread();
+		if (day === null || changed) spread();
 	};
 
 	/** Puts a move's target on the day under the pointer and its preview card at the pointer. */
@@ -386,8 +411,8 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		if (act) swallowNextClick();
 		handlers.onEnd(act !== null, dropDay);
 		act?.();
-		// An end handle drags at once, so a swipe across the weeks may start on one: flicked
-		// sideways, it steps the weeks as anywhere else.
+		// A handle drags at once, so a swipe across the weeks may start on one: flicked sideways, it
+		// steps the weeks as anywhere else.
 		const step = flung && up && done.kind === 'resize' ? swipeStep(done.from, { x: up.clientX, y: up.clientY }) : 0;
 		if (step !== 0) handlers.onSwipe(step);
 	};
@@ -401,8 +426,8 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 				return moved && moved[0] !== done.event.start ? () => handlers.onMove(done.event, moved[0]) : null;
 			}
 			case 'resize': {
-				const [, end] = range(done) ?? [done.event.start, done.event.end];
-				return end !== done.event.end ? () => handlers.onResize(done.event, end) : null;
+				const [start, end] = range(done) ?? [done.event.start, done.event.end];
+				return start !== done.event.start || end !== done.event.end ? () => handlers.onResize(done.event, start, end) : null;
 			}
 			case 'select':
 				return done.anchor !== done.current ? () => handlers.onSelect(...ordered(done.anchor, done.current)) : null;
@@ -411,6 +436,8 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 
 	const start = (next: Drag, held: TouchDrag | null = null) => {
 		cancelPress();
+		// A mouse released outside the window never sent its release; that drag ends here, with its card.
+		if (drag) finish(null);
 		drag = next;
 		touch = held;
 		samples = [];
@@ -560,15 +587,29 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 			// The grid under a still pointer changed, so read the day under it again.
 			if (drag && pointer) onMove(pointer);
 		},
-		startResize: (event, evt) => {
+		startResize: (event, evt, edge) => {
 			if (evt.button !== 0) return;
-			// Keeps the grid's own pointerdown from starting a range select as well.
+			// Keeps the grid's own pointerdown, and the bar's, from starting a range select or a move as well.
 			evt.stopPropagation();
 			evt.preventDefault();
-			// The handle that was pressed; it keeps the finger's events while the end is dragged.
+			// The handle that was pressed; it keeps the finger's events while the day is dragged.
 			const source = evt.currentTarget as HTMLElement;
+			// The bar the handle is on carries the entry's colors.
+			const style = source.parentElement?.style;
 			const held = evt.pointerType === 'mouse' ? null : { pointerId: evt.pointerId, source, onHold: null };
-			start({ kind: 'resize', event, current: event.end, from: { x: evt.clientX, y: evt.clientY } }, held);
+			start(
+				{
+					kind: 'resize',
+					edge,
+					event,
+					current: edge === 'end' ? event.end : event.start,
+					from: { x: evt.clientX, y: evt.clientY },
+					color: style?.getPropertyValue('--sidebar-calendar-bar-color') ?? '',
+					text: style?.getPropertyValue('--sidebar-calendar-bar-text') ?? '',
+					preview: null,
+				},
+				held,
+			);
 		},
 		startMove: (event, evt, onMenu, holdMs = LONG_PRESS_MS) => {
 			if (evt.button !== 0) return;
