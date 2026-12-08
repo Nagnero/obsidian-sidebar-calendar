@@ -131,9 +131,12 @@ export class FakeElement {
 	addEventListener(type: string, fn: (evt: unknown) => void): void {
 		(this.listeners[type] ??= []).push(fn);
 	}
+	/** As in a browser, the element's own `focus` listeners hear only of a focus it did not have. */
 	focus(): void {
+		const had = this.doc.activeElement === this;
 		this.doc.activeElement = this;
 		for (const fn of this.doc.focusin) fn({ target: this });
+		if (!had) for (const fn of this.listeners.focus ?? []) fn({ target: this });
 	}
 	select(): void {
 		this.selected = true;

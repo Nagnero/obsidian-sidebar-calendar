@@ -8,7 +8,8 @@ import type { FakeElement } from './obsidian-mock';
  * leaves it, but not on a pause or a click on that same part; setting the value or a bound builds
  * the parts anew, which forgets everything, the focused part kept. The value is empty while a
  * part is, or when the parts make no real day. Digits and clicks go through the field's own
- * `keydown` and `pointerdown` listeners first, and each digit sends `input`.
+ * `keydown` and `pointerdown` listeners first, and each digit sends `input`. Another element of
+ * the document taking the focus is the focus leaving the field.
  */
 export function chromeDateField(el: FakeElement) {
 	type Parts = [number | null, number | null, number | null];
@@ -43,8 +44,17 @@ export function chromeDateField(el: FakeElement) {
 			buffer = '';
 		},
 	});
+	el.doc.addEventListener('focusin', ({ target }) => {
+		if (target !== el) buffer = '';
+	});
 	const send = (type: string, evt: object) => el.listeners[type]?.forEach((fn) => fn(evt));
 	return {
+		/** The focus coming to part `part` from another control, as Tab or Shift+Tab bring it. */
+		enter(part: number) {
+			el.focus();
+			buffer = '';
+			at = part;
+		},
 		/** A click on part `part` (0 year, 1 month, 2 day) at `timeStamp` ms. */
 		click(part: number, timeStamp = 0) {
 			send('pointerdown', { timeStamp });

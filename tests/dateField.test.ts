@@ -59,12 +59,115 @@ test('S1, by mouse: "19" typed into the year of Starts, then a click back on the
 	assert.deepEqual(written, [], 'the dates are the entry\'s own again: nothing to write');
 });
 
-test('S1, by keyboard: "19", a pause to read the refusal, then "2026" typed in the same part, gives 2026', () => {
+/** Milliseconds between digits: a fast typist, a steady one, and slower than a second, where g6-final S2 lost every year. */
+const PACES = [100, 500, 1100, 1500, 3000];
+
+/** Each digit of `digits` typed into `field` `gap` ms after the one before, the first at `from`. */
+function typeAtPace(field: ReturnType<typeof chromeDateField>, digits: string, from: number, gap: number) {
+	[...digits].forEach((digit, i) => field.type(digit, from + gap * i));
+}
+
+test('S1, by keyboard: "19", Enter (refused), then "2026" at any pace gives 2026', () => {
+	for (const gap of PACES) {
+		const { starts, startsField, enter, written } = changeDates();
+		startsField.click(YEAR, 0);
+		startsField.type('19', 100);
+		enter(starts);
+		assert.deepEqual(written, [], 'refused');
+		typeAtPace(startsField, '2026', 200, gap);
+		assert.equal(starts.value, '2026-12-20', `${gap} ms between digits`);
+	}
+});
+
+test('S1, by keyboard: "19", Tab away and Shift+Tab back to the year, then "2026" at any pace gives 2026', () => {
+	for (const gap of PACES) {
+		const { starts, startsField, ends } = changeDates();
+		startsField.click(YEAR, 0);
+		startsField.type('19', 100);
+		ends.focus();
+		startsField.enter(YEAR);
+		typeAtPace(startsField, '2026', 200, gap);
+		assert.equal(starts.value, '2026-12-20', `${gap} ms between digits`);
+	}
+});
+
+test('S1 at any pace: after a refused "19", a click back on the year and "2026" gives 2026 in Starts, Ends and Move to date', () => {
+	for (const gap of PACES) {
+		const { starts, startsField, ends, endsField, enter, written } = changeDates();
+		for (const [el, field] of [[starts, startsField], [ends, endsField]] as const) {
+			field.click(YEAR, 0);
+			field.type('19', 100);
+			field.click(YEAR, 1000);
+			typeAtPace(field, '2026', 1100, gap);
+			assert.equal(el.value, '2026-12-20', `${el.cls}, ${gap} ms between digits`);
+		}
+		enter(ends);
+		assert.deepEqual(written, [], 'the dates are the entry\'s own again');
+		const move = moveToDate();
+		move.field.click(YEAR, 0);
+		move.field.type('19', 100);
+		move.field.click(YEAR, 1000);
+		typeAtPace(move.field, '2027', 1100, gap);
+		assert.equal(move.date.value, '2027-12-20', `Move to date, ${gap} ms between digits`);
+		move.enter();
+		assert.deepEqual(move.written, ['2027-12-20']);
+	}
+});
+
+test('S2: a first year typed a digit at a time stays that year at any pace, in Starts, Ends and Move to date', () => {
+	// g6-final S2: every partial year is refused, so a restart after a pause of a second kept only the last digit.
+	for (const gap of PACES) {
+		const { starts, startsField, ends, endsField, enter, written } = changeDates();
+		startsField.click(YEAR, 0);
+		typeAtPace(startsField, '2025', 100, gap);
+		assert.equal(starts.value, '2025-12-20', `Starts, ${gap} ms between digits`);
+		endsField.click(YEAR, 20000);
+		typeAtPace(endsField, '2027', 20100, gap);
+		assert.equal(ends.value, '2027-12-20', `Ends, ${gap} ms between digits`);
+		enter(ends);
+		assert.deepEqual(written, ['2025-12-20..2027-12-20']);
+		const move = moveToDate();
+		move.field.click(YEAR, 0);
+		typeAtPace(move.field, '2027', 100, gap);
+		assert.equal(move.date.value, '2027-12-20', `Move to date, ${gap} ms between digits`);
+		move.enter();
+		assert.deepEqual(move.written, ['2027-12-20']);
+	}
+});
+
+test('S2: "20", a pause to think, then "27" gives 2027', () => {
 	const { starts, startsField } = changeDates();
 	startsField.click(YEAR, 0);
+	startsField.type('20', 300);
+	startsField.type('27', 3300);
+	assert.equal(starts.value, '2027-12-20');
+	const move = moveToDate();
+	move.field.click(YEAR, 0);
+	move.field.type('20', 300);
+	move.field.type('27', 3300);
+	assert.equal(move.date.value, '2027-12-20');
+});
+
+test('S2: a partial year is refused at any pace, and Enter between its digits writes nothing', () => {
+	for (const gap of PACES) {
+		const move = moveToDate();
+		move.field.click(YEAR, 0);
+		[...'2027'].forEach((digit, i) => {
+			move.field.type(digit, 100 + gap * i);
+			if (i < 3) move.enter();
+		});
+		assert.deepEqual(move.written, [], `${gap} ms between digits`);
+	}
+});
+
+test('time alone starts nothing over: "19", a long pause, then "2026" runs on in the year as Chrome has it, shown before anything is written', () => {
+	const { starts, startsField, preview, written } = changeDates();
+	startsField.click(YEAR, 0);
 	startsField.type('19', 100);
-	startsField.type('2026', 2600);
-	assert.equal(starts.value, '2026-12-20');
+	typeAtPace(startsField, '2026', 5000, 1500);
+	assert.equal(starts.value, '1920-02-06');
+	assert.match(preview.text, /1920/);
+	assert.deepEqual(written, []);
 });
 
 test('S1 in Move to date…: the same click back and "2026" gives 2026', () => {

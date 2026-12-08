@@ -77,3 +77,11 @@ test('one day: a ~ end that is no day on the calendar is refused; for a dragged 
 	assert.equal(refuseTitle(CALENDAR_STRINGS.en, '2026-12-20', '2026-12-22')('송년회 ~02-30'), null);
 	assert.deepEqual(added('송년회 ~02-30', '2026-12-20', '2026-12-22'), [{ title: '송년회 ~02-30', end: '2026-12-22' }]);
 });
+
+test('on Dec 20 2027 a title ending in ~02-29 is taken as Feb 29 2028, as ~01-05 is Jan 5 2028', () => {
+	// g6-final L1: the leap day after the rollover was refused as no day on the calendar.
+	const refuse = refuseTitle(CALENDAR_STRINGS.en, '2027-12-20', '2027-12-20');
+	assert.equal(refuse('Ski trip ~01-05'), null);
+	assert.equal(refuse('Leap party ~02-29'), null);
+	assert.equal(refuseTitle(CALENDAR_STRINGS.en, '2026-12-20', '2026-12-20')('Leap party ~02-29'), CALENDAR_STRINGS.en.titleEndNoDay);
+});

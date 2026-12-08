@@ -127,10 +127,61 @@ test('a backwards range keeps the entry as one day; a ~ date that is no day stay
 	assert.equal(one('- 회의 ~2026-10-19').title, '회의');
 });
 
-test('changing the dates of an entry whose title ends in a ~ date that is no day puts a real end in its place', () => {
-	const text = '# 업무\n- 송년회 ~02-30\n';
-	const changed = setEntryEnd(text, DAY, RULES, 1, '2026-10-22');
-	assert.equal(changed, '# 업무\n- 송년회 ~10-22\n');
+test('every edit of an entry whose title ends in a ~ date that is no day keeps that text; a new end goes after it', () => {
+	// g6-final S1: a move dropped the "~02-30" the title showed, and a new end replaced it.
+	const text = '# 업무\n- [ ] 송년회 ~02-30\n# 개인\n';
+	const moved = takeEntry(text, DAY, RULES, 1, '2026-10-22');
+	assert.deepEqual(moved?.block.lines, ['- [ ] 송년회 ~02-30'], 'a move');
+	const ended = setEntryEnd(text, DAY, RULES, 1, '2026-10-22');
+	assert.equal(ended, '# 업무\n- [ ] 송년회 ~02-30 ~10-22\n# 개인\n', 'a new end, by the end handle or Change dates');
+	assert.deepEqual(parse(ended ?? '').map((e) => [e.title, e.end]), [['송년회 ~02-30', '2026-10-22']]);
+	const started = takeEntry(text, DAY, RULES, 1, '2026-10-18', [], 6, DAY);
+	assert.deepEqual(started?.block.lines, ['- [ ] 송년회 ~02-30 ~10-20'], 'a new start, by the start handle or Change dates');
+	const startedText = `# 업무\n${started?.block.lines[0]}\n`;
+	assert.deepEqual(parse(startedText, '2026-10-18').map((e) => [e.title, e.end]), [['송년회 ~02-30', DAY]]);
+	const back = takeEntry(startedText, '2026-10-18', RULES, 1, DAY, [], 6, DAY);
+	assert.deepEqual(back?.block.lines, ['- [ ] 송년회 ~02-30'], 'one day again: only the real end goes');
+	assert.equal(setEntryTask(text, DAY, RULES, 1, true), '# 업무\n- [x] 송년회 ~02-30\n# 개인\n', 'checked off');
+	assert.match(changeEntryKind(text, DAY, RULES, 1, '개인', [], 6, 2) ?? '', /# 개인\n- \[ \] 송년회 ~02-30\n/, 'another category');
+});
+
+test('text that only looks like a short date stays in the title through a move or a new end, before parentheses too', () => {
+	for (const line of ['- [ ] Budget ~30-40', '- [ ] 회의 ~13-45 (본사)']) {
+		const text = `# 업무\n${line}\n`;
+		assert.deepEqual(takeEntry(text, DAY, RULES, 1, '2026-10-22')?.block.lines, [line]);
+		const ended = setEntryEnd(text, DAY, RULES, 1, '2026-10-22');
+		assert.deepEqual(parse(ended ?? '').map((e) => [e.title, e.end]), [[one(line).title, '2026-10-22']], line);
+	}
+});
+
+test('a ~02-29 kept as title text stays title text where a move takes it, though a Feb 29 is ahead of the new day', () => {
+	// Found fixing g6-final S1: Oct 2026 has no Feb 29 in the year ahead, Mar 2027 has, so the moved line ran a year.
+	const text = '# 업무\n- 윤일 파티 ~02-29\n';
+	assert.equal(one('- 윤일 파티 ~02-29').title, '윤일 파티 ~02-29');
+	const readOn = (line: string | undefined, day: string) => parse(`# 업무\n${line}\n`, day).map((e) => [e.title, e.end]);
+	const moved = takeEntry(text, DAY, RULES, 1, '2027-03-01');
+	assert.deepEqual(moved?.block.lines, ['- 윤일 파티 ~02-29 ~03-01']);
+	assert.deepEqual(readOn(moved?.block.lines[0], '2027-03-01'), [['윤일 파티 ~02-29', '2027-03-01']]);
+	const longer = takeEntry(text, DAY, RULES, 1, '2027-03-01', [], 6, '2027-03-03');
+	assert.deepEqual(readOn(longer?.block.lines[0], '2027-03-01'), [['윤일 파티 ~02-29', '2027-03-03']]);
+	const paren = takeEntry('# 업무\n- 윤일 파티 ~02-29 (본사)\n', DAY, RULES, 1, '2027-03-01');
+	assert.deepEqual(readOn(paren?.block.lines[0], '2027-03-01'), [['윤일 파티 ~02-29 (본사)', '2027-03-01']]);
+	const back = takeEntry(`# 업무\n${moved?.block.lines[0]}\n`, '2027-03-01', RULES, 1, DAY);
+	assert.deepEqual(back?.block.lines, ['- 윤일 파티 ~02-29'], 'back where it names no day, the written end goes');
+});
+
+test('an item that is nothing but a ~ date that is no day is an entry with that title, as it shows', () => {
+	// g6-final L2: it was no entry in 0.3.0; it now shows, as the same text after a title does.
+	assert.deepEqual(parse('# 업무\n- [ ] ~02-30\n').map((e) => e.title), ['~02-30']);
+});
+
+test('~02-29 after the year-end rollover is the next February 29th when that year has one', () => {
+	// g6-final L1: Feb 29 was looked for in the start's year, found to be no day, and the token kept as text.
+	assert.equal(one('- 윤일 파티 ~02-29', '2027-12-20').end, '2028-02-29');
+	assert.equal(one('- 윤일 파티 ~02-29', '2027-12-20').title, '윤일 파티');
+	assert.equal(one('- 윤일 파티 ~02-29', '2028-01-10').end, '2028-02-29');
+	assert.equal(one('- 윤일 파티 ~02-29', '2026-12-20').title, '윤일 파티 ~02-29', 'Feb 2027 has no 29th');
+	assert.equal(one('- 스키 ~01-05', '2027-12-20').end, '2028-01-05');
 });
 
 test('parentheses are title text, and a range just before trailing parentheses still counts', () => {

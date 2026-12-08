@@ -267,7 +267,7 @@ export function takeEntry(
 		dropEmptySubheading(lines, breaks, line, rules.hiddenSubheading, subheadingLevel);
 	}
 	// An entry keeping its days keeps its range as written.
-	if (to !== day || until !== entry.end) taken[0] = withRange(taken[0] ?? '', to, until);
+	if (to !== day || until !== entry.end) taken[0] = withRange(taken[0] ?? '', day, to, until);
 	return { text: joinLines(lines, breaks), block: { lines: taken, kind: entry.kind, onCalendar: entry.onCalendar } };
 }
 
@@ -328,20 +328,31 @@ export function setEntryEnd(text: string, day: DayKey, rules: ScheduleRules, lin
 	if (!parseSchedule(text, day, rules).some((entry) => entry.line === line)) return null;
 	// Odd indexes hold the line breaks, so every other line keeps its own.
 	const parts = text.split(/(\r?\n)/);
-	parts[2 * line] = withRange(parts[2 * line] ?? '', day, end);
+	parts[2 * line] = withRange(parts[2 * line] ?? '', day, day, end);
 	return parts.join('');
 }
 
 /**
- * An entry's `line` with its range token rewritten for an entry from `start` to `end`. A token
- * just before trailing parentheses is rewritten in place.
+ * An entry's `line`, read on `day`, with its range token rewritten for an entry from `start` to
+ * `end`. A token just before trailing parentheses is rewritten in place. A `~` date that names no
+ * day, such as `~02-30` or `~30-40`, is part of the title (see `parseItem`) and stays: the new
+ * token, if any, goes after it.
  */
-function withRange(line: string, start: DayKey, end: DayKey): string {
+function withRange(line: string, day: DayKey, start: DayKey, end: DayKey): string {
 	const body = line.trimEnd();
-	const paren = RANGE_RE.test(body) ? null : PAREN_RE.exec(body);
-	const tail = paren && RANGE_RE.test(body.slice(0, paren.index)) ? paren[0] : '';
-	const head = body.slice(0, body.length - tail.length).replace(RANGE_RE, '');
-	return head + rangeToken(start, end) + tail + line.slice(body.length);
+	const token = (text: string) => {
+		const range = RANGE_RE.exec(text);
+		return range && namedEnd(range, day) !== null ? range : null;
+	};
+	const paren = token(body) ? null : PAREN_RE.exec(body);
+	const tail = paren && token(body.slice(0, paren.index)) ? paren[0] : '';
+	const rest = body.slice(0, body.length - tail.length);
+	const found = token(rest);
+	const head = found ? rest.slice(0, found.index) : rest;
+	// `~02-29` names no day from a start with no Feb 29 in the year ahead, but may from a new start:
+	// a one-day end written after it keeps it title text there.
+	const range = rangeToken(start, end) || (titleEnd(head + tail, start)?.end ? ` ~${end.slice(5)}` : '');
+	return head + range + tail + line.slice(body.length);
 }
 
 /**
@@ -509,13 +520,17 @@ function resolveEnd(match: RegExpExecArray, start: DayKey): DayKey {
 	return end !== null && end >= start ? end : start;
 }
 
-/** The date a `~…` token names, or null when it is no real date; `~MM-DD` is the first such day from `start`. */
+/**
+ * The date a `~…` token names, or null when it is no real date. `~MM-DD` is in `start`'s year, or
+ * the next when it comes before `start` in the year. The year is chosen before the day is checked:
+ * `~02-29` from a December is the next February's 29th, a day in a leap year.
+ */
 function namedEnd(match: RegExpExecArray, start: DayKey): DayKey | null {
-	const [, y, m, d, shortM, shortD] = match;
+	const [, y, m, d, shortM = '', shortD = ''] = match;
 	if (y !== undefined) return dayKey(Number(y), Number(m), Number(d));
 	const { year } = yearMonth(start);
-	const end = dayKey(year, Number(shortM), Number(shortD));
-	return end !== null && end < start ? dayKey(year + 1, Number(shortM), Number(shortD)) : end;
+	const before = `${shortM.padStart(2, '0')}-${shortD.padStart(2, '0')}` < start.slice(5);
+	return dayKey(before ? year + 1 : year, Number(shortM), Number(shortD));
 }
 
 /**

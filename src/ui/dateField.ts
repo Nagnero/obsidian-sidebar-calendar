@@ -7,27 +7,29 @@
  */
 export const DATE_FIELD_MAX = '9999-12-31';
 
-/** A digit typed into a refused date this long after the one before starts its part over. */
-export const RETYPE_PAUSE_MS = 1000;
-
 /**
  * Lets a part of a date `field` be typed again from its first digit when the user comes back to it.
  * Chrome's date field collects up to four digits in its year part until the focus leaves that part,
  * through any pause and a click on the same part: after "19" typed there meaning the day (0019,
  * refused), a click back on the year and "2026" made 1920, and put 02 and 06 into the month and
- * day, a date the dialog took. So the first digit typed after a click on the field, or after a
- * pause, while its date is `refused`, first clears what its parts have collected, as moving to
- * another part does. A date typed in one go, a part at a time or whole, runs on as before.
+ * day, a date the dialog took. So while its date is `refused`, the first digit typed after a click
+ * on the field, after the focus comes back to it, or after an Enter the dialog refused, first clears
+ * what its parts have collected, as moving to another part does. Time alone restarts nothing: every
+ * year short of four digits is refused, so a restart after a pause kept a year typed slowly from
+ * ever getting past one digit.
  */
 export function retypeOnReturn(field: HTMLInputElement, refused: () => boolean): void {
-	let lastDigit = -Infinity;
+	let back = false;
 	// Not cleared on the click itself: that would rebuild the field's parts under the pointer, and
 	// the click would land in none of them.
-	field.addEventListener('pointerdown', () => (lastDigit = -Infinity));
+	field.addEventListener('pointerdown', () => (back = true));
+	field.addEventListener('focus', () => (back = true));
 	field.addEventListener('keydown', (evt) => {
+		// An Enter the dialog takes closes it; one it refuses leaves the date to be put right.
+		if (evt.key === 'Enter') back = true;
 		if (!/^[0-9]$/.test(evt.key)) return;
-		if (evt.timeStamp - lastDigit >= RETYPE_PAUSE_MS && refused()) restart(field);
-		lastDigit = evt.timeStamp;
+		if (back && refused()) restart(field);
+		back = false;
 	});
 }
 

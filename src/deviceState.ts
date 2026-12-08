@@ -17,11 +17,13 @@ export function firstRunOpens(stored: unknown, hasView: boolean): boolean {
 }
 
 /**
- * Runs `open`, which shows the calendar, and gives the focus back to the leaf that had it. The
- * calendar a first run opens at startup goes beside the note: the cursor stays where the user was
- * about to type.
+ * Runs `open`, which shows the calendar, the first time the plugin runs on this device. On a desktop
+ * the calendar goes beside the note, and the focus goes back to the leaf that had it: the cursor
+ * stays where the user was about to type. On a phone or tablet (`mobile`) the calendar shows in the
+ * right drawer, which closes as soon as a note's leaf is made active again, so it keeps the focus.
  */
-export async function openKeepingFocus(workspace: Pick<Workspace, 'getMostRecentLeaf' | 'setActiveLeaf'>, open: () => Promise<void>): Promise<void> {
+export async function openFirstTime(workspace: Pick<Workspace, 'getMostRecentLeaf' | 'setActiveLeaf'>, mobile: boolean, open: () => Promise<void>): Promise<void> {
+	if (mobile) return open();
 	const before = workspace.getMostRecentLeaf();
 	await open();
 	if (before) workspace.setActiveLeaf(before, { focus: true });

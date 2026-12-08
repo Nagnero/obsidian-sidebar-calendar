@@ -17,7 +17,7 @@ import { DurationModal } from './ui/DurationModal';
 import { KindModal } from './ui/KindModal';
 import { MoveModal } from './ui/MoveModal';
 import { formatRange } from './date/formatDay';
-import { firstRunOpens, OPENED_KEY, openKeepingFocus } from './deviceState';
+import { firstRunOpens, OPENED_KEY, openFirstTime } from './deviceState';
 import { confirmedOnScreen } from './notices';
 
 /** An entry as its context menu, its dialogs and their writes need it. */
@@ -112,7 +112,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 		// Obsidian before 1.8.7 keeps nothing per device; the calendar then waits to be opened.
 		if (!requireApiVersion('1.8.7')) return;
 		const hasView = app.workspace.getLeavesOfType(VIEW_TYPE_SIDEBAR_CALENDAR).length > 0;
-		if (firstRunOpens(app.loadLocalStorage(OPENED_KEY), hasView)) await openKeepingFocus(app.workspace, () => this.activateView());
+		if (firstRunOpens(app.loadLocalStorage(OPENED_KEY), hasView)) await openFirstTime(app.workspace, Platform.isMobile, () => this.activateView());
 		app.saveLocalStorage(OPENED_KEY, true);
 	}
 
