@@ -91,7 +91,7 @@ Each top-level heading of the template (an H1 like `# Work`) is a **category**. 
 
 ### Add an entry
 
-Drag across days, or double-click one. Pick a category and **Event** or **To do**, type a title, and press Enter or **Add**. The day the entry goes to is then selected, so the list shows it there, even a to-do, which has no bar. When you add to one day, ending the title with `~12-20` makes the entry last until Dec 20; the dialog shows how under the title. An end written with its year, as in `~2027-01-05`, must be no later than 2999. A daily note that does not exist yet is created from your template. In the template, `{{date}}` and `{{date:FORMAT}}` give that note's own date (the core plugin gives the current date, which is the same for the only note it creates, today's).
+Drag across days, or double-click one. Pick a category and **Event** or **To do**, type a title, and press Enter or **Add**. The day the entry goes to is then selected, so the list shows it there, even a to-do, which has no bar. When you add to one day, ending the title with `~12-20` makes the entry last until Dec 20; the dialog shows how under the title. An end written with its year, as in `~2027-01-05`, must be no later than 2999 and not before the day you add to; the dialog says so, and adds nothing, until the year is right. A range you dragged across keeps such a date in the title as written. A daily note that does not exist yet is created from your template. In the template, `{{date}}` and `{{date:FORMAT}}` give that note's own date (the core plugin gives the current date, which is the same for the only note it creates, today's).
 
 <img src="docs/images/add.png" width="560" alt="Adding an entry">
 

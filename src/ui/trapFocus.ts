@@ -16,13 +16,17 @@ const GUARD = 'sidebar-calendar__focus-guard';
  * A date field at either end keeps Tab and Shift+Tab for its own parts (an English date's day comes
  * after its month), so the browser moves through them, and out of the field. Out of a dialog's
  * first field, though, Obsidian leaves the browser nowhere to go, and the focus would stay in it for
- * good. So the dialog starts and ends with a guard, a stop that is no control: the browser's Tab
- * out of the field lands there, and the guard passes the focus around to the other end.
+ * good. So the dialog starts and ends with a guard, no control: for a Tab that the field at an end
+ * keeps, the guard that way is a stop, the browser's Tab out of the field lands there, and the guard
+ * passes the focus around to the other end.
  */
 export function trapFocus(modalEl: HTMLElement): () => void {
 	const doc = modalEl.doc;
-	const before = modalEl.createSpan({ cls: GUARD, attr: { tabindex: 0 }, prepend: true });
-	const after = modalEl.createSpan({ cls: GUARD, attr: { tabindex: 0 } });
+	// Each is a stop only for the one key that may take the focus out of a date field at its end.
+	// Obsidian focuses a dialog's first focusable element once it has opened, and a guard that was
+	// a stop then would pass that focus on to the last control, away from the field the dialog focused.
+	const before = modalEl.createSpan({ cls: GUARD, attr: { tabindex: -1 }, prepend: true });
+	const after = modalEl.createSpan({ cls: GUARD, attr: { tabindex: -1 } });
 	const tabbable = () =>
 		Array.from(modalEl.querySelectorAll<HTMLElement>(TABBABLE)).filter(
 			(el) => el !== before && el !== after && el.tabIndex >= 0 && !(el as HTMLButtonElement | HTMLInputElement).disabled && el.isShown(),
@@ -30,6 +34,7 @@ export function trapFocus(modalEl: HTMLElement): () => void {
 	let last: HTMLElement | null = null;
 	modalEl.addEventListener('keydown', (evt) => {
 		if (evt.key !== 'Tab' || evt.altKey || evt.ctrlKey || evt.metaKey) return;
+		before.tabIndex = after.tabIndex = -1;
 		const stops = tabbable();
 		const first = stops[0];
 		const end = stops[stops.length - 1];
@@ -39,8 +44,11 @@ export function trapFocus(modalEl: HTMLElement): () => void {
 		const beforeFirst = at !== null && modalEl.contains(at) && !stops.includes(at as HTMLElement) && at !== before && at !== after
 			&& (at.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 		if (evt.shiftKey ? at === first || beforeFirst || !modalEl.contains(at) : at === end || !modalEl.contains(at)) {
-			// The browser moves to the field's next part, or out of it to a guard.
-			if (at !== null && modalEl.contains(at) && isSegmented(at)) return;
+			// The browser moves to the field's next part, or out of it to the guard that way.
+			if (at !== null && modalEl.contains(at) && isSegmented(at)) {
+				(evt.shiftKey ? before : after).tabIndex = 0;
+				return;
+			}
 			evt.preventDefault();
 			(evt.shiftKey ? end : first).focus();
 		}
@@ -48,6 +56,7 @@ export function trapFocus(modalEl: HTMLElement): () => void {
 	const onFocusIn = (evt: FocusEvent) => {
 		const target = evt.target as Node | null;
 		if (target === before || target === after) {
+			before.tabIndex = after.tabIndex = -1;
 			const stops = tabbable();
 			(target === before ? stops[stops.length - 1] : stops[0])?.focus();
 			return;

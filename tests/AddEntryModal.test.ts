@@ -8,7 +8,8 @@ import type * as Mock from './helpers/obsidian-mock';
 // `obsidian` exists only inside the app; map it to the test double before loading the code under test.
 register('./helpers/obsidian-hooks.ts', import.meta.url);
 const { App: MockApp } = (await import('obsidian')) as unknown as typeof Mock;
-const { AddEntryModal } = await import('../src/ui/AddEntryModal');
+const { AddEntryModal, refuseTitle } = await import('../src/ui/AddEntryModal');
+const { appendScheduleLine, parseSchedule } = await import('../src/data/parseSchedule');
 const { CALENDAR_STRINGS } = await import('../src/i18n');
 
 test('a title the dialog is told to refuse shows why under it, and neither Add nor Enter adds it', () => {
@@ -36,4 +37,30 @@ test('a title the dialog is told to refuse shows why under it, and neither Add n
 	assert.deepEqual([problem.text, add.disabled], ['', false]);
 	enter();
 	assert.deepEqual(added, ['Trip ~12-22']);
+});
+
+/** What the add dialog writes for `title` from `start` to `end`, read back: its title and end. */
+function added(title: string, start: string, end: string) {
+	const text = appendScheduleLine('# Work\n', 'Work', { title, start, end }, 'To do', true, 2);
+	return parseSchedule(text, start, { kinds: ['Work'], hiddenSubheading: 'To do', plainItems: false }).map((e) => ({ title: e.title, end: e.end }));
+}
+
+test('a range dragged across takes any ~ date in its title as title text, so none is refused', () => {
+	// g5-code #2: "Dates go from 1900 to 2999" stood against a title that is written and read back whole.
+	const title = 'Plan for ~3001-01-05';
+	assert.deepEqual(added(title, '2026-12-20', '2026-12-22'), [{ title, end: '2026-12-22' }]);
+	assert.equal(refuseTitle(CALENDAR_STRINGS.en, '2026-12-20', '2026-12-22')(title), null);
+});
+
+test('one day: a ~ end past the years is refused, and one with its year written out before the start is named a year typed wrong', () => {
+	// g5-code #3: "~0027-01-05", meant for 2027, was written and read as no range, the typo left in the note.
+	const en = refuseTitle(CALENDAR_STRINGS.en, '2026-12-20', '2026-12-20');
+	const ko = refuseTitle(CALENDAR_STRINGS.ko, '2026-12-20', '2026-12-20');
+	assert.deepEqual(added('Trip ~0027-01-05', '2026-12-20', '2026-12-20'), [{ title: 'Trip', end: '2026-12-20' }], 'what it would have been');
+	assert.equal(en('Trip ~0027-01-05'), 'Dates go from 1900 to 2999. Check the year.');
+	assert.equal(en('Trip ~2025-01-05'), 'The date after ~ is before the start. Check the year.');
+	assert.equal(ko('Trip ~2025-01-05'), '~ 뒤의 날짜가 시작일보다 앞섭니다. 연도를 확인하세요.');
+	assert.equal(en('Trip ~3001-01-05'), 'Dates go from 1900 to 2999. Check the year.');
+	assert.equal(ko('Trip ~3001-01-05'), '날짜는 1900년부터 2999년까지만 쓸 수 있습니다. 연도를 확인하세요.');
+	for (const fine of ['Trip ~2027-01-05', 'Trip ~01-05', 'Trip ~12-20', 'Trip ~2026-12-20', 'Trip ~2027-01-05 (Busan)', 'Trip', 'Trip ~ maybe']) assert.equal(en(fine), null, fine);
 });

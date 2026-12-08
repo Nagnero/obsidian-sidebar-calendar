@@ -41,6 +41,6 @@ Preconditions:
 
 - The drag must be real mouse down, move and up; `drag` does that. Clicking two cells is two plain clicks, not a drag.
 - The first click of a double-click selects the day; a click never opens a note, so the editor stays where it was.
-- The modal input takes keyboard focus. `press` sends keys to whatever is focused, so press Enter only while the modal is open. Enter on a focused category button selects it and moves focus back to the input; a second Enter submits.
+- The modal input takes keyboard focus, and keeps it once Obsidian has opened the modal (its own focus on the first focusable element skips the dialog's focus guards, which are `tabindex=-1` except for the one Tab that leaves a date field at either end), so a title typed at once lands in it. For one day, a title ending in `~YYYY-MM-DD` past 2999 or before the day shows a word under the input (`.sidebar-calendar__entry-problem`) and turns **추가** off; for a dragged range nothing is refused, as that token stays title text. `press` sends keys to whatever is focused, so press Enter only while the modal is open. Enter on a focused category button selects it and moves focus back to the input; a second Enter submits.
 - The preselected category is whatever was chosen last in this run, so the expected pressed button depends on the order of steps.
 - Everything here mutates the vault. Run `stop` before the next recipe.

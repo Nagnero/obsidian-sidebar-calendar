@@ -1,5 +1,8 @@
 import { App, Modal } from 'obsidian';
+import { titleEnd } from '../data/parseSchedule';
+import type { DayKey } from '../date/dayKey';
 import type { CalendarStrings } from '../i18n';
+import { FIRST_YEAR, inBounds, LAST_YEAR } from './durationDates';
 import { trapFocus } from './trapFocus';
 import { kindColorCss } from '../kindColor';
 import type { Kind } from '../settingsData';
@@ -13,6 +16,24 @@ import type { Kind } from '../settingsData';
  * The placeholder and `hint` show what a title can say besides its name: a time, and a range.
  * A title `refuse` has a word against, such as a range ending in a year typed wrong, is not added.
  */
+/**
+ * What the add dialog says against a title for an entry from `start` to `end`, or null. Only one
+ * day takes its end from a `~` date ending the title: a range dragged across has its own written
+ * after the title, which leaves the typed one title text. That end is held to the dialogs' years,
+ * and one with its year written out that comes before the start is a year typed wrong, which would
+ * otherwise be read as no range at all and stay unseen in the note. A short `~MM-DD` before the
+ * start is the next year's, so it never comes before.
+ */
+export function refuseTitle(t: CalendarStrings, start: DayKey, end: DayKey): (title: string) => string | null {
+	return (title) => {
+		if (start !== end) return null;
+		const typed = titleEnd(title, start);
+		if (typed === null || typed === start) return null;
+		if (!inBounds(typed)) return t.datesOutOfRange(FIRST_YEAR, LAST_YEAR);
+		return typed < start ? t.titleEndBeforeStart : null;
+	};
+}
+
 export class AddEntryModal extends Modal {
 	constructor(
 		app: App,

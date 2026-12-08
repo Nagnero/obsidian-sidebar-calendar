@@ -9,14 +9,13 @@ import { DailyNotes, TemplateHeadings } from './data/DailyNotes';
 import { assertEditable, createEditQueue } from './data/editQueue';
 import { EventStore } from './data/EventStore';
 import { noteText, openEditor, rewriteLine, rewriteNote } from './data/noteWrites';
-import { appendScheduleLine, changeEntryKind, countSubheadings, NewEntry, parseSchedule, putEntry, rangeToken, ScheduleRules, setEntryEnd, setEntryTask, takeEntry, templateSubheadingLevel, titleEnd } from './data/parseSchedule';
+import { appendScheduleLine, changeEntryKind, countSubheadings, NewEntry, parseSchedule, putEntry, rangeToken, ScheduleRules, setEntryEnd, setEntryTask, takeEntry, templateSubheadingLevel } from './data/parseSchedule';
 import type { CalendarEvent } from './types';
-import { AddEntryModal } from './ui/AddEntryModal';
+import { AddEntryModal, refuseTitle } from './ui/AddEntryModal';
 import { appLocale, CalendarView } from './ui/CalendarView';
 import { DurationModal } from './ui/DurationModal';
 import { KindModal } from './ui/KindModal';
 import { MoveModal } from './ui/MoveModal';
-import { FIRST_YEAR, inBounds, LAST_YEAR } from './ui/durationDates';
 import { formatRange } from './date/formatDay';
 import { firstRunOpens, OPENED_KEY } from './deviceState';
 import { confirmedOnScreen } from './notices';
@@ -359,12 +358,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 		const until = addDays(start, 2);
 		const hint = start === end ? { token: rangeToken(start, until).trim(), until: formatRange(until, until, locale) } : null;
 		const t = this.strings();
-		// A range's end typed in the title is held to the dialogs' years too; one not after the start is no range at all.
-		const refuse = (title: string) => {
-			const typed = titleEnd(title, start);
-			return typed !== null && typed > start && !inBounds(typed) ? t.datesOutOfRange(FIRST_YEAR, LAST_YEAR) : null;
-		};
-		new AddEntryModal(this.app, t, range, hint, kinds, settings.lastKind, start !== end, refuse, (title, kind, onCalendar) => {
+		new AddEntryModal(this.app, t, range, hint, kinds, settings.lastKind, start !== end, refuseTitle(t, start, end), (title, kind, onCalendar) => {
 			settings.lastKind = kind;
 			void this.saveData(settings);
 			view?.showDay(start);

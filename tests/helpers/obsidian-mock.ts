@@ -48,8 +48,11 @@ export class TFolder extends TAbstractFile {
 
 export class App {}
 
-/** The device the code under test runs on; a test sets what it needs and puts it back. */
-export const Platform = { isMobile: false, isPhone: false };
+/**
+ * The device the code under test runs on; a test sets what it needs and puts it back. Not in
+ * Obsidian's typings, `hasPhysicalKeyboard` decides what its `Modal.open` focuses (see `Modal`).
+ */
+export const Platform = { isMobile: false, isPhone: false, hasPhysicalKeyboard: true };
 
 interface ElementOptions {
 	cls?: string;
@@ -59,13 +62,21 @@ interface ElementOptions {
 	prepend?: boolean;
 }
 
-/** The document a dialog's elements are in, which knows which of them has the focus. */
+/** The document a dialog's elements are in, which knows which of them has the focus and tells its `focusin` listeners. */
 export class FakeDocument {
 	activeElement: FakeElement | null = null;
 	defaultView = { setTimeout: (fn: () => void) => setTimeout(fn, 0) };
-	addEventListener(): void {}
-	removeEventListener(): void {}
+	focusin: ((evt: { target: FakeElement }) => void)[] = [];
+	addEventListener(type: string, fn: (evt: { target: FakeElement }) => void): void {
+		if (type === 'focusin') this.focusin.push(fn);
+	}
+	removeEventListener(type: string, fn: (evt: { target: FakeElement }) => void): void {
+		if (type === 'focusin') this.focusin = this.focusin.filter((f) => f !== fn);
+	}
 }
+
+/** Elements focusable without a `tabindex`. */
+const NATIVE = new Set(['A', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA']);
 
 /** Just enough of an element for a dialog's `onOpen`: children, attributes, listeners and focus. */
 export class FakeElement {
@@ -80,14 +91,19 @@ export class FakeElement {
 	max = '';
 	disabled = false;
 	selected = false;
-	tabIndex: number;
 	listeners: Record<string, ((evt: unknown) => void)[]> = {};
 	constructor(public tagName: string, public doc: FakeDocument, opts: ElementOptions = {}) {
 		this.cls = opts.cls ?? '';
 		this.text = opts.text ?? '';
 		this.type = opts.type ?? '';
-		this.tabIndex = tagName === 'BUTTON' || tagName === 'INPUT' ? 0 : -1;
 		for (const [name, value] of Object.entries(opts.attr ?? {})) this.attrs[name] = String(value);
+	}
+	/** As in a browser, the `tabindex` attribute's, and set, it sets that attribute. */
+	get tabIndex(): number {
+		return this.attrs.tabindex !== undefined ? Number(this.attrs.tabindex) : NATIVE.has(this.tagName) ? 0 : -1;
+	}
+	set tabIndex(value: number) {
+		this.attrs.tabindex = String(value);
 	}
 	createEl(tag: string, opts?: ElementOptions): FakeElement {
 		const child = new FakeElement(tag.toUpperCase(), this.doc, opts);
@@ -117,6 +133,7 @@ export class FakeElement {
 	}
 	focus(): void {
 		this.doc.activeElement = this;
+		for (const fn of this.doc.focusin) fn({ target: this });
 	}
 	select(): void {
 		this.selected = true;
@@ -138,7 +155,13 @@ export class FakeElement {
 	}
 }
 
-/** A dialog with a title and content in its own document; `open` runs `onOpen`, `close` `onClose`. */
+/**
+ * A dialog with a title and content in its own document; `close` runs `onClose`, and `open` does
+ * what Obsidian's does (1.12.7 and 1.15.1, read from its app.js): it runs `onOpen`, then, on a
+ * device with a physical keyboard, focuses the first element of `modalEl` that matches
+ * `a[href], button, input, select, textarea, [contenteditable], [tabindex]`, each
+ * `:not([disabled]):not([tabindex="-1"])`.
+ */
 export class Modal {
 	modalEl: FakeElement;
 	titleEl: FakeElement;
@@ -154,6 +177,11 @@ export class Modal {
 	}
 	open(): void {
 		this.onOpen();
+		if (!Platform.hasPhysicalKeyboard) return;
+		this.modalEl
+			.querySelectorAll()
+			.find((el) => !el.disabled && el.attrs.tabindex !== '-1' && (NATIVE.has(el.tagName) || el.attrs.tabindex !== undefined))
+			?.focus();
 	}
 	close(): void {
 		this.onClose();

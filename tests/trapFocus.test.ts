@@ -38,8 +38,8 @@ function setup(names: string[]) {
 		querySelectorAll: () => all,
 		addEventListener: (_: string, fn: (evt: object) => void) => (keydown = fn),
 		contains: (node: unknown) => all.includes(node as (typeof all)[number]),
-		createSpan: ({ prepend }: { prepend?: boolean }) => {
-			const guard = control(prepend ? 'guard-before' : 'guard-after', { tagName: 'SPAN', type: undefined });
+		createSpan: ({ prepend, attr }: { prepend?: boolean; attr?: { tabindex?: number } }) => {
+			const guard = control(prepend ? 'guard-before' : 'guard-after', { tagName: 'SPAN', type: undefined, tabIndex: attr?.tabindex ?? 0 });
 			if (prepend) all.unshift(guard);
 			else all.push(guard);
 			return guard;
@@ -71,7 +71,9 @@ function setup(names: string[]) {
 		land(next.name);
 		return focused.length > before ? focused.at(-1) : next.name;
 	};
-	return { tab, land, press, focused, all };
+	/** Each guard's `tabIndex`, before and after. */
+	const guards = () => [find('guard-before')?.tabIndex, find('guard-after')?.tabIndex];
+	return { tab, land, press, guards, focused, all };
 }
 
 test('Shift+Tab on the first control wraps to the last, and Tab on the last to the first', () => {
@@ -120,4 +122,18 @@ test("Shift+Tab on the title a phone's dialog opens on wraps to the last control
 	assert.deepEqual(focused, ['apply']);
 	assert.equal(tab('title', false), false);
 	assert.deepEqual(focused, ['apply']);
+});
+
+test('a guard is a Tab stop only for the key that may leave a date field at its end, so the focus Obsidian gives a dialog on opening passes it by', () => {
+	// g5-code #1: Obsidian focuses the first focusable element once a dialog has opened; a guard there sent the focus to the last control.
+	const { tab, land, guards, focused } = setup(['date-start', 'cancel', 'apply', 'date-end']);
+	assert.deepEqual(guards(), [-1, -1], 'as the dialog opens');
+	tab('cancel', false);
+	assert.deepEqual(guards(), [-1, -1], 'a Tab between two buttons');
+	tab('date-start', true);
+	assert.deepEqual(guards(), [0, -1]);
+	tab('date-end', false);
+	assert.deepEqual(guards(), [-1, 0], 'a stop for one key only');
+	land('guard-after');
+	assert.deepEqual([guards(), focused], [[-1, -1], ['date-start']]);
 });
