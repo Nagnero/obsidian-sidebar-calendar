@@ -118,11 +118,19 @@ test('MM-DD before the start date means next year', () => {
 	assert.equal(one('- 연말 휴가 ~2027-01-03', '2026-12-30').end, '2027-01-03');
 });
 
-test('invalid or backwards range keeps the entry as one day', () => {
-	assert.deepEqual(one('- 회의 ~02-30'), { line: 1, title: '회의', end: DAY, kind: '업무', task: null, onCalendar: true });
+test('a backwards range keeps the entry as one day; a ~ date that is no day stays in its title, where it shows', () => {
+	// g5-users L2: "송년회 ~02-30" showed as "송년회" for one day, the typo out of sight.
+	assert.deepEqual(one('- 회의 ~02-30'), { line: 1, title: '회의 ~02-30', end: DAY, kind: '업무', task: null, onCalendar: true });
+	assert.deepEqual(one('- 회의 ~2026-13-01'), { line: 1, title: '회의 ~2026-13-01', end: DAY, kind: '업무', task: null, onCalendar: true });
+	assert.equal(one('- 회의 ~13-45 (본사)').title, '회의 ~13-45 (본사)');
 	assert.equal(one('- 회의 ~2026-10-19').end, DAY);
-	assert.equal(one('- 회의 ~2026-13-01').end, DAY);
 	assert.equal(one('- 회의 ~2026-10-19').title, '회의');
+});
+
+test('changing the dates of an entry whose title ends in a ~ date that is no day puts a real end in its place', () => {
+	const text = '# 업무\n- 송년회 ~02-30\n';
+	const changed = setEntryEnd(text, DAY, RULES, 1, '2026-10-22');
+	assert.equal(changed, '# 업무\n- 송년회 ~10-22\n');
 });
 
 test('parentheses are title text, and a range just before trailing parentheses still counts', () => {
@@ -447,16 +455,17 @@ test('countSubheadings counts the headings below H1 with the to-do sub-heading\'
 
 test('titleEnd gives the date a title\'s range token names, as its line will be read, before one not after the start is dropped', () => {
 	const start = '2026-12-20';
-	const cases: [string, string | null][] = [
-		['Trip ~12-22', '2026-12-22'],
-		['Trip ~01-02', '2027-01-02'],
-		['Trip ~12-22 (meeting)', '2026-12-22'],
-		['Trip ~9999-12-31', '9999-12-31'],
-		['Trip ~0019-12-20', '0019-12-20'],
-		['Trip ~2026-02-30', null],
+	const cases: [string, { end: string | null } | null][] = [
+		['Trip ~12-22', { end: '2026-12-22' }],
+		['Trip ~01-02', { end: '2027-01-02' }],
+		['Trip ~12-22 (meeting)', { end: '2026-12-22' }],
+		['Trip ~9999-12-31', { end: '9999-12-31' }],
+		['Trip ~0019-12-20', { end: '0019-12-20' }],
+		['Trip ~2026-02-30', { end: null }],
+		['Trip ~13-45', { end: null }],
 		['Trip', null],
 		['10:00 ~ standup', null],
 	];
-	for (const [title, expected] of cases) assert.equal(titleEnd(title, start), expected, title);
+	for (const [title, expected] of cases) assert.deepEqual(titleEnd(title, start), expected, title);
 	assert.equal(parseSchedule(`# 업무\n- Trip ~0019-12-20`, start, RULES)[0]?.end, start, 'a date before the start is no range when read');
 });

@@ -482,15 +482,18 @@ function parseItem(content: string, day: DayKey): Omit<ParsedEntry, 'line' | 'ki
 	}
 
 	let end: DayKey = day;
+	// A `~…` date that names no day, such as `~02-30`, stays in the title, where it shows.
 	const range = RANGE_RE.exec(rest);
 	if (range) {
-		end = resolveEnd(range, day);
-		rest = rest.slice(0, range.index);
+		if (namedEnd(range, day) !== null) {
+			end = resolveEnd(range, day);
+			rest = rest.slice(0, range.index);
+		}
 	} else {
 		// `부산 출장 ~10-23 (회의)`: the range still counts and the parentheses stay in the title.
 		const paren = PAREN_RE.exec(rest);
 		const beforeParen = paren ? RANGE_RE.exec(rest.slice(0, paren.index)) : null;
-		if (paren && beforeParen) {
+		if (paren && beforeParen && namedEnd(beforeParen, day) !== null) {
 			end = resolveEnd(beforeParen, day);
 			rest = rest.slice(0, beforeParen.index) + paren[0];
 		}
@@ -500,7 +503,7 @@ function parseItem(content: string, day: DayKey): Omit<ParsedEntry, 'line' | 'ki
 	return title === '' ? null : { title, end, task };
 }
 
-/** The end date a `~…` token names, or `start` when it is invalid or before `start`. */
+/** The end date a `~…` token naming a day gives, or `start` when that day is before `start`. */
 function resolveEnd(match: RegExpExecArray, start: DayKey): DayKey {
 	const end = namedEnd(match, start);
 	return end !== null && end >= start ? end : start;
@@ -516,15 +519,15 @@ function namedEnd(match: RegExpExecArray, start: DayKey): DayKey | null {
 }
 
 /**
- * The date the `~…` token at the end of `title` names, for an entry starting on `start`, as its
- * line will be read (see `parseItem`), before a date that is not after `start` is dropped; null
- * when there is no token.
+ * The `~…` token at the end of `title`, for an entry starting on `start`, as its line will be read
+ * (see `parseItem`): the day it names, before one that is not after `start` is dropped, or null
+ * when it names none and stays title text. Null when there is no token.
  */
-export function titleEnd(title: string, start: DayKey): DayKey | null {
+export function titleEnd(title: string, start: DayKey): { end: DayKey | null } | null {
 	const text = title.trim();
 	const paren = PAREN_RE.exec(text);
 	const range = RANGE_RE.exec(text) ?? (paren ? RANGE_RE.exec(text.slice(0, paren.index)) : null);
-	return range ? namedEnd(range, start) : null;
+	return range ? { end: namedEnd(range, start) } : null;
 }
 
 function dayKey(year: number, month: number, day: number): DayKey | null {

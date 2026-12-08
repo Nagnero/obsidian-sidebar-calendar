@@ -379,6 +379,10 @@ export interface CalendarStrings {
 	datesOutOfRange: (first: number, last: number) => string;
 	/** The add dialog's word for a title ending in a date, its year written out, before the day the entry starts. */
 	titleEndBeforeStart: string;
+	/** The add dialog's word for a title ending in a `~` date that is no day, such as `~02-30`. */
+	titleEndNoDay: string;
+	/** A date dialog's word for an end that its start and days, or a move, would put after the year `last`. */
+	endsAfter: (last: number) => string;
 	cancel: string;
 	apply: string;
 	move: string;
@@ -426,6 +430,8 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		chooseDate: 'Choose a date.',
 		datesOutOfRange: (first, last) => `Dates go from ${first} to ${last}. Check the year.`,
 		titleEndBeforeStart: 'The date after ~ is before the start. Check the year.',
+		titleEndNoDay: 'The date after ~ is not a day on the calendar. Check it.',
+		endsAfter: (last) => `The entry would then end after ${last}.`,
 		cancel: 'Cancel',
 		apply: 'Apply',
 		move: 'Move',
@@ -471,6 +477,8 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		chooseDate: '날짜를 고르세요.',
 		datesOutOfRange: (first, last) => `날짜는 ${first}년부터 ${last}년까지만 쓸 수 있습니다. 연도를 확인하세요.`,
 		titleEndBeforeStart: '~ 뒤의 날짜가 시작일보다 앞섭니다. 연도를 확인하세요.',
+		titleEndNoDay: '~ 뒤의 날짜는 달력에 없는 날짜입니다. 날짜를 확인하세요.',
+		endsAfter: (last) => `그러면 일정이 ${last}년보다 뒤에 끝납니다.`,
 		cancel: '취소',
 		apply: '적용',
 		move: '옮기기',

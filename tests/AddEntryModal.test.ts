@@ -64,3 +64,16 @@ test('one day: a ~ end past the years is refused, and one with its year written 
 	assert.equal(ko('Trip ~3001-01-05'), '날짜는 1900년부터 2999년까지만 쓸 수 있습니다. 연도를 확인하세요.');
 	for (const fine of ['Trip ~2027-01-05', 'Trip ~01-05', 'Trip ~12-20', 'Trip ~2026-12-20', 'Trip ~2027-01-05 (Busan)', 'Trip', 'Trip ~ maybe']) assert.equal(en(fine), null, fine);
 });
+
+test('one day: a ~ end that is no day on the calendar is refused; for a dragged range it stays title text', () => {
+	// g5-users L2: "송년회 ~02-30" was added as a one-day entry with no word, the token out of sight.
+	const en = refuseTitle(CALENDAR_STRINGS.en, '2026-12-20', '2026-12-20');
+	const ko = refuseTitle(CALENDAR_STRINGS.ko, '2026-12-20', '2026-12-20');
+	for (const title of ['송년회 ~02-30', 'Trip ~2026-02-30', 'Trip ~13-45', 'Trip ~2027-02-29 (Busan)']) {
+		assert.equal(en(title), 'The date after ~ is not a day on the calendar. Check it.', title);
+		assert.equal(ko(title), '~ 뒤의 날짜는 달력에 없는 날짜입니다. 날짜를 확인하세요.', title);
+	}
+	assert.equal(en('Trip ~2028-02-29'), null, 'a leap day');
+	assert.equal(refuseTitle(CALENDAR_STRINGS.en, '2026-12-20', '2026-12-22')('송년회 ~02-30'), null);
+	assert.deepEqual(added('송년회 ~02-30', '2026-12-20', '2026-12-22'), [{ title: '송년회 ~02-30', end: '2026-12-22' }]);
+});

@@ -4,13 +4,17 @@ const ENTRY_SELECTOR = '[data-event]';
 const LINKED = 'is-linked';
 /**
  * A finger lights its entry up once it has stayed down this long, or lifted sooner: a press that
- * the page takes for a scroll before then lights nothing up on its way.
+ * the page takes for a scroll before then lights nothing up on its way. The page takes a press for
+ * a scroll only once it has gone about 16 px, so a slow scroll is still a press at first; by this
+ * time one of 20 px a second or more has gone farther than `TOUCH_STILL_PX`, and lights nothing.
+ * It leaves a hold (`LONG_PRESS_MS`) time to show what it will pick up.
  */
-export const TOUCH_LINK_MS = 100;
+export const TOUCH_LINK_MS = 200;
 /**
  * A finger that has drifted farther than this by `TOUCH_LINK_MS` is more likely sliding into a
  * scroll than resting on the entry, so its light waits for the lift. One that goes farther than a
- * hold allows (`TOUCH_SLOP_PX`) before then is a scroll or a swipe, and lights nothing.
+ * hold allows (`TOUCH_SLOP_PX`) is a scroll or a swipe: it lights nothing, or, slower than that, its
+ * light goes again then, before the page takes it.
  */
 const TOUCH_STILL_PX = 4;
 
@@ -121,10 +125,13 @@ export function linkEntries(root: HTMLElement): EntryLinks {
 		'pointermove',
 		(evt) => {
 			const p = ours(evt);
-			if (!p || p.lit) return;
+			if (!p) return;
 			p.drift = Math.max(p.drift, Math.hypot(evt.clientX - p.from.x, evt.clientY - p.from.y));
-			// On its way into a scroll or a swipe before it lit anything: it lights nothing.
-			if (p.drift > TOUCH_SLOP_PX) drop();
+			if (p.drift <= TOUCH_SLOP_PX) return;
+			// On its way into a scroll or a swipe: it lights nothing, and what it lit goes again. A
+			// hold that picked its entry up drags it, which shows on its own.
+			drop();
+			if (p.lit && !paused) set(hovered, focused, p.before);
 		},
 		{ capture: true },
 	);

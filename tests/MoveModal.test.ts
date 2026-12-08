@@ -29,14 +29,16 @@ function dialog(lang: 'en' | 'ko' = 'en') {
 	return { date, preview, button, type, enter, moved };
 }
 
-test('the date is limited to 1900 up to the last start that keeps the entry within 2999', () => {
+test('the date starts its picker at 1900 and takes a four-digit year at most, so a year never runs into the month', () => {
 	const { date } = dialog();
-	assert.deepEqual([date.attrs.min, date.attrs.max], ['1900-01-01', '2999-12-29']);
+	assert.deepEqual([date.attrs.min, date.attrs.max], ['1900-01-01', '9999-12-31']);
 });
 
-test('a year typed short, or a start whose entry would end after 2999, is refused with a word on the year; Enter moves nothing', () => {
-	for (const [lang, word] of [['en', 'Dates go from 1900 to 2999. Check the year.'], ['ko', '날짜는 1900년부터 2999년까지만 쓸 수 있습니다. 연도를 확인하세요.']] as const) {
-		for (const typed of ['0019-12-20', '2999-12-30']) {
+test('a year typed short is refused with a word on the year, a start whose entry would end after 2999 with a word on the end; Enter moves nothing', () => {
+	// g5-users L3: 2999-12-31 for a three-day entry was told to check the year, which was 2999.
+	const words = { en: ['Dates go from 1900 to 2999. Check the year.', 'The entry would then end after 2999.'], ko: ['날짜는 1900년부터 2999년까지만 쓸 수 있습니다. 연도를 확인하세요.', '그러면 일정이 2999년보다 뒤에 끝납니다.'] } as const;
+	for (const lang of ['en', 'ko'] as const) {
+		for (const [typed, word] of [['0019-12-20', words[lang][0]], ['2999-12-30', words[lang][1]]] as const) {
 			const { preview, button, type, enter, moved } = dialog(lang);
 			type(typed);
 			assert.deepEqual([preview.text, button.disabled], [word, true], `${lang} ${typed}`);

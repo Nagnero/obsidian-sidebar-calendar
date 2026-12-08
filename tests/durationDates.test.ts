@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { diffDays } from '../src/date/dayKey';
-import { editDates, FIRST_DAY, inBounds, LAST_DAY, outOfBounds, rangeDays } from '../src/ui/durationDates';
+import { editDates, FIRST_DAY, inBounds, LAST_DAY, rangeDays } from '../src/ui/durationDates';
 
 const ONE_DAY = { start: '2026-12-20', end: '2026-12-20' };
 
@@ -38,19 +38,17 @@ test('a date before 1900 or after 2999 is no range, however it was typed: "19" i
 	for (const start of ['0019-12-20', '0001-12-20', '0192-12-20', '1899-12-31']) {
 		const dates = editDates(ONE_DAY, { start });
 		assert.equal(rangeDays(dates), null, start);
-		assert.equal(outOfBounds(dates), true, start);
+		assert.equal(inBounds(dates.start), false, start);
 	}
 	assert.equal(rangeDays(editDates(ONE_DAY, { end: '3000-01-01' })), null, 'an end after 2999');
 	assert.equal(rangeDays({ start: FIRST_DAY, end: LAST_DAY }), diffDays(FIRST_DAY, LAST_DAY) + 1, 'both bounds are taken');
-	assert.equal(outOfBounds(ONE_DAY), false);
-	assert.equal(outOfBounds({ start: null, end: null }), false, 'a missing date is not out of bounds; the dialog asks for one');
 });
 
 test('a number of days that ends past 2999, or past any date at all, is no range', () => {
 	for (const days of [diffDays('2026-12-20', LAST_DAY) + 2, 400_000, 1e9]) {
 		const dates = editDates(ONE_DAY, { days });
 		assert.equal(rangeDays(dates), null, String(days));
-		assert.equal(outOfBounds(dates), true, String(days));
+		assert.equal(inBounds(dates.end), false, String(days));
 	}
 	assert.equal(rangeDays(editDates(ONE_DAY, { days: diffDays('2026-12-20', LAST_DAY) + 1 })), diffDays('2026-12-20', LAST_DAY) + 1, 'up to the last day');
 });

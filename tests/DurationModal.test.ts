@@ -68,9 +68,9 @@ function dialog(lang: 'en' | 'ko' = 'en') {
 	return { ...fields, type, enter, applied };
 }
 
-test('both date fields are limited to 1900–2999, for the picker', () => {
+test('both date fields start their picker at 1900, and take a four-digit year at most, so a year never runs into the month', () => {
 	const { starts, ends } = dialog();
-	for (const field of [starts, ends]) assert.deepEqual([field.attrs.min, field.attrs.max], ['1900-01-01', '2999-12-31']);
+	for (const field of [starts, ends]) assert.deepEqual([field.attrs.min, field.attrs.max], ['1900-01-01', '9999-12-31']);
 });
 
 test('"19" typed into the year part of Starts is refused with a word on the year, and Enter and Apply write nothing', () => {
@@ -90,14 +90,27 @@ test('"19" typed into the year part of Starts is refused with a word on the year
 	}
 });
 
-test('an end after 2999, typed or reached by a number of days, is refused the same way', () => {
-	const { ends, days, preview, apply, type, enter, applied } = dialog();
-	type(ends, '3026-12-20');
-	assert.deepEqual([preview.text, apply.disabled], ['Dates go from 1900 to 2999. Check the year.', true]);
-	type(days, '999999');
-	assert.deepEqual([preview.text, apply.disabled], ['Dates go from 1900 to 2999. Check the year.', true]);
-	enter(days);
-	assert.deepEqual(applied, []);
+test('an end typed after 2999 is refused with a word on the year; one the days reach after 2999, with a word on the end', () => {
+	// g5-users L3: a number of days the year had nothing to do with was told to check the year.
+	for (const [lang, year, end] of [['en', 'Dates go from 1900 to 2999. Check the year.', 'The entry would then end after 2999.'], ['ko', '날짜는 1900년부터 2999년까지만 쓸 수 있습니다. 연도를 확인하세요.', '그러면 일정이 2999년보다 뒤에 끝납니다.']] as const) {
+		const { ends, days, preview, apply, type, enter, applied } = dialog(lang);
+		type(ends, '3026-12-20');
+		assert.deepEqual([preview.text, apply.disabled], [year, true], lang);
+		type(days, '999999');
+		assert.deepEqual([preview.text, apply.disabled], [end, true], lang);
+		enter(days);
+		assert.deepEqual(applied, [], lang);
+	}
+	const { days, preview, apply, type } = dialog();
 	type(days, '2');
 	assert.deepEqual([preview.text, apply.disabled], ['Sun, Dec 20 – Mon, Dec 21', false]);
+});
+
+test('Ends left empty, or with no real day in it such as Feb 31, asks for a date', () => {
+	// g5-users L3: it said to enter a number of days or a later end.
+	const { ends, days, preview, apply, type } = dialog();
+	type(ends, '');
+	assert.deepEqual([preview.text, apply.disabled], ['Choose a date.', true]);
+	type(days, '1.5');
+	assert.deepEqual([preview.text, apply.disabled], ['Enter a whole number of days, 1 or more, or an end date on or after the start.', true], 'a number of days is still told what it takes');
 });

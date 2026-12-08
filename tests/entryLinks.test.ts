@@ -243,3 +243,42 @@ test('drawn again during a press, a scroll after it does not bring back a light 
 	finger(dentist ?? null, 'pointercancel');
 	assert.deepEqual(lit(), [false, false, false]);
 });
+
+test('a slow scroll lights nothing: by the time a light is due it has gone farther than a resting finger', (t) => {
+	// g5-users L1: a list scrolled slowly from a row lit that row from 100 ms until the page took the press for a scroll.
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const { draw, lit, tap, finger, slide } = page();
+	const [trip, , dentist] = draw('trip', 'trip', 'dentist');
+	tap(trip ?? null);
+	finger(dentist ?? null, 'pointerdown');
+	// 25 px a second, a move each 20 ms, until the page cancels it at about 16 px.
+	const seen: boolean[][] = [];
+	for (let ms = 20; ms <= 640; ms += 20) {
+		t.mock.timers.tick(20);
+		slide(0, ms / 40);
+		seen.push(lit());
+	}
+	finger(dentist ?? null, 'pointercancel');
+	for (const state of [...seen, lit()]) assert.deepEqual(state, [true, true, false], 'the last tap\'s light, all along');
+});
+
+test('a finger that lit its entry and then slides farther than a hold allows puts the earlier light back at once', (t) => {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const { links, draw, lit, tap, finger, slide } = page();
+	const [trip, , dentist] = draw('trip', 'trip', 'dentist');
+	tap(trip ?? null);
+	finger(dentist ?? null, 'pointerdown');
+	t.mock.timers.tick(TOUCH_LINK_MS);
+	assert.deepEqual(lit(), [false, false, true], 'resting');
+	slide(0, 8);
+	assert.deepEqual(lit(), [false, false, true], 'as far as a hold allows');
+	slide(0, 11);
+	assert.deepEqual(lit(), [true, true, false], 'before the page cancels it');
+	// A hold that picked its entry up and drags it keeps it lit when the drag ends where it began.
+	finger(dentist ?? null, 'pointerdown', 2);
+	t.mock.timers.tick(TOUCH_LINK_MS);
+	links.pause(true);
+	slide(0, 40, 2);
+	links.pause(false);
+	assert.deepEqual(lit(), [false, false, true]);
+});

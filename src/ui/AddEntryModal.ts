@@ -19,16 +19,20 @@ import type { Kind } from '../settingsData';
 /**
  * What the add dialog says against a title for an entry from `start` to `end`, or null. Only one
  * day takes its end from a `~` date ending the title: a range dragged across has its own written
- * after the title, which leaves the typed one title text. That end is held to the dialogs' years,
- * and one with its year written out that comes before the start is a year typed wrong, which would
+ * after the title, which leaves the typed one title text. That end must be a day on the calendar
+ * (`~02-30` is none, and would only show in the title), within the dialogs' years, and not before
+ * the start: one with its year written out that comes before it is a year typed wrong, which would
  * otherwise be read as no range at all and stay unseen in the note. A short `~MM-DD` before the
  * start is the next year's, so it never comes before.
  */
 export function refuseTitle(t: CalendarStrings, start: DayKey, end: DayKey): (title: string) => string | null {
 	return (title) => {
 		if (start !== end) return null;
-		const typed = titleEnd(title, start);
-		if (typed === null || typed === start) return null;
+		const token = titleEnd(title, start);
+		if (token === null) return null;
+		const typed = token.end;
+		if (typed === null) return t.titleEndNoDay;
+		if (typed === start) return null;
 		if (!inBounds(typed)) return t.datesOutOfRange(FIRST_YEAR, LAST_YEAR);
 		return typed < start ? t.titleEndBeforeStart : null;
 	};

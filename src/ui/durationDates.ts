@@ -33,11 +33,6 @@ export function rangeDays({ start, end }: DialogDates): number | null {
 	return inBounds(start) && inBounds(end) && start <= end ? diffDays(start, end) + 1 : null;
 }
 
-/** Whether `dates` hold a date out of bounds, which the dialog refuses with its own word; see `inBounds`. */
-export function outOfBounds({ start, end }: DialogDates): boolean {
-	return (start !== null && !inBounds(start)) || (end !== null && !inBounds(end));
-}
-
 /**
  * The dialog's dates after `edit`. A new start keeps the end, as dragging the bar's start does, so
  * the number of days follows it, and a start after the end is no range until the days or the end

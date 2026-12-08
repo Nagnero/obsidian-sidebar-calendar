@@ -4,12 +4,14 @@ import type { CalendarStrings } from '../i18n';
 import { trapFocus } from './trapFocus';
 import type { EntryRange } from './DurationModal';
 import { formatRange } from '../date/formatDay';
-import { FIRST_DAY, FIRST_YEAR, inBounds, LAST_DAY, LAST_YEAR } from './durationDates';
+import { DATE_FIELD_MAX, retypeOnReturn } from './dateField';
+import { FIRST_DAY, FIRST_YEAR, inBounds, LAST_YEAR } from './durationDates';
 
 /**
  * Asks which day an entry should start on, previewing its new range at the same length. Move or
  * Enter moves it; Cancel or Escape closes. The same start moves nothing, and neither does one that
- * puts the entry out of bounds (see `inBounds`), however it was typed.
+ * puts the entry out of bounds (see `inBounds`), however it was typed. Typing in the date changes
+ * nothing but the dialog; only Move or Enter does.
  */
 export class MoveModal extends Modal {
 	constructor(
@@ -34,7 +36,7 @@ export class MoveModal extends Modal {
 
 		const row = contentEl.createEl('label', { cls: 'sidebar-calendar__duration' });
 		row.createSpan({ cls: 'sidebar-calendar__duration-label', text: t.starts });
-		const date = row.createEl('input', { type: 'date', cls: 'sidebar-calendar__duration-date', attr: { min: FIRST_DAY, max: addDays(LAST_DAY, -length) } });
+		const date = row.createEl('input', { type: 'date', cls: 'sidebar-calendar__duration-date', attr: { min: FIRST_DAY, max: DATE_FIELD_MAX } });
 		date.value = entry.start;
 		const preview = contentEl.createDiv({ cls: 'sidebar-calendar__duration-preview' });
 		const buttons = contentEl.createDiv({ cls: 'modal-button-container' });
@@ -47,7 +49,8 @@ export class MoveModal extends Modal {
 			move.disabled = start === null;
 			preview.setText(
 				typed === null ? t.chooseDate
-				: start === null ? t.datesOutOfRange(FIRST_YEAR, LAST_YEAR)
+				: !inBounds(typed) ? t.datesOutOfRange(FIRST_YEAR, LAST_YEAR)
+				: start === null ? t.endsAfter(LAST_YEAR)
 				: formatRange(start, addDays(start, length), this.locale),
 			);
 		};
@@ -57,6 +60,7 @@ export class MoveModal extends Modal {
 			if (start !== entry.start) this.onSubmit(start);
 		};
 		date.addEventListener('input', update);
+		retypeOnReturn(date, () => start === null);
 		date.addEventListener('keydown', (evt) => {
 			if (evt.key !== 'Enter' || evt.isComposing) return;
 			evt.preventDefault();
