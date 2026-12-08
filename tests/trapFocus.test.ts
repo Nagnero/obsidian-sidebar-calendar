@@ -2,10 +2,24 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { trapFocus } from '../src/ui/trapFocus';
 
-/** A dialog whose controls are `names`, in order; `date` ones are date fields. */
+/**
+ * A dialog whose controls are `names`, in order; `date` ones are date fields. Its title comes
+ * before them and is focused but no Tab stop, as on a phone (see `DurationModal`).
+ */
 function setup(names: string[]) {
 	const focused: string[] = [];
 	const timers: (() => void)[] = [];
+	(globalThis as Record<string, unknown>).Node ??= { DOCUMENT_POSITION_FOLLOWING: 4 };
+	const title = {
+		name: 'title',
+		tagName: 'DIV',
+		tabIndex: -1,
+		disabled: false,
+		isShown: () => true,
+		// Every control follows it.
+		compareDocumentPosition: () => 4,
+		focus: () => focused.push('title'),
+	};
 	const controls = names.map((name) => ({
 		name,
 		tagName: name.startsWith('date') ? 'INPUT' : 'BUTTON',
@@ -24,16 +38,17 @@ function setup(names: string[]) {
 		addEventListener: (_: string, fn: (evt: object) => void) => (focusin = fn),
 		removeEventListener: () => {},
 	};
+	const all = [title, ...controls];
 	const modalEl = {
 		doc,
-		querySelectorAll: () => controls,
+		querySelectorAll: () => all,
 		addEventListener: (_: string, fn: (evt: object) => void) => (keydown = fn),
-		contains: (node: unknown) => controls.includes(node as (typeof controls)[number]),
+		contains: (node: unknown) => all.includes(node as (typeof all)[number]),
 	};
 	trapFocus(modalEl as unknown as HTMLElement);
 	/** Shift+Tab (or Tab) on `name`; whether the dialog took it over. */
 	const tab = (name: string, shiftKey: boolean) => {
-		doc.activeElement = controls.find((c) => c.name === name);
+		doc.activeElement = all.find((c) => c.name === name);
 		let prevented = false;
 		keydown({ key: 'Tab', shiftKey, preventDefault: () => (prevented = true) });
 		return prevented;
@@ -62,4 +77,12 @@ test('a date field first keeps Shift+Tab for its own parts, and wraps only when 
 	tick();
 	leave();
 	assert.deepEqual(focused, ['apply', 'date-start']);
+});
+
+test('Shift+Tab on the title a phone\'s dialog opens on wraps to the last control; Tab leaves it to the browser, which goes on to the first', () => {
+	const { tab, focused } = setup(['date-start', 'cancel', 'apply']);
+	assert.equal(tab('title', true), true);
+	assert.deepEqual(focused, ['apply']);
+	assert.equal(tab('title', false), false);
+	assert.deepEqual(focused, ['apply']);
 });

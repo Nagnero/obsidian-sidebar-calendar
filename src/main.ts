@@ -18,6 +18,7 @@ import { KindModal } from './ui/KindModal';
 import { MoveModal } from './ui/MoveModal';
 import { formatRange } from './date/formatDay';
 import { firstRunOpens, OPENED_KEY } from './deviceState';
+import { confirmedOnScreen, inSight } from './notices';
 
 /** An entry as its context menu, its dialogs and their writes need it. */
 type EntryRef = Pick<CalendarEvent, 'path' | 'line' | 'title' | 'start' | 'end' | 'kind' | 'onCalendar' | 'task'>;
@@ -417,7 +418,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 				return;
 			}
 			if (view && !view.shows(entry.start, entry.end)) view.showDay(entry.start);
-			if (!confirms(view, entry.start, entry.end)) new Notice(m.kindChanged(entry.title, kind));
+			if (!this.confirmedOnScreen(view, entry.start, entry.end)) new Notice(m.kindChanged(entry.title, kind));
 		});
 	}
 
@@ -437,7 +438,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 	 * it went: it may now be out of view. A move made in a calendar `view` (a drop, its menu, Move
 	 * to today, a start handle) is shown there: that view keeps a selected day the entry now covers,
 	 * as a drop's, or else selects and shows `to`, and on a phone or tablet the notice is then left
-	 * out (`confirms`).
+	 * out, as it is for a move from Overdue while the calendar is in sight (`confirmedOnScreen`).
 	 * The new note gets it first, so a failure between the two writes leaves a copy rather than
 	 * nothing; a note made for a move that is then refused is removed again (`withNote`).
 	 */
@@ -477,7 +478,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 				return;
 			}
 			if (view && !view.shows(to, until)) view.showDay(to);
-			if (confirms(view, to, until)) return;
+			if (this.confirmedOnScreen(view, to, until)) return;
 			const range = formatRange(to, until, this.dateLocale());
 			new Notice(end === undefined ? m.moved(entry.title, range) : m.datesChanged(entry.title, range));
 		});
@@ -615,6 +616,11 @@ export default class SidebarCalendarPlugin extends Plugin {
 			.map((leaf) => leaf.view)
 			.filter((view): view is CalendarView => view instanceof CalendarView);
 	}
+
+	/** Whether a calendar on screen already shows an edit to the days from `start` to `end`; see `confirmedOnScreen`. */
+	private confirmedOnScreen(view: CalendarView | undefined, start: DayKey, end: DayKey): boolean {
+		return confirmedOnScreen(Platform.isMobile, view, start, end, this.calendarViews().some((v) => inSight(v.contentEl)));
+	}
 }
 
 /** Why there is no kind to add an entry to, and what to do about it. */
@@ -631,14 +637,3 @@ function noKindsMessage(template: TemplateHeadings, m: MessageStrings): string {
 	}
 }
 
-
-/**
- * Whether a calendar `view` already shows that an edit landed on the days from `start` to `end`:
- * on a phone or tablet, where a notice lies over the calendar's header, none is shown while the
- * calendar is in sight with one of those days selected, its list showing the entry. Elsewhere, or
- * with the calendar out of sight, the notice is the word of where the entry went, for as long as
- * notices last.
- */
-function confirms(view: CalendarView | undefined, start: DayKey, end: DayKey): boolean {
-	return Platform.isMobile && view?.shows(start, end) === true;
-}

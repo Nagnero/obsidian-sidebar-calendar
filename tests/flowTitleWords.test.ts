@@ -15,10 +15,88 @@ test('a one-day first row keeps Korean words whole when the next row has room (�
 	assert.deepEqual(flowTitle('팀 워크숍', [36, 74], measure), ['팀', '워크숍']);
 });
 
-test('control: a first word that does not fit anywhere whole is still cut (no space to go back to)', () => {
-	assert.deepEqual(flowTitle('Quarterly planning workshop', [50, 30], measure), ['Quarter', 'ly planning workshop']);
+test('control: a long first word that does not fit anywhere whole is still cut (no space to go back to), four letters kept on each side', () => {
+	// "Quarter" | "ly" would leave two stray letters.
+	assert.deepEqual(flowTitle('Quarterly planning workshop', [50, 40], measure), ['Quart', 'erly planning workshop']);
 });
 
 test('control: a long first part still breaks at a space as before', () => {
 	assert.deepEqual(flowTitle('부산 출장 컨퍼런스 발표 준비', [115, 70], measure), ['부산 출장 컨퍼런스', '발표 준비']);
+});
+
+test('a short word is never cut: it goes on whole to a later row that holds it (시무 | 식, 연 | 말, Famil | y)', () => {
+	assert.deepEqual(flowTitle('시무식 준비', [30, 100], measure), ['', '시무식 준비']);
+	assert.deepEqual(flowTitle('연말 가족 여행 강릉 바다 보러 가기', [22, 300], measure), ['', '연말 가족 여행 강릉 바다 보러 가기']);
+	assert.deepEqual(flowTitle('Family dinner', [35, 100], measure), ['', 'Family dinner']);
+});
+
+test('a short word no later row holds stays whole in its own row, for the ellipsis there, and the next word goes on (Famil | y dinner, 치 | 과)', () => {
+	assert.deepEqual(flowTitle('Family dinner', [35, 35], measure), ['Family', 'dinner']);
+	assert.deepEqual(flowTitle('치과', [20, 20], measure), ['치과', '']);
+});
+
+test('after whole words, a word is cut only when both pieces keep two syllables (팀 워 | 크숍, 팀 워크 | 숍)', () => {
+	assert.deepEqual(flowTitle('팀 워크숍 준비 회의', [42, 40], measure), ['팀', '워크숍 준비 회의']);
+	assert.deepEqual(flowTitle('팀 컨퍼런스 발표', [58, 40], measure), ['팀 컨퍼', '런스 발표']);
+	// A last row of 30 would show "런…" after the cut; "컨퍼런스" fits in neither row, so it stays
+	// shortened where more of it shows, after "팀".
+	assert.deepEqual(flowTitle('팀 컨퍼런스 발표', [58, 30], measure), ['팀 컨퍼런스', '발표']);
+});
+
+test('a word no row holds whole goes where more of it shows: after the words before it, or alone in the next row', () => {
+	assert.deepEqual(flowTitle('Go International', [73, 20], measure), ['Go International', '']);
+	assert.deepEqual(flowTitle('Family dinner', [80, 40], measure), ['Family', 'dinner']);
+});
+
+test('at any widths, a cut leaves at least four letters or two syllables on each side, all shown, and a row but the last overflows only for a word no later row holds', () => {
+	const titles = [
+		'부산 출장 컨퍼런스 발표 준비',
+		'연말 가족 여행 강릉 바다 보러 가기',
+		'시무식 준비',
+		'치과',
+		'팀 워크숍',
+		'컨퍼런스준비회의',
+		'Family dinner',
+		'Quarterly planning workshop',
+		'Go International',
+		'Offsite: design sprint and roadmap review with leadership',
+		'Supercalifragilistic expialidocious',
+	];
+	const widths = [0, 10, 20, 30, 40, 55, 70, 100, 150];
+	const weight = (word: string) => graphemes(word).reduce((sum, g) => sum + (/\p{Script=Hangul}/u.test(g) ? 2 : 1), 0);
+	/** What a row `room` wide shows of `piece`: all of it, or as much as fits with an ellipsis. */
+	const shown = (piece: string, room: number) => {
+		if (measure(piece) <= room) return piece;
+		const chars = graphemes(piece);
+		let n = 0;
+		while (n < chars.length && measure(chars.slice(0, n + 1).join('')) + measure('…') <= room) n++;
+		return chars.slice(0, n).join('');
+	};
+	for (const title of titles) {
+		for (const a of widths) {
+			for (const rooms of widths.flatMap((b) => [[a, b], [a, 300, b], [a, b, a]])) {
+				const pieces = flowTitle(title, rooms, measure);
+				const what = `${title} in ${rooms.join(', ')}: ${pieces.join(' | ')}`;
+				assert.equal(pieces.join('').replace(/\s/g, ''), title.replace(/\s/g, ''), what);
+				pieces.slice(0, -1).forEach((piece, i) => {
+					if (measure(piece) <= (rooms[i] ?? 0)) return;
+					const last = piece.split(' ').pop() ?? '';
+					assert.ok(!rooms.slice(i + 1).some((room) => measure(last) <= room), what);
+				});
+				let at = 0;
+				let previous: string | null = null;
+				pieces.forEach((piece, i) => {
+					if (piece === '') return;
+					while (!title.startsWith(piece, at)) at++;
+					// No space between this piece and the one before: a word was cut there.
+					if (previous !== null && /\S/.test(title[at - 1] ?? ' ')) {
+						assert.ok(weight(previous.split(/\s/).pop() ?? '') >= 4, what);
+						assert.ok(weight(shown(piece, rooms[i] ?? 0).split(/\s/)[0] ?? '') >= 4, what);
+					}
+					at += piece.length;
+					previous = piece;
+				});
+			}
+		}
+	}
 });

@@ -27,27 +27,39 @@ test('a word is cut between letters when the last space would leave the row most
 	assert.deepEqual(flowTitle('Go International', [60, 50], measure), ['Go Intern', 'ational']);
 	// Not when the rest fits whole in the rows after it: then no word needs cutting.
 	assert.deepEqual(flowTitle('Go International', [60, 100], measure), ['Go', 'International']);
-	assert.deepEqual(flowTitle('Quarterly planning workshop', [50, 30], measure), ['Quarter', 'ly planning workshop']);
+	// Not after "Quarter": "ly" would be two stray letters. Each piece keeps four, and the next row shows them.
+	assert.deepEqual(flowTitle('Quarterly planning workshop', [50, 40], measure), ['Quart', 'erly planning workshop']);
+	// A next row of 30 would show only "erl…": the word is shortened whole in its own row instead.
+	assert.deepEqual(flowTitle('Quarterly planning workshop', [50, 30], measure), ['Quarterly', 'planning workshop']);
 });
 
 test('a no-break space is not a place to break', () => {
-	// "Dr." would fill more than half of 40, so a plain space there would be taken.
-	assert.deepEqual(flowTitle('Dr.\u00a0Kimberly visit', [40, 100], measure), ['Dr.\u00a0Ki', 'mberly visit']);
+	// "Dr." would fill more than half of 40, so a plain space there would be taken. Cut at the end of
+	// the row instead, "Kimberly" would leave "Ki", so the two go on whole to the next row.
+	assert.deepEqual(flowTitle('Dr. Kimberly visit', [40, 100], measure), ['Dr.', 'Kimberly visit']);
+	assert.deepEqual(flowTitle('Dr.\u00a0Kimberly visit', [40, 100], measure), ['', 'Dr.\u00a0Kimberly visit']);
 });
 
-test('a grapheme is never split: a letter with its accent, an emoji sequence, Hangul written as jamo', () => {
+test('a grapheme is never split, and what a cut leaves is counted in graphemes: a letter with its accent, an emoji sequence, Hangul written as jamo', () => {
 	const accent = 'e\u0301';
 	const family = '\u{1f468}\u200d\u{1f469}\u200d\u{1f467}';
 	const jamo = '\u1112\u1161\u11ab';
 	const title = `${accent}${family}${jamo}x`;
 	assert.equal(graphemes(title).length, 4);
-	// They take 7, 16, 12 and 7.
-	assert.deepEqual(flowTitle(title, [20, 20, 25], measure), [accent, family, `${jamo}x`]);
-	assert.deepEqual(flowTitle(title, [23, 40], measure), [`${accent}${family}`, `${jamo}x`]);
+	// They take 7, 16, 12 and 7 and count 1, 2, 2 and 1, though they are 11 code points: too short
+	// a word to cut, so it goes whole to a row that holds it, or stays in the first to be shortened.
+	assert.deepEqual(flowTitle(title, [23, 50], measure), ['', title]);
+	assert.deepEqual(flowTitle(title, [20, 20, 25], measure), [title, '', '']);
+	// Long enough, they are cut between graphemes, each piece keeping two syllables, two emoji or four letters.
+	assert.deepEqual(flowTitle('\uac00\uc871\uc5ec\ud589'.normalize('NFD'), [30, 100], measure), ['\uac00\uc871'.normalize('NFD'), '\uc5ec\ud589'.normalize('NFD')]);
+	assert.deepEqual(flowTitle(family.repeat(4), [40, 100], measure), [family.repeat(2), family.repeat(2)]);
+	assert.deepEqual(flowTitle(accent.repeat(8), [40, 100], measure), [accent.repeat(4), accent.repeat(4)]);
 });
 
 test('the last row takes the rest even when it does not fit, so only it is cut with an ellipsis', () => {
-	assert.deepEqual(flowTitle('Quarterly planning workshop', [30, 30], measure), ['Quar', 'terly planning workshop']);
+	assert.deepEqual(flowTitle('Quarterly planning workshop', [30, 40], measure), ['Quar', 'terly planning workshop']);
+	// Cut there, a last row of 30 would show only "ter…"; so "Quarterly" is shortened in its own row.
+	assert.deepEqual(flowTitle('Quarterly planning workshop', [30, 30], measure), ['Quarterly', 'planning workshop']);
 });
 
 test('a row too narrow for the next grapheme stays empty and the title goes on in the next', () => {

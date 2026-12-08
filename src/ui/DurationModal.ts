@@ -1,4 +1,4 @@
-import { App, Modal } from 'obsidian';
+import { App, Modal, Platform } from 'obsidian';
 import { DayKey, parseDayKey } from '../date/dayKey';
 import type { CalendarStrings } from '../i18n';
 import { trapFocus } from './trapFocus';
@@ -119,8 +119,16 @@ export class DurationModal extends Modal {
 
 		edit({ start: entry.start });
 		// Obsidian focuses a dialog's first control once `onOpen` returns, here the start date, where
-		// typed digits would change the year; the number of days stays the field typed in first.
+		// typed digits would change the year; the number of days stays the field typed in first. On a
+		// phone or tablet a focused field would raise the keyboard over the dialog before it is read,
+		// so the title takes the focus there: a screen reader reads it, and Tab goes on to the start
+		// date (see `trapFocus`).
 		queueMicrotask(() => {
+			if (Platform.isMobile) {
+				this.titleEl.tabIndex = -1;
+				this.titleEl.focus();
+				return;
+			}
 			input.focus();
 			input.select();
 		});

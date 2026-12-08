@@ -66,3 +66,14 @@ test('drawn again at the same width, the titles are split before layout and the 
 	titlesFit.prefill(other.weeksEl);
 	assert.deepEqual(other.state.map((t) => t.writes), [0, 0]);
 });
+
+test('a word too short to cut that no later segment holds keeps the usual ellipsis in its own segment', () => {
+	// Rooms of 40: four characters. "Family" fits in neither and is too short to cut.
+	const { weeksEl, state } = grid([['dinner', '7 / 8', 43], ['dinner', '1 / 2', 43]], { dinner: 'Family dinner' });
+	new BarTitles().fit(weeksEl);
+	assert.deepEqual(state.map((t) => [t.text, t.flowing]), [['Family', false], ['dinner', false]]);
+	// Wider, the first segment holds "Family" and runs on into the next, with no ellipsis.
+	const wide = grid([['dinner', '6 / 8', 83], ['dinner', '1 / 2', 43]], { dinner: 'Family dinner' });
+	new BarTitles().fit(wide.weeksEl);
+	assert.deepEqual(wide.state.map((t) => [t.text, t.flowing]), [['Family', true], ['dinner', false]]);
+});

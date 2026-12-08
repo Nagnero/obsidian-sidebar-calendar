@@ -189,21 +189,19 @@
 	-webkit-touch-callout: none;
 }
 
-/* The handles drag at once on touch, so they never pan the page; they are wider for a finger (below). */
-.sidebar-calendar__bar-handle {
-	touch-action: none;
-}
-
 body.sidebar-calendar-is-moving,
 body.sidebar-calendar-is-moving * {
 	cursor: grabbing !important;
 }
 
+/* As wide as its text, up to 240 px. Left to the room right of the pointer instead, a card opened
+   to the left of a pointer near the window's right edge would be squeezed onto more lines. */
 .sidebar-calendar__drag-preview {
 	position: fixed;
 	z-index: var(--layer-tooltip);
 	pointer-events: none;
 	transform: translate(var(--size-4-3), var(--size-4-3));
+	width: max-content;
 	max-width: 240px;
 	padding: var(--size-2-2) var(--size-4-2);
 	border-radius: var(--radius-s);
@@ -232,6 +230,11 @@ body.sidebar-calendar-is-moving * {
 
 .sidebar-calendar__drag-preview-range {
 	font-size: var(--font-ui-smaller);
+}
+
+/* A range too long for the card breaks after the dash between its dates, never inside one. */
+.sidebar-calendar__drag-preview-date {
+	white-space: nowrap;
 }
 
 .sidebar-calendar__drag-preview.is-off-grid {
@@ -343,9 +346,10 @@ body.sidebar-calendar-is-moving * {
 }
 
 /* For a finger: the bar's first or last 20 px, a little above and below it too. After the rule
-   above, which it overrides. A press that still misses it and slides sideways steps the weeks; it
-   never closes a phone's drawer. A segment with both handles (a one-day entry's) gives each at
-   most a third, so they never overlap and its middle still picks the entry up. */
+   above, which it overrides. A finger holds a handle before it drags, as it holds the bar, so a
+   swipe that starts on one steps the weeks and a scroll scrolls; it never closes a phone's drawer.
+   A segment with both handles (a one-day entry's) gives each at most a third, so they never
+   overlap and its middle still picks the entry up. */
 .is-mobile .sidebar-calendar__bar-handle {
 	top: -4px;
 	bottom: -4px;
@@ -468,6 +472,47 @@ body.sidebar-calendar-is-moving * {
 	margin-right: 0;
 	border-top-right-radius: 0;
 	border-bottom-right-radius: 0;
+}
+
+/* A finger has no hover to light an entry up as one, so on a touch screen a titled bar's cut ends
+   are also drawn perforated, in a strip of their own: its part in the next row, with no title or
+   only the rest of one, reads as torn from the part above, not as an entry of its own. Not with a
+   mask, which would hide a held entry's outline. The strip is 0 wide elsewhere. */
+.is-mobile .sidebar-calendar__weeks.is-titled {
+	--sidebar-calendar-cut-mark: 2px;
+}
+
+@media (pointer: coarse) {
+	.sidebar-calendar__weeks.is-titled {
+		--sidebar-calendar-cut-mark: 2px;
+	}
+}
+
+.sidebar-calendar__weeks.is-titled .sidebar-calendar__bar.is-continued-before {
+	padding-left: var(--sidebar-calendar-cut-mark, 0px);
+}
+
+.sidebar-calendar__weeks.is-titled .sidebar-calendar__bar.is-continued-after {
+	padding-right: var(--sidebar-calendar-cut-mark, 0px);
+}
+
+.sidebar-calendar__weeks.is-titled .sidebar-calendar__bar.is-continued-before::before,
+.sidebar-calendar__weeks.is-titled .sidebar-calendar__bar.is-continued-after::after {
+	content: "";
+	position: absolute;
+	top: 1px;
+	bottom: 1px;
+	width: var(--sidebar-calendar-cut-mark, 0px);
+	background-image: repeating-linear-gradient(color-mix(in srgb, var(--sidebar-calendar-bar-text, var(--text-on-accent)) 60%, transparent) 0 2px, transparent 2px 4px);
+	pointer-events: none;
+}
+
+.sidebar-calendar__bar.is-continued-before::before {
+	left: 0;
+}
+
+.sidebar-calendar__bar.is-continued-after::after {
+	right: 0;
 }
 
 .sidebar-calendar__more {

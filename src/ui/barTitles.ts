@@ -91,7 +91,10 @@ export class BarTitles {
 		return [...entries.values()].filter((segments) => segments.length > 1);
 	}
 
-	/** Gives each segment its piece of the title, touching only those whose text changes. */
+	/**
+	 * Gives each segment its piece of the title, touching only those whose text changes. A piece
+	 * wider than its segment is a word too short to cut, which keeps the usual ellipsis there.
+	 */
 	private show(segments: HTMLElement[], rooms: number[], measure: (text: string) => number): void {
 		const title = segments[0] && this.titles.get(segments[0]);
 		if (title === undefined) return;
@@ -99,7 +102,7 @@ export class BarTitles {
 		segments.forEach((el, i) => {
 			const text = pieces[i] ?? '';
 			if (el.getText() !== text) el.setText(text);
-			el.toggleClass('is-flowing', i < segments.length - 1);
+			el.toggleClass('is-flowing', i < segments.length - 1 && measure(text) <= (rooms[i] ?? 0));
 		});
 	}
 

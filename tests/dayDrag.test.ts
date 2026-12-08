@@ -15,21 +15,36 @@ function setup() {
 	const noop = () => {};
 	const classes = new Map<string, boolean>();
 	const offGrid: boolean[] = [];
-	const el = (extra: object = {}): Record<string, unknown> => ({
-		toggleClass: (name: string, on: boolean) => {
-			classes.set(name, on);
-			if (name === 'is-off-grid') offGrid.push(on);
-		},
-		addClass: noop,
-		removeClass: noop,
-		setCssProps: noop,
-		setCssStyles: noop,
-		remove: noop,
-		offsetWidth: 100,
-		find: () => ({ setText: noop }),
-		createDiv: () => el(),
-		...extra,
-	});
+	/** A card's range line: its text, with each `[date]` written in a span that does not wrap. */
+	const rangeLine = () => {
+		let text = '';
+		return {
+			text: () => text,
+			empty: () => (text = ''),
+			setText: (t: string) => (text = t),
+			appendText: (t: string) => (text += t),
+			createSpan: ({ text: t }: { text: string }) => (text += `[${t}]`),
+		};
+	};
+	const el = (extra: object = {}): Record<string, unknown> => {
+		const range = rangeLine();
+		return {
+			toggleClass: (name: string, on: boolean) => {
+				classes.set(name, on);
+				if (name === 'is-off-grid') offGrid.push(on);
+			},
+			addClass: noop,
+			removeClass: noop,
+			setCssProps: noop,
+			setCssStyles: noop,
+			remove: noop,
+			offsetWidth: 100,
+			range,
+			find: () => range,
+			createDiv: () => el(),
+			...extra,
+		};
+	};
 	const winListeners = new Map<string, Set<Listener>>();
 	const intervals = new Map<number, () => void>();
 	const timeouts = new Map<number, { fn: () => void; ms: number }>();
@@ -268,6 +283,8 @@ const touchPress = (x: number, y: number, inGrid: boolean) =>
 		preventDefault() {},
 	}) as unknown as PointerEvent;
 const touch = (x: number, y: number, t: number) => ({ pointerType: 'touch', clientX: x, clientY: y, timeStamp: t });
+/** The range line of a drag card, with its unwrapping dates in brackets. */
+const rangeText = (card: unknown) => (card as { range: { text: () => string } }).range.text();
 
 test('a finger held on a bar buzzes and lifts the entry into its card at once; lifted where it was, it opens the menu', () => {
 	const { grid, fire, hold, buzzes, cards } = setup();
@@ -370,17 +387,93 @@ test('a finger swiping sideways over the weeks before its hold steps a week; up 
 	}
 });
 
-test('a sideways flick that starts on an end handle steps the week; a drag of the handle that settles resizes', () => {
-	for (const [lift, expected] of [[64, ['begin', 'spread', 'end false null', 'swipe -1']], [400, ['begin', 'spread', 'end true null', 'resize 2026-12-08..2026-12-10']]] as const) {
-		const { grid, fire } = setup();
+const trip = { id: 'trip', title: 'Trip', start: '2026-12-15', end: '2026-12-17' } as CalendarEvent;
+
+/**
+ * A finger on the `edge` handle of `entry`'s bar at `x`, `y`: the handle's listener and then the
+ * bar's get the same press, as the press bubbles from the handle to the bar.
+ */
+const touchHandle = (drag: ReturnType<typeof createDayDrag>, entry: CalendarEvent, edge: 'start' | 'end', x: number, y: number, onMenu: () => void) => {
+	const evt = touchPress(x, y, true);
+	drag.startResize(entry, evt, edge);
+	drag.startMove(entry, evt, onMenu);
+};
+
+test('a finger on a handle that swipes or scrolls before its hold steps the week or scrolls, and changes no date', () => {
+	// g4-code #2: a slow sideways drag from a start handle that rested before lifting moved the entry to another note.
+	const cases: [string, 'start' | 'end', [number, number, number][], string[]][] = [
+		['flicked right off the end', 'end', [[120, 125, 16], [140, 125, 32], [160, 125, 48]], ['swipe -1']],
+		['slid slowly left off the start, then rested', 'start', [[80, 125, 120], [50, 125, 240], [10, 125, 350], [10, 125, 600]], ['swipe 1']],
+		['dragged slowly down off the start', 'start', [[100, 140, 150], [100, 170, 300], [100, 190, 450]], []],
+	];
+	for (const [name, edge, moves, expected] of cases) {
+		const { grid, fire, hold, buzzes, cards } = setup();
 		const log: string[] = [];
 		const drag = createDayDrag(handlers(log));
-		drag.attach(grid(1, 6));
-		drag.startResize(event, touchPress(100, 125, true), 'end');
-		for (let i = 1; i <= 3; i++) fire('pointermove', touch(100 + i * 20, 125, 16 * i));
-		fire('pointerup', touch(160, 125, lift));
-		assert.deepEqual(log, expected, `lifted at ${lift} ms`);
+		drag.attach(grid(3, 6));
+		touchHandle(drag, event, edge, 100, 125, () => log.push('menu'));
+		for (const [x, y, t] of moves) fire('pointermove', touch(x, y, t));
+		const [x, y, t] = moves.at(-1) ?? [100, 125, 0];
+		fire('pointerup', touch(x, y, t + 10));
+		hold(LONG_PRESS_MS);
+		assert.deepEqual(log, expected, name);
+		assert.deepEqual([buzzes.length, cards.length], [0, 0], `${name}: nothing is picked up`);
 	}
+});
+
+test('a finger held on a handle buzzes and shows the days on a card, then drags that end, across a week too', () => {
+	for (const [edge, x, y, to, expected] of [
+		['start', 82, 175, [180, 125], 'resize 2026-12-10..2026-12-17'],
+		['end', 198, 175, [100, 225], 'resize 2026-12-15..2026-12-22'],
+	] as const) {
+		const { grid, fire, hold, buzzes, cards, entry } = setup();
+		const log: string[] = [];
+		const drag = createDayDrag(handlers(log, { describe: (start, end) => `${start} – ${end}` }));
+		drag.attach(grid(3, 6));
+		const parts = entry(2);
+		touchHandle(drag, trip, edge, x, y, () => log.push('menu'));
+		hold(LONG_PRESS_MS);
+		assert.deepEqual([buzzes.length, cards.length], [1, 1], `${edge}: a buzz and the card, before the finger moves`);
+		assert.deepEqual(parts.map((part) => part.classes.has('is-held')), [true, true], `${edge}: all of the entry is outlined`);
+		// Slowly onto the day, and still there when it lifts.
+		for (let i = 1; i <= 4; i++) fire('pointermove', touch(x + ((to[0] - x) * i) / 4, y + ((to[1] - y) * i) / 4, 500 + i * 100));
+		fire('pointerup', touch(to[0], to[1], 1200));
+		assert.deepEqual(log, ['begin', 'spread', 'end true null', expected], edge);
+		assert.deepEqual(parts.map((part) => part.classes.has('is-held')), [false, false], `${edge}: lifted`);
+	}
+});
+
+test('a finger held on a handle and lifted where it was opens the entry\'s menu; one flicked away after the hold changes nothing', () => {
+	for (const [name, moves, lift, expected] of [
+		['lifted', [], [84, 176, 900], ['begin', 'end true null', 'menu']],
+		['flicked', [[120, 175, 520], [160, 175, 540], [200, 175, 560]], [200, 175, 570], ['begin', 'spread', 'end false null']],
+	] as const) {
+		const { grid, fire, hold } = setup();
+		const log: string[] = [];
+		const drag = createDayDrag(handlers(log));
+		drag.attach(grid(3, 6));
+		touchHandle(drag, trip, 'start', 82, 175, () => log.push('menu'));
+		hold(LONG_PRESS_MS);
+		for (const [x, y, t] of moves) fire('pointermove', touch(x, y, t));
+		const [x, y, t] = lift;
+		fire('pointerup', touch(x, y, t));
+		assert.deepEqual(log, expected, name);
+	}
+});
+
+test('a mouse drags a handle at once, without a hold, and its press does not reach the bar', () => {
+	const { grid, fire } = setup();
+	const log: string[] = [];
+	const drag = createDayDrag(handlers(log));
+	drag.attach(grid(3, 6));
+	const evt = press(82, 175);
+	let stopped = false;
+	evt.stopPropagation = () => (stopped = true);
+	drag.startResize(trip, evt, 'start');
+	assert.equal(stopped, true);
+	fire('pointermove', { clientX: 20, clientY: 175 });
+	fire('pointerup', { clientX: 20, clientY: 175 });
+	assert.deepEqual(log, ['begin', 'spread', 'end true null', 'resize 2026-12-13..2026-12-17']);
 });
 
 test('a row of the day list held still as long as a bar and lifted opens its menu, without a buzz; a tap or a scroll does not', () => {
@@ -405,8 +498,6 @@ test('a row of the day list held still as long as a bar and lifted opens its men
 		assert.equal(buzzes.length, 0, 'the lifted finger is not picked up later');
 	}
 });
-
-const trip = { id: 'trip', title: 'Trip', start: '2026-12-15', end: '2026-12-17' } as CalendarEvent;
 
 test('a start handle dragged left starts the entry earlier, across a week too, and keeps its end', () => {
 	for (const [x, y, expected] of [[100, 175, 'resize 2026-12-14..2026-12-17'], [220, 125, 'resize 2026-12-10..2026-12-17']] as const) {
@@ -458,16 +549,37 @@ test('Escape cancels a start handle drag, and its release then does nothing', ()
 
 test('a handle drag shows the days the entry would cover on a card once the pointer leaves the handle', () => {
 	const { grid, fire, cards } = setup();
-	const described: string[] = [];
-	const drag = createDayDrag(handlers([], { describe: (start, end) => (described.push(`${start}..${end}`), '') }));
+	const drag = createDayDrag(handlers([], { describe: (start, end) => (start === end ? start : `${start} – ${end}`) }));
 	drag.attach(grid(3, 6));
 	drag.startResize(trip, press(100, 175), 'start');
 	fire('pointermove', { clientX: 102, clientY: 175 });
 	assert.equal(cards.length, 0, 'not for a press that stays on the handle');
 	fire('pointermove', { clientX: 20, clientY: 175 });
 	assert.equal(cards.length, 1);
-	assert.equal(described.at(-1), '2026-12-13..2026-12-17');
+	assert.equal(rangeText(cards[0]), '[2026-12-13 –] [2026-12-17]');
 	drag.cancel();
+});
+
+test('the card keeps each date whole, so a narrow one breaks the range only after the dash between its dates', () => {
+	// g4-users #6: "12월 19일 (토) – 12" / "월 20일 (일)".
+	const korean = (day: string) => `${Number(day.slice(5, 7))}월 ${Number(day.slice(8))}일 (토)`;
+	const asFormatRange = (start: string, end: string) => (start === end ? korean(start) : `${korean(start)} – ${korean(end)}`);
+	for (const [describe, to, expected] of [
+		[asFormatRange, 220, '[12월 15일 (토) –] [12월 18일 (토)]'],
+		// Dragged back before the start: the one day.
+		[asFormatRange, 60, '[12월 15일 (토)]'],
+		// A range written some other way is shown as it is.
+		[(start: string, end: string) => `${start}..${end}`, 220, '2026-12-15..2026-12-18'],
+	] as const) {
+		const { grid, fire, cards } = setup();
+		const drag = createDayDrag(handlers([], { describe }));
+		drag.attach(grid(3, 6));
+		drag.startResize({ ...trip, end: '2026-12-15' }, press(100, 175), 'end');
+		fire('pointermove', { clientX: to, clientY: 175 });
+		fire('pointermove', { clientX: to + 2, clientY: 175 });
+		assert.equal(rangeText(cards[0]), expected);
+		drag.cancel();
+	}
 });
 
 test('a press while an earlier drag never got its release (a mouse let go outside the window) ends that drag first, card and all', () => {

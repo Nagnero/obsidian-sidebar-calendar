@@ -97,7 +97,7 @@ Drag across days, or double-click one. Pick a category and **Event** or **To do*
 
 ### Move an entry
 
-Drag a bar, or a row from the list, onto another day. To reach other weeks while dragging, wheel over the calendar, or hold the drag just above or below the weeks and they slide one at a time (that edge of the weeks lights up). Press Escape, or release outside the weeks, to cancel. After a move, the day the entry went to is selected and in view, so the list shows it there, and a notice says where it went. On a phone or tablet the list is the confirmation and the notice is left out, since it would cover the calendar's header; a move made outside the calendar, from a note's menu, still gets one.
+Drag a bar, or a row from the list, onto another day. To reach other weeks while dragging, wheel over the calendar, or hold the drag just above or below the weeks and they slide one at a time (that edge of the weeks lights up). Press Escape, or release outside the weeks, to cancel. After a move, the day the entry went to is selected and in view, so the list shows it there, and a notice says where it went. On a phone or tablet the list is the confirmation and the notice is left out while the calendar is in sight, since it would cover the calendar's header; a move made with the calendar out of sight, such as from a note's menu on a phone, still gets one.
 
 <img src="docs/images/move.png" width="320" alt="Moving an entry by dragging">
 
@@ -129,7 +129,7 @@ Or right-click an event and choose **Change dates…**, which also works from th
 
 ### Overdue to-dos
 
-When today is selected, **Overdue** lists unchecked to-dos from earlier days, the most recent first, with the year for those from another year. The arrow next to one moves it to today. Only the 10 most recent show at first, so an old backlog stays out of the way; **Show N more** lists the rest. Moving one with **Move to date…** or **Change category…** keeps today and the list where they were, and a notice says where it went, so you can go on down the list. To stop listing them, turn off **Show overdue to-dos** in the settings.
+When today is selected, **Overdue** lists unchecked to-dos from earlier days, the most recent first, with the year for those from another year. The arrow next to one moves it to today. Only the 10 most recent show at first, so an old backlog stays out of the way; **Show N more** lists the rest. Moving one with **Move to date…** or **Change category…** keeps today and the list where they were, so you can go on down the list: the row leaves **Overdue**, or shows its new date or category. On desktop a notice also says where it went; on a phone or tablet it is left out, since it would cover the calendar's header. To stop listing them, turn off **Show overdue to-dos** in the settings.
 
 ### Moving between dates
 
@@ -210,7 +210,7 @@ A phone has no ribbon: tap **☰** in the toolbar at the bottom and choose **Ope
 
 ### Can I undo a change?
 
-Changes to a note that is open go through its editor, so Ctrl+Z works there. Moving an entry changes two notes, so undo it in each, or move it back: the notice after a move says where it went. A daily note created for a move or an add that is then refused is removed again.
+Changes to a note that is open go through its editor, so Ctrl+Z works there. Moving an entry changes two notes, so undo it in each, or move it back from the day it went to. A daily note created for a move or an add that is then refused is removed again.
 
 ### Does it work on mobile?
 
@@ -229,7 +229,7 @@ Touch support is new in 0.2 and has not been tested much on real devices yet; pl
 - **Add an entry:** touch and hold a day for half a second (the phone buzzes where it can), then drag across days and lift. Holding a day and lifting without moving adds an entry for that day (double-tap is not reliable on touch screens). After the add, the list shows the day it went to.
 - **Move an entry:** touch and hold its bar for half a second, or its row in the list for a little longer, about 0.8 s (the list is what your thumb scrolls, so a thumb resting there while you read and then scrolling still scrolls). The phone buzzes and the entry lifts into a card above your finger, and every week of its bar and its row in the list are outlined; drag it to another day and lift. A finger lifted while still flicking puts nothing down, so a hold that turns into a scroll moves nothing. The list then shows the day it went to.
 - **Open an entry's menu** (**Open note**, **Mark done**, **Change dates…**, **Move to date…**, **Change category…**): touch and hold its bar or row for half a second and lift without moving. A shorter tap on a row opens its note at that line.
-- **Change when an entry starts or ends:** drag the left or right end of its bar; it moves at once, without a hold. On a touch screen each end takes the bar's first or last 20 px, and on a one-day bar a third of it each, so a hold in the middle still picks the entry up. The menu's **Change dates…** sets both dates and is easier on a narrow bar.
+- **Change when an entry starts or ends:** touch and hold the left or right end of its bar for half a second, as you hold a bar to move it. The phone buzzes, a card above your finger shows the entry's days, and you drag that end to another day and lift. A swipe or a scroll that starts on an end without the hold swipes or scrolls, and an end held and lifted without moving opens the entry's menu, as the rest of the bar does. Each end takes the bar's first or last 20 px, and on a one-day bar a third of it each, so a hold in the middle still picks the entry up. The menu's **Change dates…** sets both dates and is easier on a narrow bar.
 - **Other weeks:** swipe left over the weeks for the next week, right for the one before. So a right swipe that starts on the weeks steps back a week and leaves the drawer open; to close the drawer, swipe right on the list below the weeks, or tap outside the drawer. **‹** and **›** in the header do the same in a view of a few weeks. Tapping a day selects it, as a click does on desktop, and keeps the drawer open; **Open note** in the list opens its note.
 - **Weeks shown on phone:** **Whole month** shows the whole month with fewer bar rows, so the list fits below it. With one hand, **2** weeks works well: this week and the next, with the list under your thumb. Held sideways, a phone shows one week and you swipe the pane up to reach the list.
 - **Reach another week while dragging:** hold the drag just above or below the weeks; they slide one week at a time, and that edge of the weeks lights up. When the pane shows one or two weeks, a drag under way opens the weeks after them as well, and the list moves down until you let go.

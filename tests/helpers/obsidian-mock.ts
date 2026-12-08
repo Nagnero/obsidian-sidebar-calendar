@@ -1,5 +1,5 @@
 /**
- * Just enough of the `obsidian` module for `DailyNotes`, with a vault that behaves the way
+ * Just enough of the `obsidian` module for `DailyNotes` and the dialogs, with a vault that behaves the way
  * Obsidian's does as far as these tests need: lookups by exact path, `create`/`createFolder` that
  * throw when the path exists or its parent folder does not, and optionally a case-insensitive
  * file system (Windows, macOS) that also refuses a name differing only in case.
@@ -47,6 +47,108 @@ export class TFolder extends TAbstractFile {
 }
 
 export class App {}
+
+/** The device the code under test runs on; a test sets what it needs and puts it back. */
+export const Platform = { isMobile: false, isPhone: false };
+
+interface ElementOptions {
+	cls?: string;
+	text?: string;
+	type?: string;
+	attr?: Record<string, string | number>;
+}
+
+/** The document a dialog's elements are in, which knows which of them has the focus. */
+export class FakeDocument {
+	activeElement: FakeElement | null = null;
+	defaultView = { setTimeout: (fn: () => void) => setTimeout(fn, 0) };
+	addEventListener(): void {}
+	removeEventListener(): void {}
+}
+
+/** Just enough of an element for a dialog's `onOpen`: children, attributes, listeners and focus. */
+export class FakeElement {
+	children: FakeElement[] = [];
+	attrs: Record<string, string> = {};
+	cls: string;
+	text: string;
+	type: string;
+	value = '';
+	min = '';
+	disabled = false;
+	selected = false;
+	tabIndex: number;
+	listeners: Record<string, ((evt: unknown) => void)[]> = {};
+	constructor(public tagName: string, public doc: FakeDocument, opts: ElementOptions = {}) {
+		this.cls = opts.cls ?? '';
+		this.text = opts.text ?? '';
+		this.type = opts.type ?? '';
+		this.tabIndex = tagName === 'BUTTON' || tagName === 'INPUT' ? 0 : -1;
+		for (const [name, value] of Object.entries(opts.attr ?? {})) this.attrs[name] = String(value);
+	}
+	createEl(tag: string, opts?: ElementOptions): FakeElement {
+		const child = new FakeElement(tag.toUpperCase(), this.doc, opts);
+		this.children.push(child);
+		return child;
+	}
+	createDiv(opts?: ElementOptions): FakeElement {
+		return this.createEl('div', opts);
+	}
+	createSpan(opts?: ElementOptions): FakeElement {
+		return this.createEl('span', opts);
+	}
+	setText(text: string): void {
+		this.text = text;
+	}
+	setAttr(name: string, value: string | number | boolean): void {
+		this.attrs[name] = String(value);
+	}
+	addEventListener(type: string, fn: (evt: unknown) => void): void {
+		(this.listeners[type] ??= []).push(fn);
+	}
+	focus(): void {
+		this.doc.activeElement = this;
+	}
+	select(): void {
+		this.selected = true;
+	}
+	empty(): void {
+		this.children = [];
+	}
+	isShown(): boolean {
+		return true;
+	}
+	contains(node: unknown): boolean {
+		return node === this || this.children.some((child) => child.contains(node));
+	}
+	querySelectorAll(): FakeElement[] {
+		return this.children.flatMap((child) => [child, ...child.querySelectorAll()]);
+	}
+}
+
+/** A dialog with a title and content in its own document; `open` runs `onOpen`, `close` `onClose`. */
+export class Modal {
+	modalEl: FakeElement;
+	titleEl: FakeElement;
+	contentEl: FakeElement;
+	constructor(public app: App) {
+		this.modalEl = new FakeElement('DIV', new FakeDocument());
+		this.titleEl = this.modalEl.createDiv({ cls: 'modal-title' });
+		this.contentEl = this.modalEl.createDiv({ cls: 'modal-content' });
+	}
+	setTitle(title: string): this {
+		this.titleEl.setText(title);
+		return this;
+	}
+	open(): void {
+		this.onOpen();
+	}
+	close(): void {
+		this.onClose();
+	}
+	onOpen(): void {}
+	onClose(): void {}
+}
 
 interface MockOptions {
 	files: Record<string, string>;

@@ -28,7 +28,10 @@ export function trapFocus(modalEl: HTMLElement): () => void {
 		const end = stops[stops.length - 1];
 		if (!first || !end) return;
 		const at = doc.activeElement;
-		if (evt.shiftKey ? at === first || !modalEl.contains(at) : at === end || !modalEl.contains(at)) {
+		// The title a phone's dialog focuses (see `DurationModal`) comes before the first control.
+		const beforeFirst = at !== null && modalEl.contains(at) && !stops.includes(at as HTMLElement)
+			&& (at.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+		if (evt.shiftKey ? at === first || beforeFirst || !modalEl.contains(at) : at === end || !modalEl.contains(at)) {
 			const target = evt.shiftKey ? end : first;
 			if (at !== null && modalEl.contains(at) && isSegmented(at)) {
 				// The browser moves to the field's next part, or out of the dialog, which wraps then.
