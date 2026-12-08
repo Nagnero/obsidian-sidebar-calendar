@@ -29,7 +29,9 @@ import { overdueEntries, visibleEvents } from '../data/visibleEvents';
 import type SidebarCalendarPlugin from '../main';
 import type { SidebarCalendarSettings } from '../settingsData';
 import type { CalendarEvent } from '../types';
+import { BarTitles } from './barTitles';
 import { createDayDrag, DayDrag } from './dayDrag';
+import { EntryLinks, linkEntries } from './entryLinks';
 import { LIST_HOLD_MS } from './longPress';
 import { renderDayList } from './renderDayList';
 import { formatRange } from '../date/formatDay';
@@ -95,6 +97,10 @@ export class CalendarView extends ItemView {
 	private dragging = false;
 	/** The day the list was last drawn for; another day's list starts at its top. See `scrolled`. */
 	private listDay: DayKey | null = null;
+	/** Splits the titles of entries that run over several week rows; see `fitTitles`. */
+	private titles = new BarTitles();
+	/** Lights up all of an entry's bars and its row together. */
+	private links: EntryLinks;
 
 	constructor(leaf: WorkspaceLeaf, plugin: SidebarCalendarPlugin) {
 		super(leaf);
@@ -111,9 +117,11 @@ export class CalendarView extends ItemView {
 			},
 			onSpread: () => {
 				this.dragging = true;
+				this.links.pause(true);
 				if (this.shownRows() < DRAG_ROWS) this.render();
 			},
 			onEnd: (acted, dropDay) => {
+				this.links.pause(false);
 				const before = this.windowAtDragStart;
 				const spread = this.dragging && this.shownRows() < DRAG_ROWS;
 				this.windowAtDragStart = null;
@@ -130,6 +138,7 @@ export class CalendarView extends ItemView {
 				if (moved || spread || dropDay !== null) this.render();
 			},
 		});
+		this.links = linkEntries(this.contentEl);
 		this.selectedDay = todayKey();
 		this.lanes = plugin.settings.maxLanes;
 		this.fixedRows = fixedRows(plugin.settings);
@@ -164,6 +173,14 @@ export class CalendarView extends ItemView {
 			this.barTexts.clear();
 			this.render();
 		}));
+		// A font the theme names finished loading after the titles were measured in a fallback.
+		const fonts = this.contentEl.doc.fonts;
+		const refit = () => {
+			this.titles.forget();
+			this.fitTitles();
+		};
+		fonts.addEventListener('loadingdone', refit);
+		this.register(() => fonts.removeEventListener('loadingdone', refit));
 		this.render();
 	}
 
@@ -299,6 +316,7 @@ export class CalendarView extends ItemView {
 			},
 			this.drag,
 		);
+		this.titles.prefill(this.weeksEl);
 
 		const overdue = settings.showOverdue && this.selectedDay === today
 			? overdueEntries(events, today, this.allOverdue)
@@ -352,6 +370,7 @@ export class CalendarView extends ItemView {
 		if (scroll.day === this.selectedDay) list.scrollTop = scroll.list;
 		this.listDay = this.selectedDay;
 		this.restoreFocus(focus);
+		this.links.refresh();
 		this.fitToPane();
 	}
 
@@ -552,6 +571,7 @@ export class CalendarView extends ItemView {
 	 * `fitRows` gives, however many are drawn, so showing one row never flips it back, a window slid
 	 * into a longer month keeps fitting, and a week stepped into a month that fits brings that whole
 	 * month back. A narrow pane gets shorter names in the header and over the weekdays (`is-narrow`).
+	 * When the weeks stay as they are, the titles are fitted to the bars' widths now.
 	 */
 	private fitToPane(): void {
 		this.contentEl.toggleClass('is-narrow', this.contentEl.clientWidth < NARROW_PX);
@@ -563,6 +583,7 @@ export class CalendarView extends ItemView {
 		this.lanes = fit.lanes;
 		if (fit.compact === this.compact) {
 			if (relaid) this.render();
+			else this.fitTitles();
 			return;
 		}
 		this.compact = fit.compact;
@@ -607,6 +628,14 @@ export class CalendarView extends ItemView {
 			settings.maxLanes,
 			Platform.isMobile,
 		);
+	}
+
+	/**
+	 * Lets the title of an entry over several week rows read on from row to row, at the bars'
+	 * widths now: after each render, and whenever the pane's width or the font changes.
+	 */
+	private fitTitles(): void {
+		if (this.weeksEl && !this.isHidden()) this.titles.fit(this.weeksEl);
 	}
 
 	/** Rows shown when no drag is under way: one in the one-week view, else all of the window's. */

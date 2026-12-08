@@ -56,6 +56,16 @@ function setup() {
 		clearTimeout: (id: number) => timeouts.delete(id),
 	};
 	let cells: Record<string, unknown>[][] = [];
+	/** The bars and rows the page has for the entry, as `[data-event]` finds them. */
+	let entryEls: { classes: Set<string> }[] = [];
+	/** Draws `count` bars and rows of the entry, in place of the ones before. */
+	const entry = (count: number) => {
+		entryEls = Array.from({ length: count }, () => {
+			const classes = new Set<string>();
+			return { classes, addClass: (name: string) => classes.add(name), removeClass: (name: string) => classes.delete(name) };
+		});
+		return entryEls;
+	};
 	const doc = {
 		defaultView: win,
 		body: el({
@@ -67,7 +77,7 @@ function setup() {
 		}),
 		addEventListener: noop,
 		removeEventListener: noop,
-		querySelectorAll: () => [],
+		querySelectorAll: (selector: string) => (selector.includes('data-event') ? entryEls : []),
 		elementsFromPoint: (x: number, y: number) => {
 			const row = cells[Math.floor((y - 100) / ROW)];
 			return y >= 100 && row && x >= 0 && x < 280 ? [row[Math.floor(x / 40)]] : [];
@@ -112,7 +122,7 @@ function setup() {
 			timeout.fn();
 		}
 	};
-	return { grid, gridListeners, fire, tick, hold, intervals, offGrid, classes, buzzes, cards };
+	return { grid, gridListeners, fire, tick, hold, intervals, offGrid, classes, buzzes, cards, entry };
 }
 
 function handlers(log: string[], extra: Partial<DayDragHandlers> = {}): DayDragHandlers {
@@ -271,6 +281,29 @@ test('a finger held on a bar buzzes and lifts the entry into its card at once; l
 	assert.deepEqual([buzzes.length, cards.length], [1, 1], 'a buzz and the card, before the finger moves');
 	fire('pointerup', touch(102, 126, 900));
 	assert.deepEqual(log, ['begin', 'end true null', 'menu'], 'and no day is reported as dropped on');
+});
+
+test("a finger holding an entry outlines every week of its bar and its row, also once they are drawn again, until it lifts", () => {
+	const { grid, fire, hold, entry } = setup();
+	const held = (parts: { classes: Set<string> }[]) => parts.map((part) => part.classes.has('is-held'));
+	const drag = createDayDrag(handlers([]));
+	drag.attach(grid(2, 6));
+	// Two weeks of its bar and its row in the list.
+	const parts = entry(3);
+	drag.startMove(event, touchPress(100, 125, true), () => {});
+	assert.deepEqual(held(parts), [false, false, false], 'not before the hold');
+	hold(LONG_PRESS_MS);
+	assert.deepEqual(held(parts), [true, true, true]);
+	const redrawn = entry(3);
+	drag.attach(grid(2, 6));
+	assert.deepEqual(held(redrawn), [true, true, true], 'after a render');
+	fire('pointerup', touch(102, 126, 900));
+	assert.deepEqual(held(redrawn), [false, false, false], 'lifted');
+
+	// A mouse has no hold to show.
+	drag.startMove(event, press(100, 125), () => {});
+	assert.deepEqual(held(redrawn), [false, false, false]);
+	drag.cancel();
 });
 
 test('a row of the day list, which a thumb scrolls, takes a longer hold to pick up', () => {

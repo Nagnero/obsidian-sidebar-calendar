@@ -190,9 +190,11 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 			weeksEl.setCssProps({ '--sidebar-calendar-drag-color': drag.color || 'var(--interactive-accent)' });
 			sources(drag.event).forEach((el) => el.addClass('is-drag-source'));
 		}
+		// A finger holding an entry outlines all of it, every week's bar and its row, not just what it is on.
+		if (touch && drag?.kind === 'move') sources(drag.event).forEach((el) => el.addClass('is-held'));
 	};
 
-	/** The entry's rows and bars, faded while it is being moved. */
+	/** The entry's rows and bars, faded while it is being moved and outlined while a finger holds it. */
 	const sources = (event: CalendarEvent) =>
 		doc.querySelectorAll<HTMLElement>(`.sidebar-calendar [data-event="${CSS.escape(event.id)}"]`);
 
@@ -362,9 +364,10 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		doc.removeEventListener('touchmove', blockScroll, { capture: true });
 	};
 
-	const releaseTouch = (held: TouchDrag | null) => {
+	const releaseTouch = (held: TouchDrag | null, done: Drag | null) => {
 		if (!held) return;
 		held.source.removeClass('is-held');
+		if (done?.kind === 'move') sources(done.event).forEach((el) => el.removeClass('is-held'));
 		held.source.removeEventListener('touchmove', blockScroll);
 		if (held.source.hasPointerCapture(held.pointerId)) held.source.releasePointerCapture(held.pointerId);
 	};
@@ -390,7 +393,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		stopEdge();
 		highlight();
 		if (done) hidePreview(done);
-		releaseTouch(held);
+		releaseTouch(held, done);
 		removeWindowListeners();
 		if (!done) return;
 		let act = up && !flung ? action(done, up) : null;

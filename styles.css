@@ -175,7 +175,7 @@
 }
 
 /* A touch hold that has become a drag, before the finger moves: the entry's card lifts above the
-   finger, and its row or bar stays outlined in its color where the finger holds it. */
+   finger, and all of it, its row and every week of its bar, stays outlined in its color. */
 .sidebar-calendar .is-held {
 	box-shadow: 0 0 0 2px var(--sidebar-calendar-bar-color, var(--interactive-accent));
 }
@@ -425,6 +425,28 @@ body.sidebar-calendar-is-moving * {
 	text-overflow: ellipsis;
 }
 
+/* The title of an entry running into the next week goes on in that week's bar (see `BarTitles`), so
+   only the last bar shown is cut with an ellipsis. */
+.sidebar-calendar__bar-title.is-flowing {
+	text-overflow: clip;
+}
+
+/* The entry under the mouse, or whose row has the keyboard focus, lights up in every week it runs
+   through and in the list, so its bars read as one. The fill moves toward the text color, which
+   leaves the edges to the handles' lines and a finger's outline. */
+.sidebar-calendar__bar.is-linked {
+	background-color: color-mix(in srgb, var(--sidebar-calendar-bar-color, var(--interactive-accent)) 80%, var(--sidebar-calendar-bar-text, var(--text-on-accent)));
+}
+
+/* A thin line also grows to its row's height, or the change would hardly show. */
+.sidebar-calendar__weeks:not(.is-titled) .sidebar-calendar__bar.is-linked {
+	border-block-width: 0;
+}
+
+.sidebar-calendar__event-item.is-linked {
+	background-color: var(--background-modifier-hover);
+}
+
 /* Done entries fade, so a glance at a week tells what is finished, in either bar style. */
 .sidebar-calendar__bar.is-done {
 	opacity: 0.45;
@@ -434,14 +456,15 @@ body.sidebar-calendar-is-moving * {
 	text-decoration: line-through;
 }
 
-/* A bar cut at the week edge runs to the edge with a flat end, so it reads as continuing. */
-.sidebar-calendar__bar.is-continued-before {
+/* A bar cut at the week edge runs to the edge with a flat end, so it reads as continuing. As
+   specific as the titled chip's rounding above, so a chip gets the flat end too. */
+.sidebar-calendar__weeks .sidebar-calendar__bar.is-continued-before {
 	margin-left: 0;
 	border-top-left-radius: 0;
 	border-bottom-left-radius: 0;
 }
 
-.sidebar-calendar__bar.is-continued-after {
+.sidebar-calendar__weeks .sidebar-calendar__bar.is-continued-after {
 	margin-right: 0;
 	border-top-right-radius: 0;
 	border-bottom-right-radius: 0;
