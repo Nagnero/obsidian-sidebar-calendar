@@ -24,7 +24,9 @@ test('a break goes back to a space close before it, and the space is shown in ne
 });
 
 test('a word is cut between letters when the last space would leave the row mostly empty', () => {
-	assert.deepEqual(flowTitle('Go International', [60, 100], measure), ['Go Intern', 'ational']);
+	assert.deepEqual(flowTitle('Go International', [60, 50], measure), ['Go Intern', 'ational']);
+	// Not when the rest fits whole in the rows after it: then no word needs cutting.
+	assert.deepEqual(flowTitle('Go International', [60, 100], measure), ['Go', 'International']);
 	assert.deepEqual(flowTitle('Quarterly planning workshop', [50, 30], measure), ['Quarter', 'ly planning workshop']);
 });
 

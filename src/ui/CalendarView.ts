@@ -198,6 +198,13 @@ export class CalendarView extends ItemView {
 	}
 
 	/** Whether the view is out of sight: another tab of its sidebar is shown, or the sidebar is collapsed. */
+	/** Obsidian's own resize signal: the only one a popout window gets, where the observer never fires. */
+	onResize(): void {
+		if (this.isHidden()) return;
+		if (this.stale) this.render();
+		else this.fitToPane();
+	}
+
 	private isHidden(): boolean {
 		const el = this.contentEl;
 		return !el.isShown() || el.clientHeight === 0 || el.clientWidth === 0;

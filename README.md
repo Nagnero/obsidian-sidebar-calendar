@@ -113,7 +113,7 @@ Right-click an entry and choose **Change category…**, then pick the category. 
 
 Drag either end of a bar. The right end sets the last day; the left end sets the first day and keeps the last, so an entry on the 20th dragged by its left end to the 19th covers the 19th and the 20th. Neither end goes past the other. While you drag, the days it would cover light up and a card shows them; press Escape to cancel. To-dos are meant to be finished within their day, so they have no duration and no ends to drag.
 
-An entry is written in the daily note of its first day, so a new first day moves its line, with the lines indented under it, to that day's note, made from your template when there is none, just as a move does; its last day stays as it was. The calendar then shows the new days, and a notice says where the entry went.
+An entry is written in the daily note of its first day, so a new first day moves its line, with the lines indented under it, to that day's note, made from your template when there is none, just as a move does; its last day stays as it was. The calendar then shows the new days, and on desktop a notice says where the entry went.
 
 Or right-click an event and choose **Change dates…**, which also works from the keyboard and on a phone. It shows **Starts** and **Ends** as dates, with **Days** and the chips in between. A new start keeps the end, as dragging the left end does, so the number of days follows it. The days, the **−** and **+** buttons and the chips count from the start shown and move the end, and a new end keeps the start. When the start changes, the dialog says which day's note the entry will move to. A start after the end is not accepted until you set the days or the end again.
 

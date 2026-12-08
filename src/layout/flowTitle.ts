@@ -25,7 +25,8 @@ export function graphemes(text: string): string[] {
  * have for text, in order, and `measure` gives the width `text` takes in the same units.
  *
  * Each segment but the last takes as many whole graphemes as fit, breaking at a space instead
- * when one is close enough (`SPACE_BREAK_FILL`); the space itself is dropped. The last segment
+ * when one is close enough (`SPACE_BREAK_FILL`) or when the rest fits in the segments after it;
+ * the space itself is dropped. The last segment
  * takes the rest whether it fits or not, so only it may need an ellipsis. Segments after the
  * title's end get an empty string, and so does a segment too narrow for the next grapheme, which
  * leaves it to the one after.
@@ -46,7 +47,9 @@ export function flowTitle(title: string, rooms: readonly number[], measure: (tex
 		if (fit < chars.length && !isSpace(fit)) {
 			let space = fit - 1;
 			while (space > from && !isSpace(space)) space--;
-			if (space > from && measure(text(from, space)) >= room * SPACE_BREAK_FILL) fit = space;
+			// Also when the rest still fits in the segments that follow: no word need be cut at all.
+			const later = rooms.slice(index + 1).reduce((sum, r) => sum + r, 0);
+			if (space > from && (measure(text(from, space)) >= room * SPACE_BREAK_FILL || measure(text(space + 1, chars.length)) <= later)) fit = space;
 		}
 		at = fit;
 		while (fit > from && isSpace(fit - 1)) fit--;
