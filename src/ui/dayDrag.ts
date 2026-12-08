@@ -339,20 +339,24 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 			spread();
 			return;
 		}
+		if (drag.kind === 'resize' && !drag.moved) {
+			// Until the pointer leaves the handle the end stays where it was: a handle pressed by the
+			// day's edge, or a finger held there that rolls a few pixels across it, is still a click or a
+			// hold, not a new day. A mouse's card shows only then, so a click on it flashes nothing.
+			if (Math.hypot(evt.clientX - drag.from.x, evt.clientY - drag.from.y) < slop()) {
+				updatePreview(drag, evt);
+				return;
+			}
+			drag.moved = true;
+			if (!drag.preview) showPreview(drag);
+		}
 		const day = dayAt(evt);
 		const changed = day !== null && day !== drag.current;
 		if (changed) {
 			drag.current = day;
 			highlight();
 		}
-		if (drag.kind === 'resize') {
-			// A mouse's card shows once the pointer leaves the handle, so a click on it flashes nothing.
-			if (!drag.moved && Math.hypot(evt.clientX - drag.from.x, evt.clientY - drag.from.y) >= slop()) {
-				drag.moved = true;
-				if (!drag.preview) showPreview(drag);
-			}
-			updatePreview(drag, evt);
-		}
+		if (drag.kind === 'resize') updatePreview(drag, evt);
 		// Off the grid, the drag has left the pressed day: in the one-week view the weeks it may be
 		// headed for must open before the edge band below the one row starts sliding it away.
 		if (day === null || changed) spread();
@@ -464,6 +468,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 				return moved && moved[0] !== done.event.start ? () => handlers.onMove(done.event, moved[0]) : null;
 			}
 			case 'resize': {
+				if (!done.moved) return null;
 				const [start, end] = range(done) ?? [done.event.start, done.event.end];
 				return start !== done.event.start || end !== done.event.end ? () => handlers.onResize(done.event, start, end) : null;
 			}

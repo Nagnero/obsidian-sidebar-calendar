@@ -375,6 +375,8 @@ export interface CalendarStrings {
 	startMoves: (day: string) => string;
 	starts: string;
 	chooseDate: string;
+	/** A date dialog's word for a date before the year `first` or after `last`, which it does not take. */
+	datesOutOfRange: (first: number, last: number) => string;
 	cancel: string;
 	apply: string;
 	move: string;
@@ -420,6 +422,7 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		startMoves: (day) => `The entry moves to the daily note of ${day}, its new first day.`,
 		starts: 'Starts',
 		chooseDate: 'Choose a date.',
+		datesOutOfRange: (first, last) => `Dates go from ${first} to ${last}. Check the year.`,
 		cancel: 'Cancel',
 		apply: 'Apply',
 		move: 'Move',
@@ -463,6 +466,7 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		startMoves: (day) => `항목은 새 첫날인 ${day} 일일 노트로 옮겨집니다.`,
 		starts: '시작일',
 		chooseDate: '날짜를 고르세요.',
+		datesOutOfRange: (first, last) => `날짜는 ${first}년부터 ${last}년까지만 쓸 수 있습니다. 연도를 확인하세요.`,
 		cancel: '취소',
 		apply: '적용',
 		move: '옮기기',

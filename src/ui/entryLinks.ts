@@ -1,3 +1,5 @@
+import { TOUCH_SLOP_PX } from './longPress';
+
 const ENTRY_SELECTOR = '[data-event]';
 const LINKED = 'is-linked';
 /**
@@ -5,6 +7,12 @@ const LINKED = 'is-linked';
  * the page takes for a scroll before then lights nothing up on its way.
  */
 export const TOUCH_LINK_MS = 100;
+/**
+ * A finger that has drifted farther than this by `TOUCH_LINK_MS` is more likely sliding into a
+ * scroll than resting on the entry, so its light waits for the lift. One that goes farther than a
+ * hold allows (`TOUCH_SLOP_PX`) before then is a scroll or a swipe, and lights nothing.
+ */
+const TOUCH_STILL_PX = 4;
 
 export interface EntryLinks {
 	/**
@@ -16,20 +24,34 @@ export interface EntryLinks {
 	pause: (paused: boolean) => void;
 }
 
+/** A finger down: what it will light up, where it went down, and what was lit before it. */
+interface Press {
+	pointerId: number;
+	entry: string | null;
+	from: { x: number; y: number };
+	/** How far it has gone from `from`, at most. */
+	drift: number;
+	/** The light before this press, which comes back if the page takes it for a scroll after all. */
+	before: string | null;
+	/** Whether it has lit its entry up. */
+	lit: boolean;
+	timer: number;
+}
+
 /**
  * Lights up together every bar segment of the entry under the mouse and its row in the day list,
  * and the bars of a row pointed at or focused from the keyboard, so an entry that runs over
  * several week rows reads as one. Only classes change; nothing is drawn again. With no hover on a
  * touch screen (which keeps the last tap as hovered, so a finger's `pointerover` is ignored), a
  * tap or a hold on any part of an entry lights it up the same way, until a tap elsewhere in the
- * view or the next render.
+ * view or the next render. A press the page turns into a scroll, however late, leaves lit what was
+ * lit before it. Once the mouse or a pen is used, on a screen that has both, it alone lights entries.
  */
 export function linkEntries(root: HTMLElement): EntryLinks {
 	let hovered: string | null = null;
 	let focused: string | null = null;
 	let touched: string | null = null;
-	/** A finger down, and what it will light up once it has stayed down long enough or lifts. */
-	let press: { pointerId: number; entry: string | null; timer: number } | null = null;
+	let press: Press | null = null;
 	let paused = false;
 
 	const entryOf = (target: EventTarget | null): string | null => {
@@ -49,10 +71,11 @@ export function linkEntries(root: HTMLElement): EntryLinks {
 		for (const id of ids) root.querySelectorAll<HTMLElement>(`[data-event="${CSS.escape(id)}"]`).forEach((el) => el.addClass(LINKED));
 	};
 
-	const set = (hover: string | null, focus: string | null) => {
-		if (hover === hovered && focus === focused) return;
+	const set = (hover: string | null, focus: string | null, touch: string | null = touched) => {
+		if (hover === hovered && focus === focused && touch === touched) return;
 		hovered = hover;
 		focused = focus;
+		touched = touch;
 		apply();
 	};
 
@@ -62,16 +85,16 @@ export function linkEntries(root: HTMLElement): EntryLinks {
 	};
 
 	/** The finger stayed down or lifted: what it pressed lights up, and anything else, a day too, goes dark. */
-	const land = () => {
-		const entry = press?.entry ?? null;
-		drop();
-		if (entry === touched) return;
-		touched = entry;
-		apply();
+	const land = (p: Press) => {
+		p.lit = true;
+		set(hovered, focused, p.entry);
 	};
 
+	const ours = (evt: PointerEvent): Press | null => (press !== null && evt.pointerId === press.pointerId ? press : null);
+
 	root.addEventListener('pointerover', (evt) => {
-		if (evt.pointerType !== 'touch') set(entryOf(evt.target), focused);
+		// The mouse took over from a finger: what the finger lit goes dark.
+		if (evt.pointerType !== 'touch') set(entryOf(evt.target), focused, null);
 	});
 	root.addEventListener('pointerleave', () => set(null, focused));
 	root.addEventListener('focusin', (evt) => set(hovered, focusedEntry(evt.target as Element | null)));
@@ -80,24 +103,49 @@ export function linkEntries(root: HTMLElement): EntryLinks {
 	root.addEventListener(
 		'pointerdown',
 		(evt) => {
-			if (evt.pointerType !== 'touch') return;
+			if (evt.pointerType !== 'touch') {
+				set(hovered, focused, null);
+				return;
+			}
 			drop();
-			press = { pointerId: evt.pointerId, entry: entryOf(evt.target), timer: root.win.setTimeout(land, TOUCH_LINK_MS) };
+			const from = { x: evt.clientX, y: evt.clientY };
+			const p: Press = { pointerId: evt.pointerId, entry: entryOf(evt.target), from, drift: 0, before: touched, lit: false, timer: 0 };
+			p.timer = root.win.setTimeout(() => {
+				if (p.drift <= TOUCH_STILL_PX) land(p);
+			}, TOUCH_LINK_MS);
+			press = p;
+		},
+		{ capture: true },
+	);
+	root.addEventListener(
+		'pointermove',
+		(evt) => {
+			const p = ours(evt);
+			if (!p || p.lit) return;
+			p.drift = Math.max(p.drift, Math.hypot(evt.clientX - p.from.x, evt.clientY - p.from.y));
+			// On its way into a scroll or a swipe before it lit anything: it lights nothing.
+			if (p.drift > TOUCH_SLOP_PX) drop();
 		},
 		{ capture: true },
 	);
 	root.addEventListener(
 		'pointerup',
 		(evt) => {
-			if (evt.pointerId === press?.pointerId) land();
+			const p = ours(evt);
+			if (!p) return;
+			drop();
+			if (!p.lit) land(p);
 		},
 		{ capture: true },
 	);
-	// The page took the press for a scroll: what the last tap lit up stays lit.
+	// The page took the press for a scroll, perhaps only after it lit up: what was lit before it is again.
 	root.addEventListener(
 		'pointercancel',
 		(evt) => {
-			if (evt.pointerId === press?.pointerId) drop();
+			const p = ours(evt);
+			if (!p) return;
+			drop();
+			if (p.lit) set(hovered, focused, p.before);
 		},
 		{ capture: true },
 	);
@@ -106,6 +154,8 @@ export function linkEntries(root: HTMLElement): EntryLinks {
 		refresh: () => {
 			focused = focusedEntry(root.doc.activeElement);
 			touched = null;
+			// What a press in progress would bring back went with the old bars and rows.
+			if (press) press.before = null;
 			apply();
 		},
 		pause: (pause) => {

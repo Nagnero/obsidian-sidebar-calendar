@@ -9,19 +9,29 @@ import { DailyNotes, TemplateHeadings } from './data/DailyNotes';
 import { assertEditable, createEditQueue } from './data/editQueue';
 import { EventStore } from './data/EventStore';
 import { noteText, openEditor, rewriteLine, rewriteNote } from './data/noteWrites';
-import { appendScheduleLine, changeEntryKind, countSubheadings, NewEntry, parseSchedule, putEntry, rangeToken, ScheduleRules, setEntryEnd, setEntryTask, takeEntry, templateSubheadingLevel } from './data/parseSchedule';
+import { appendScheduleLine, changeEntryKind, countSubheadings, NewEntry, parseSchedule, putEntry, rangeToken, ScheduleRules, setEntryEnd, setEntryTask, takeEntry, templateSubheadingLevel, titleEnd } from './data/parseSchedule';
 import type { CalendarEvent } from './types';
 import { AddEntryModal } from './ui/AddEntryModal';
 import { appLocale, CalendarView } from './ui/CalendarView';
 import { DurationModal } from './ui/DurationModal';
 import { KindModal } from './ui/KindModal';
 import { MoveModal } from './ui/MoveModal';
+import { FIRST_YEAR, inBounds, LAST_YEAR } from './ui/durationDates';
 import { formatRange } from './date/formatDay';
 import { firstRunOpens, OPENED_KEY } from './deviceState';
-import { confirmedOnScreen, inSight } from './notices';
+import { confirmedOnScreen } from './notices';
 
 /** An entry as its context menu, its dialogs and their writes need it. */
 type EntryRef = Pick<CalendarEvent, 'path' | 'line' | 'title' | 'start' | 'end' | 'kind' | 'onCalendar' | 'task'>;
+
+/**
+ * The calendar an edit was made in. It then selects and shows the day the entry went to, unless it
+ * `stays` where it is, as for an edit from its Overdue list, which keeps today's list for the next.
+ */
+export interface EditOrigin {
+	view: CalendarView;
+	stays?: boolean;
+}
 
 export default class SidebarCalendarPlugin extends Plugin {
 	settings!: SidebarCalendarSettings;
@@ -348,7 +358,13 @@ export default class SidebarCalendarPlugin extends Plugin {
 		// A range dragged across already has its end; one day can be given one in the title.
 		const until = addDays(start, 2);
 		const hint = start === end ? { token: rangeToken(start, until).trim(), until: formatRange(until, until, locale) } : null;
-		new AddEntryModal(this.app, this.strings(), range, hint, kinds, settings.lastKind, start !== end, (title, kind, onCalendar) => {
+		const t = this.strings();
+		// A range's end typed in the title is held to the dialogs' years too; one not after the start is no range at all.
+		const refuse = (title: string) => {
+			const typed = titleEnd(title, start);
+			return typed !== null && typed > start && !inBounds(typed) ? t.datesOutOfRange(FIRST_YEAR, LAST_YEAR) : null;
+		};
+		new AddEntryModal(this.app, t, range, hint, kinds, settings.lastKind, start !== end, refuse, (title, kind, onCalendar) => {
 			settings.lastKind = kind;
 			void this.saveData(settings);
 			view?.showDay(start);
@@ -361,10 +377,10 @@ export default class SidebarCalendarPlugin extends Plugin {
 	 * `open` is given (the editor's own menu is already in the note), "Mark done" or "Mark not done"
 	 * for a task, "Change dates…" (its start and end) for an entry on the calendar (a to-do is
 	 * meant for its one day), "Move to date…" for either, and "Change category…" when there is
-	 * another category to move it to. A menu opened in a calendar `view` has its moves shown there;
-	 * see `moveEntry`.
+	 * another category to move it to. A menu opened in a calendar (`from`) has its moves shown there;
+	 * see `moveEntry`. One opened in a note has none.
 	 */
-	addEntryItems(menu: Menu, entry: EntryRef, open?: (evt: MouseEvent | KeyboardEvent) => void, view?: CalendarView): void {
+	addEntryItems(menu: Menu, entry: EntryRef, open?: (evt: MouseEvent | KeyboardEvent) => void, from?: EditOrigin): void {
 		const t = this.strings();
 		if (open) menu.addItem((item) => item.setTitle(t.openNote).setIcon('file-text').onClick(open));
 		if (entry.task !== null) {
@@ -378,20 +394,20 @@ export default class SidebarCalendarPlugin extends Plugin {
 		if (entry.onCalendar) {
 			menu.addItem((item) =>
 				item.setTitle(t.changeDuration).setIcon('calendar-range').onClick(() => {
-					new DurationModal(this.app, entry, this.strings(), this.dateLocale(), (start, end) => void this.changeEntryDates(entry, start, end, view)).open();
+					new DurationModal(this.app, entry, this.strings(), this.dateLocale(), (start, end) => void this.changeEntryDates(entry, start, end, from)).open();
 				}),
 			);
 		}
 		menu.addItem((item) =>
 			item.setTitle(t.moveToDate).setIcon('calendar-days').onClick(() => {
-				new MoveModal(this.app, entry, this.strings(), this.dateLocale(), (to) => void this.moveEntry(entry, to, view)).open();
+				new MoveModal(this.app, entry, this.strings(), this.dateLocale(), (to) => void this.moveEntry(entry, to, from)).open();
 			}),
 		);
 		const others = this.activeKinds().filter((kind) => kind.name !== entry.kind);
 		if (others.length > 0) {
 			menu.addItem((item) =>
 				item.setTitle(t.changeCategory).setIcon('folder-input').onClick(() => {
-					new KindModal(this.app, others, this.strings().chooseCategory, (kind) => void this.changeEntryKind(entry, kind, view)).open();
+					new KindModal(this.app, others, this.strings().chooseCategory, (kind) => void this.changeEntryKind(entry, kind, from)).open();
 				}),
 			);
 		}
@@ -400,10 +416,10 @@ export default class SidebarCalendarPlugin extends Plugin {
 	/**
 	 * Moves `entry`, with its indented lines, under the `# kind` section of its own note, keeping
 	 * its dates and whether it is a to-do (see `changeEntryKind`), by the same queue and editor-first
-	 * write as a move, and says where it went. A change made in a calendar `view` is shown there, as
+	 * write as a move, and says where it went. A change made in a calendar (`from`) is shown there, as
 	 * a move is (see `moveEntry`).
 	 */
-	async changeEntryKind(entry: EntryRef, kind: string, view?: CalendarView): Promise<void> {
+	async changeEntryKind(entry: EntryRef, kind: string, from?: EditOrigin): Promise<void> {
 		if (kind === entry.kind) return;
 		await this.queue((m) => m.couldNotMove(entry.title), async () => {
 			const rules = this.scheduleRules();
@@ -417,8 +433,8 @@ export default class SidebarCalendarPlugin extends Plugin {
 				new Notice(m.changedBeforeMove(entry.title));
 				return;
 			}
-			if (view && !view.shows(entry.start, entry.end)) view.showDay(entry.start);
-			if (!this.confirmedOnScreen(view, entry.start, entry.end)) new Notice(m.kindChanged(entry.title, kind));
+			this.follow(from, entry.start, entry.end);
+			if (!this.confirmedOnScreen(from, entry.start, entry.end)) new Notice(m.kindChanged(entry.title, kind));
 		});
 	}
 
@@ -427,22 +443,22 @@ export default class SidebarCalendarPlugin extends Plugin {
 	 * asks. A new end alone rewrites its line (`setEntryEnd`). A new start moves it to that day's
 	 * note, where an entry lives, ending on `end` (`moveEntry`).
 	 */
-	async changeEntryDates(entry: EntryRef, start: DayKey, end: DayKey, view?: CalendarView): Promise<void> {
-		if (start !== entry.start) await this.moveEntry(entry, start, view, end);
+	async changeEntryDates(entry: EntryRef, start: DayKey, end: DayKey, from?: EditOrigin): Promise<void> {
+		if (start !== entry.start) await this.moveEntry(entry, start, from, end);
 		else if (end !== entry.end) await this.setEntryEnd(entry, end);
 	}
 
 	/**
 	 * Moves `entry`, with its indented lines, to the daily note of `to` (created if missing), keeping
 	 * its length (or ending on `end` when given), its kind, and whether it is a to-do, and says where
-	 * it went: it may now be out of view. A move made in a calendar `view` (a drop, its menu, Move
+	 * it went: it may now be out of view. A move made in a calendar (`from`: a drop, its menu, Move
 	 * to today, a start handle) is shown there: that view keeps a selected day the entry now covers,
 	 * as a drop's, or else selects and shows `to`, and on a phone or tablet the notice is then left
-	 * out, as it is for a move from Overdue while the calendar is in sight (`confirmedOnScreen`).
+	 * out, as it is for a move from Overdue to a day in the weeks shown (`confirmedOnScreen`).
 	 * The new note gets it first, so a failure between the two writes leaves a copy rather than
 	 * nothing; a note made for a move that is then refused is removed again (`withNote`).
 	 */
-	async moveEntry(entry: EntryRef, to: DayKey, view?: CalendarView, end?: DayKey): Promise<void> {
+	async moveEntry(entry: EntryRef, to: DayKey, from?: EditOrigin, end?: DayKey): Promise<void> {
 		if (to === entry.start) return;
 		await this.queue((m) => m.couldNotMove(entry.title), async () => {
 			const rules = this.scheduleRules();
@@ -477,8 +493,8 @@ export default class SidebarCalendarPlugin extends Plugin {
 				new Notice(m.copiedTwice(entry.title, targetPath, entry.path));
 				return;
 			}
-			if (view && !view.shows(to, until)) view.showDay(to);
-			if (this.confirmedOnScreen(view, to, until)) return;
+			this.follow(from, to, until);
+			if (this.confirmedOnScreen(from, to, until)) return;
 			const range = formatRange(to, until, this.dateLocale());
 			new Notice(end === undefined ? m.moved(entry.title, range) : m.datesChanged(entry.title, range));
 		});
@@ -617,9 +633,17 @@ export default class SidebarCalendarPlugin extends Plugin {
 			.filter((view): view is CalendarView => view instanceof CalendarView);
 	}
 
-	/** Whether a calendar on screen already shows an edit to the days from `start` to `end`; see `confirmedOnScreen`. */
-	private confirmedOnScreen(view: CalendarView | undefined, start: DayKey, end: DayKey): boolean {
-		return confirmedOnScreen(Platform.isMobile, view, start, end, this.calendarViews().some((v) => inSight(v.contentEl)));
+	/**
+	 * Has the calendar an edit was made in show the entry, now on the days from `start` to `end`: a
+	 * selected day it covers, or else `start`, selected and in view. One that stays where it is does not.
+	 */
+	private follow(from: EditOrigin | undefined, start: DayKey, end: DayKey): void {
+		if (from && !from.stays && !from.view.shows(start, end)) from.view.showDay(start);
+	}
+
+	/** Whether the calendar an edit was made in already shows it on the days from `start` to `end`; see `confirmedOnScreen`. */
+	private confirmedOnScreen(from: EditOrigin | undefined, start: DayKey, end: DayKey): boolean {
+		return confirmedOnScreen(Platform.isMobile, from?.view, start, end);
 	}
 }
 

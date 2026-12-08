@@ -35,6 +35,7 @@ import { EntryLinks, linkEntries } from './entryLinks';
 import { LIST_HOLD_MS } from './longPress';
 import { renderDayList } from './renderDayList';
 import { formatRange } from '../date/formatDay';
+import { inSight } from '../notices';
 import { KindPaint, NoteMark, renderMonth } from './renderMonth';
 
 /** Wheel distance in pixels that slides the calendar one week. A mouse wheel notch is about 100. */
@@ -107,8 +108,8 @@ export class CalendarView extends ItemView {
 		this.plugin = plugin;
 		this.drag = createDayDrag({
 			onSelect: (start, end) => void this.plugin.promptEntry(start, end, this),
-			onResize: (event, start, end) => void this.plugin.changeEntryDates(event, start, end, this),
-			onMove: (event, start) => void this.plugin.moveEntry(event, start, this),
+			onResize: (event, start, end) => void this.plugin.changeEntryDates(event, start, end, { view: this }),
+			onMove: (event, start) => void this.plugin.moveEntry(event, start, { view: this }),
 			describe: (start, end) => formatRange(start, end, this.plugin.dateLocale()),
 			onEdge: (direction) => this.slideWeeks(direction),
 			onSwipe: (direction) => this.slideWeeks(direction),
@@ -197,7 +198,6 @@ export class CalendarView extends ItemView {
 		this.render();
 	}
 
-	/** Whether the view is out of sight: another tab of its sidebar is shown, or the sidebar is collapsed. */
 	/** Obsidian's own resize signal: the only one a popout window gets, where the observer never fires. */
 	onResize(): void {
 		if (this.isHidden()) return;
@@ -205,9 +205,9 @@ export class CalendarView extends ItemView {
 		else this.fitToPane();
 	}
 
+	/** Whether the view is out of sight: another tab of its sidebar is shown, the sidebar is collapsed, or a phone's drawer is closed. */
 	private isHidden(): boolean {
-		const el = this.contentEl;
-		return !el.isShown() || el.clientHeight === 0 || el.clientWidth === 0;
+		return !inSight(this.contentEl);
 	}
 
 	render(): void {
@@ -243,8 +243,9 @@ export class CalendarView extends ItemView {
 		const eventMenu = (event: CalendarEvent, at: MouseEvent | { x: number; y: number }, overdue = false) => {
 			const menu = new Menu();
 			// An overdue to-do moved or recategorized from today's list leaves the calendar on today,
-			// with the list where it was, for the next one: a notice says where it went instead.
-			this.plugin.addEntryItems(menu, event, (evt) => void this.openEvent(event, evt), overdue ? undefined : this);
+			// with the list where it was, for the next one: a notice says where it went instead, unless
+			// the calendar shows that day.
+			this.plugin.addEntryItems(menu, event, (evt) => void this.openEvent(event, evt), { view: this, stays: overdue });
 			if ('preventDefault' in at) {
 				at.preventDefault();
 				menu.showAtMouseEvent(at);
@@ -350,7 +351,7 @@ export class CalendarView extends ItemView {
 				onToggleTask: (event, done) => void this.plugin.setEntryTask(event, done),
 				// The list is what a thumb scrolls on a phone, so picking a row up takes a longer hold.
 				onStartMove: (event, evt, onMenu) => this.drag.startMove(event, evt, onMenu, LIST_HOLD_MS),
-				onMoveToToday: (event) => void this.plugin.moveEntry(event, today, this),
+				onMoveToToday: (event) => void this.plugin.moveEntry(event, today, { view: this }),
 				onShowAllOverdue: () => {
 					this.allOverdue = true;
 					// The focus goes on to the first row it brings.
@@ -429,7 +430,12 @@ export class CalendarView extends ItemView {
 	 */
 	shows(start: DayKey, end: DayKey): boolean {
 		const day = this.selectedDay;
-		return !this.isHidden() && start <= day && day <= end && windowWeeks({ ...this.window, rows: this.shownRows() }).flat().includes(day);
+		return start <= day && day <= end && this.showsAny(day, day);
+	}
+
+	/** Whether the view is in sight with a day from `start` to `end` among the rows shown, where its bar or its day's mark is seen. */
+	showsAny(start: DayKey, end: DayKey): boolean {
+		return !this.isHidden() && windowWeeks({ ...this.window, rows: this.shownRows() }).flat().some((day) => start <= day && day <= end);
 	}
 
 	/** Makes `day` the one the list is about. */

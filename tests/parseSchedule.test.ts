@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { appendScheduleLine, changeEntryKind, countSubheadings, putEntry, takeEntry, ParsedEntry, parseSchedule, setEntryEnd, setEntryTask, templateH1s } from '../src/data/parseSchedule';
+import { appendScheduleLine, changeEntryKind, countSubheadings, putEntry, takeEntry, ParsedEntry, parseSchedule, setEntryEnd, setEntryTask, templateH1s, titleEnd } from '../src/data/parseSchedule';
 
 const DAY = '2026-10-20';
 const KINDS = ['업무', '개인'];
@@ -443,4 +443,20 @@ test('countSubheadings counts the headings below H1 with the to-do sub-heading\'
 	const headings = [{ level: 1, heading: 'To do' }, { level: 2, heading: 'To do' }, { level: 6, heading: 'to do' }, { level: 3, heading: 'Todo' }];
 	assert.equal(countSubheadings(headings, 'To do'), 2);
 	assert.equal(countSubheadings(headings, ' 할 일 '), 0);
+});
+
+test('titleEnd gives the date a title\'s range token names, as its line will be read, before one not after the start is dropped', () => {
+	const start = '2026-12-20';
+	const cases: [string, string | null][] = [
+		['Trip ~12-22', '2026-12-22'],
+		['Trip ~01-02', '2027-01-02'],
+		['Trip ~12-22 (meeting)', '2026-12-22'],
+		['Trip ~9999-12-31', '9999-12-31'],
+		['Trip ~0019-12-20', '0019-12-20'],
+		['Trip ~2026-02-30', null],
+		['Trip', null],
+		['10:00 ~ standup', null],
+	];
+	for (const [title, expected] of cases) assert.equal(titleEnd(title, start), expected, title);
+	assert.equal(parseSchedule(`# 업무\n- Trip ~0019-12-20`, start, RULES)[0]?.end, start, 'a date before the start is no range when read');
 });

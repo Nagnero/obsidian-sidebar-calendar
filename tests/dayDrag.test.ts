@@ -137,7 +137,7 @@ function setup() {
 			timeout.fn();
 		}
 	};
-	return { grid, gridListeners, fire, tick, hold, intervals, offGrid, classes, buzzes, cards, entry };
+	return { grid, gridListeners, fire, tick, hold, intervals, offGrid, classes, buzzes, cards, entry, winListeners, timeouts };
 }
 
 function handlers(log: string[], extra: Partial<DayDragHandlers> = {}): DayDragHandlers {
@@ -597,4 +597,93 @@ test('a press while an earlier drag never got its release (a mouse let go outsid
 	assert.deepEqual(removed, [first]);
 	assert.deepEqual(log, ['begin', 'spread', 'end false null', 'begin']);
 	drag.cancel();
+});
+
+test('a finger held on a handle that rolls a few pixels across the day edge before lifting opens the menu, and changes no date', () => {
+	// j1-review #1: trip runs Dec 15-17 in the second row (y 150-200). Its start handle is at the left
+	// end of Dec 15 (x 80); its end handle at the right end of Dec 17 (x 200). Each finger lands just
+	// inside its day, holds, and rolls into the next day by less than the 10 px slop.
+	for (const [edge, x, rolls] of [
+		['start', 82, [80.5, 79]],
+		['end', 199, [201]],
+	] as const) {
+		const { grid, fire, hold } = setup();
+		const log: string[] = [];
+		const drag = createDayDrag(handlers(log));
+		drag.attach(grid(3, 6));
+		touchHandle(drag, trip, edge, x, 175, () => log.push('menu'));
+		hold(LONG_PRESS_MS);
+		rolls.forEach((to, i) => fire('pointermove', touch(to, 175, 700 + i * 100)));
+		fire('pointerup', touch(rolls.at(-1) ?? x, 175, 900));
+		// No `spread`: a phone's one or two weeks do not open more rows for the roll either.
+		assert.deepEqual(log, ['begin', 'end true null', 'menu'], edge);
+	}
+});
+
+test('a mouse pressed on a handle by the day edge that slips across it by less than a drag is a click, not a new day', () => {
+	const { grid, fire } = setup();
+	const log: string[] = [];
+	const drag = createDayDrag(handlers(log));
+	drag.attach(grid(3, 6));
+	drag.startResize(trip, press(81, 175), 'start');
+	fire('pointermove', { clientX: 79, clientY: 175 });
+	fire('pointerup', { clientX: 79, clientY: 175 });
+	assert.deepEqual(log, ['begin', 'end false null']);
+});
+
+test('the same roll on the middle of a bar opens the menu too, since a move counts only once it has moved', () => {
+	const { grid, fire, hold } = setup();
+	const log: string[] = [];
+	const drag = createDayDrag(handlers(log));
+	drag.attach(grid(3, 6));
+	drag.startMove(trip, touchPress(82, 175, true), () => log.push('menu'));
+	hold(LONG_PRESS_MS);
+	fire('pointermove', touch(79, 175, 800));
+	fire('pointerup', touch(79, 175, 900));
+	assert.deepEqual(log, ['begin', 'end true null', 'menu']);
+});
+
+test('a handle press cancelled by the page (pointercancel) or by the view closing leaves no timer, listener or drag behind', () => {
+	for (const how of ['pointercancel', 'close'] as const) {
+		const { grid, fire, hold, winListeners, timeouts, buzzes, cards } = setup();
+		const log: string[] = [];
+		const drag = createDayDrag(handlers(log));
+		drag.attach(grid(3, 6));
+		touchHandle(drag, trip, 'end', 199, 175, () => log.push('menu'));
+		if (how === 'pointercancel') fire('pointercancel', touch(199, 175, 100));
+		else drag.cancel();
+		hold(LONG_PRESS_MS);
+		const left = [...winListeners.entries()].filter(([, set]) => set.size > 0).map(([type]) => type);
+		assert.deepEqual({ log, buzzes: buzzes.length, cards: cards.length, timers: timeouts.size, left }, { log: [], buzzes: 0, cards: 0, timers: 0, left: [] }, how);
+	}
+});
+
+test('a second finger on another bar during a handle hold cancels the first: one gesture never both resizes and moves', () => {
+	const { grid, fire, hold } = setup();
+	const log: string[] = [];
+	const drag = createDayDrag(handlers(log));
+	drag.attach(grid(3, 6));
+	touchHandle(drag, trip, 'end', 199, 175, () => log.push('menu'));
+	const second = touchPress(30, 125, true);
+	(second as unknown as { pointerId: number }).pointerId = 2;
+	drag.startMove(event, second, () => log.push('menu2'));
+	hold(LONG_PRESS_MS);
+	fire('pointermove', { ...touch(100, 125, 700), pointerId: 2 });
+	fire('pointermove', { ...touch(110, 125, 800), pointerId: 2 });
+	fire('pointerup', { ...touch(110, 125, 900), pointerId: 2 });
+	assert.deepEqual(log, ['begin', 'spread', 'end true 2026-12-08', 'move to 2026-12-10']);
+});
+
+test('a pen on a handle waits for the hold too, as a pen on a bar does', () => {
+	const { grid, fire } = setup();
+	const log: string[] = [];
+	const drag = createDayDrag(handlers(log));
+	drag.attach(grid(3, 6));
+	const evt = touchPress(82, 175, true);
+	(evt as unknown as { pointerType: string }).pointerType = 'pen';
+	drag.startResize(trip, evt, 'start');
+	drag.startMove(trip, evt, () => log.push('menu'));
+	fire('pointermove', { ...touch(60, 175, 50), pointerType: 'pen' });
+	fire('pointerup', { ...touch(20, 175, 900), pointerType: 'pen' });
+	assert.ok(!log.some((l) => l.startsWith('resize')), log.join(', '));
 });

@@ -100,3 +100,56 @@ test('at any widths, a cut leaves at least four letters or two syllables on each
 		}
 	}
 });
+
+// j1-review: the rule's promises, checked as displayed over the layouts a calendar draws: [first part, full weeks…, last part].
+const LAYOUT_TITLES = [
+	'東京出張の準備会議', '歯医者に行く日', 'https://example.com/a/very/long/path/that/never/ends', 'Supercalifragilisticexpialidocious',
+	'2027년 시무식 준비', '회의 📅 Q4 리뷰', '가족여행 준비'.normalize('NFD'), 'Dr. Kimberly visit', '오늘의할일목록정리하기',
+	'Housewarming party', 'Quarterly planning workshop', '부산 출장 컨퍼런스 발표 준비', 'Family dinner', '치과', '시무식 준비',
+	'👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧 party', 'Ünïcödé façade déjà vu', 'ab-cd-ef-gh-ij-kl-mn',
+];
+
+test('over the layouts a calendar draws, every cut shows four units of the word on each side, and its second piece is in the very next row', () => {
+	const WIDE_CHAR = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Extended_Pictographic}]/u;
+	const width = (text: string) => graphemes(text).reduce((sum, g) => sum + (/^\s$/.test(g) ? 4 : WIDE_CHAR.test(g) ? (/\p{Extended_Pictographic}/u.test(g) ? 16 : 12) : 7), 0);
+	const units = (s: string) => graphemes(s).reduce((sum, g) => sum + (WIDE_CHAR.test(g) ? 2 : 1), 0);
+	/** What a row `room` wide shows of `piece`: all of it, or as much as fits before an ellipsis. */
+	const shown = (piece: string, room: number) => {
+		if (width(piece) <= room) return piece;
+		const chars = graphemes(piece);
+		let n = 0;
+		while (n < chars.length && width(chars.slice(0, n + 1).join('')) + width('…') <= room) n++;
+		return chars.slice(0, n).join('');
+	};
+	const problems = new Set<string>();
+	const parts = [10, 20, 26, 36, 52, 96, 210, 330];
+	for (const title of LAYOUT_TITLES) {
+		for (const full of [96, 210, 420]) {
+			for (const p of parts.filter((r) => r <= full)) {
+				for (const q of parts.filter((r) => r <= full)) {
+					for (const rooms of [[p, q], [p, full, q], [full, q], [p, full], [p, full - 4, full - 2]]) {
+						const pieces = flowTitle(title, rooms, width);
+						let at = 0;
+						const starts = pieces.map((piece) => {
+							if (piece === '') return -1;
+							while (!title.startsWith(piece, at)) at++;
+							at += piece.length;
+							return at - piece.length;
+						});
+						for (let i = 1; i < pieces.length; i++) {
+							const start = starts[i] ?? -1;
+							const before = title[start - 1];
+							if (start === -1 || before === undefined || /\s/.test(before)) continue;
+							const what = `${JSON.stringify(title)} ${JSON.stringify(rooms)} => ${JSON.stringify(pieces)}`;
+							if (starts[i - 1] === -1) problems.add(`an empty row between the pieces of a cut word: ${what}`);
+							const head = shown(pieces[i - 1] ?? '', rooms[i - 1] ?? 0).split(/\s/).pop() ?? '';
+							const tail = shown(pieces[i] ?? '', rooms[i] ?? 0).split(/\s/)[0] ?? '';
+							if (units(head) < 4 || units(tail) < 4) problems.add(`a stray piece "${head}" | "${tail}": ${what}`);
+						}
+					}
+				}
+			}
+		}
+	}
+	assert.deepEqual([...problems].slice(0, 10), []);
+});

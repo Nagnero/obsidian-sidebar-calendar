@@ -1,4 +1,20 @@
-import { addDays, DayKey, diffDays } from '../date/dayKey';
+import { addDays, DayKey, diffDays, parseDayKey } from '../date/dayKey';
+
+/**
+ * The first and last days a dialog takes. A year typed into a date field one digit at a time goes
+ * through 0001, 0019 and 0192 on its way to 1925, and "19" typed into the year part meaning the
+ * day stays 0019: an entry put on such a day would land in a daily note for the year 19, its bar
+ * running through every week up to its end. A number of days large enough ends past any year too.
+ */
+export const FIRST_YEAR = 1900;
+export const LAST_YEAR = 2999;
+export const FIRST_DAY: DayKey = `${FIRST_YEAR}-01-01`;
+export const LAST_DAY: DayKey = `${LAST_YEAR}-12-31`;
+
+/** Whether `day` is a real `YYYY-MM-DD` date from `FIRST_DAY` to `LAST_DAY`, one a dialog may set. */
+export function inBounds(day: DayKey | null): day is DayKey {
+	return day !== null && parseDayKey(day) === day && FIRST_DAY <= day && day <= LAST_DAY;
+}
 
 /** The dates the duration dialog holds; null while a field holds something that is not a date. */
 export interface DialogDates {
@@ -9,9 +25,17 @@ export interface DialogDates {
 /** A change in one of the dialog's fields: its start, its number of days (typed, stepped or a chip), or its end. */
 export type DatesEdit = { start: DayKey | null } | { days: number | null } | { end: DayKey | null };
 
-/** How many days `dates` cover, or null when they are not a range: a date missing, or the start after the end. */
+/**
+ * How many days `dates` cover, or null when they are not a range: a date missing or out of bounds
+ * (see `inBounds`), or the start after the end.
+ */
 export function rangeDays({ start, end }: DialogDates): number | null {
-	return start !== null && end !== null && start <= end ? diffDays(start, end) + 1 : null;
+	return inBounds(start) && inBounds(end) && start <= end ? diffDays(start, end) + 1 : null;
+}
+
+/** Whether `dates` hold a date out of bounds, which the dialog refuses with its own word; see `inBounds`. */
+export function outOfBounds({ start, end }: DialogDates): boolean {
+	return (start !== null && !inBounds(start)) || (end !== null && !inBounds(end));
 }
 
 /**

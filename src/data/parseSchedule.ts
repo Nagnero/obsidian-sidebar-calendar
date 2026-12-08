@@ -502,16 +502,29 @@ function parseItem(content: string, day: DayKey): Omit<ParsedEntry, 'line' | 'ki
 
 /** The end date a `~…` token names, or `start` when it is invalid or before `start`. */
 function resolveEnd(match: RegExpExecArray, start: DayKey): DayKey {
-	const [, y, m, d, shortM, shortD] = match;
-	let end: DayKey | null;
-	if (y !== undefined) {
-		end = dayKey(Number(y), Number(m), Number(d));
-	} else {
-		const { year } = yearMonth(start);
-		end = dayKey(year, Number(shortM), Number(shortD));
-		if (end !== null && end < start) end = dayKey(year + 1, Number(shortM), Number(shortD));
-	}
+	const end = namedEnd(match, start);
 	return end !== null && end >= start ? end : start;
+}
+
+/** The date a `~…` token names, or null when it is no real date; `~MM-DD` is the first such day from `start`. */
+function namedEnd(match: RegExpExecArray, start: DayKey): DayKey | null {
+	const [, y, m, d, shortM, shortD] = match;
+	if (y !== undefined) return dayKey(Number(y), Number(m), Number(d));
+	const { year } = yearMonth(start);
+	const end = dayKey(year, Number(shortM), Number(shortD));
+	return end !== null && end < start ? dayKey(year + 1, Number(shortM), Number(shortD)) : end;
+}
+
+/**
+ * The date the `~…` token at the end of `title` names, for an entry starting on `start`, as its
+ * line will be read (see `parseItem`), before a date that is not after `start` is dropped; null
+ * when there is no token.
+ */
+export function titleEnd(title: string, start: DayKey): DayKey | null {
+	const text = title.trim();
+	const paren = PAREN_RE.exec(text);
+	const range = RANGE_RE.exec(text) ?? (paren ? RANGE_RE.exec(text.slice(0, paren.index)) : null);
+	return range ? namedEnd(range, start) : null;
 }
 
 function dayKey(year: number, month: number, day: number): DayKey | null {

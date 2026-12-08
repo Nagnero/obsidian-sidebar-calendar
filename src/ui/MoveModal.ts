@@ -4,10 +4,12 @@ import type { CalendarStrings } from '../i18n';
 import { trapFocus } from './trapFocus';
 import type { EntryRange } from './DurationModal';
 import { formatRange } from '../date/formatDay';
+import { FIRST_DAY, FIRST_YEAR, inBounds, LAST_DAY, LAST_YEAR } from './durationDates';
 
 /**
  * Asks which day an entry should start on, previewing its new range at the same length. Move or
- * Enter moves it; Cancel or Escape closes. The same start moves nothing.
+ * Enter moves it; Cancel or Escape closes. The same start moves nothing, and neither does one that
+ * puts the entry out of bounds (see `inBounds`), however it was typed.
  */
 export class MoveModal extends Modal {
 	constructor(
@@ -32,7 +34,7 @@ export class MoveModal extends Modal {
 
 		const row = contentEl.createEl('label', { cls: 'sidebar-calendar__duration' });
 		row.createSpan({ cls: 'sidebar-calendar__duration-label', text: t.starts });
-		const date = row.createEl('input', { type: 'date', cls: 'sidebar-calendar__duration-date' });
+		const date = row.createEl('input', { type: 'date', cls: 'sidebar-calendar__duration-date', attr: { min: FIRST_DAY, max: addDays(LAST_DAY, -length) } });
 		date.value = entry.start;
 		const preview = contentEl.createDiv({ cls: 'sidebar-calendar__duration-preview' });
 		const buttons = contentEl.createDiv({ cls: 'modal-button-container' });
@@ -40,9 +42,14 @@ export class MoveModal extends Modal {
 		const move = buttons.createEl('button', { cls: 'mod-cta', text: t.move });
 
 		const update = () => {
-			start = parseDayKey(date.value);
+			const typed = parseDayKey(date.value);
+			start = inBounds(typed) && inBounds(addDays(typed, length)) ? typed : null;
 			move.disabled = start === null;
-			preview.setText(start === null ? t.chooseDate : formatRange(start, addDays(start, length), this.locale));
+			preview.setText(
+				typed === null ? t.chooseDate
+				: start === null ? t.datesOutOfRange(FIRST_YEAR, LAST_YEAR)
+				: formatRange(start, addDays(start, length), this.locale),
+			);
 		};
 		const submit = () => {
 			if (start === null) return;

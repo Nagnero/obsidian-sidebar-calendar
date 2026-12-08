@@ -39,3 +39,65 @@ test('on a phone or tablet it opens with its title focused, so no keyboard cover
 	assert.equal(titleEl.tabIndex, -1);
 	assert.equal(days.selected, false);
 });
+
+/** Opens "Change dates…" for the entry on the 20th, in `lang`, and gives its fields and what it applied. */
+function dialog(lang: 'en' | 'ko' = 'en') {
+	const applied: string[] = [];
+	const modal = new DurationModal(new MockApp() as unknown as App, { title: 'Family dinner', start: '2026-12-20', end: '2026-12-20' }, CALENDAR_STRINGS[lang], lang, (start, end) => applied.push(`${start}..${end}`));
+	modal.open();
+	const all = (modal as unknown as Mock.Modal).contentEl.querySelectorAll();
+	const find = (test: (el: Mock.FakeElement) => boolean) => {
+		const el = all.find(test);
+		assert.ok(el);
+		return el;
+	};
+	const fire = (el: Mock.FakeElement, type: string, evt: object = {}) => el.listeners[type]?.forEach((fn) => fn({ key: '', isComposing: false, preventDefault() {}, ...evt }));
+	const fields = {
+		starts: find((el) => el.cls.includes('duration-start')),
+		days: find((el) => el.type === 'number'),
+		ends: find((el) => el.cls.includes('duration-end')),
+		preview: find((el) => el.cls === 'sidebar-calendar__duration-preview'),
+		apply: find((el) => el.cls === 'mod-cta'),
+	};
+	/** Types `value` into `field`, as a date picker or the keyboard leaves it. */
+	const type = (field: Mock.FakeElement, value: string) => {
+		field.value = value;
+		fire(field, 'input');
+	};
+	const enter = (field: Mock.FakeElement) => fire(field, 'keydown', { key: 'Enter' });
+	return { ...fields, type, enter, applied };
+}
+
+test('both date fields are limited to 1900–2999, for the picker', () => {
+	const { starts, ends } = dialog();
+	for (const field of [starts, ends]) assert.deepEqual([field.attrs.min, field.attrs.max], ['1900-01-01', '2999-12-31']);
+});
+
+test('"19" typed into the year part of Starts is refused with a word on the year, and Enter and Apply write nothing', () => {
+	// j2-users #1: the start became 0019-12-20 and Apply moved the entry into a note for the year 19.
+	for (const [lang, word] of [['en', 'Dates go from 1900 to 2999. Check the year.'], ['ko', '날짜는 1900년부터 2999년까지만 쓸 수 있습니다. 연도를 확인하세요.']] as const) {
+		const { starts, preview, apply, type, enter, applied } = dialog(lang);
+		type(starts, '0019-12-20');
+		assert.equal(preview.text, word, lang);
+		assert.equal(apply.disabled, true, lang);
+		enter(starts);
+		assert.deepEqual(applied, [], lang);
+		// Put right, it applies.
+		type(starts, '2026-12-19');
+		assert.equal(apply.disabled, false, lang);
+		enter(starts);
+		assert.deepEqual(applied, ['2026-12-19..2026-12-20'], lang);
+	}
+});
+
+test('an end after 2999, typed or reached by a number of days, is refused the same way', () => {
+	const { ends, days, preview, apply, type, enter, applied } = dialog();
+	type(ends, '3026-12-20');
+	assert.deepEqual([preview.text, apply.disabled], ['Dates go from 1900 to 2999. Check the year.', true]);
+	type(days, '999999');
+	assert.deepEqual([preview.text, apply.disabled], ['Dates go from 1900 to 2999. Check the year.', true]);
+	enter(days);
+	assert.deepEqual(applied, []);
+	type(days, '2');
+	assert.deepEqual([preview.text, apply.disabled], ['Sun, Dec 20 – Mon, Dec 21', false]);
+});

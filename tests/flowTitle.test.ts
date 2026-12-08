@@ -84,3 +84,16 @@ test('the rows put back together give the title, and each row but the last fits'
 		pieces.slice(0, -1).forEach((piece) => assert.ok(measure(piece) <= room, `"${piece}" fits in ${room}`));
 	}
 });
+
+test('a long word whose rest fits nowhere after the cut is measured about once per place, not the whole rest at every place it could be cut', () => {
+	// j1-review #6: a 200-letter word in rows [450, 20] measured 11,378 characters, 57 times the title.
+	for (const title of ['x'.repeat(200), 'https://example.com/' + 'abcdefghij'.repeat(18), '가'.repeat(200)]) {
+		let measured = 0;
+		const pieces = flowTitle(title, [450, 20], (text) => {
+			measured += text.length;
+			return [...text].length * 7;
+		});
+		assert.equal(pieces.join(''), title);
+		assert.ok(measured <= 10 * title.length, `${title.slice(0, 10)}…: ${measured} characters measured`);
+	}
+});

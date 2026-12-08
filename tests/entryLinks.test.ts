@@ -51,12 +51,14 @@ function page() {
 	};
 	/** A finger put down on `part`, or on a day outside any entry, and how it ends. */
 	const finger = (part: Part | null, type: 'pointerdown' | 'pointerup' | 'pointercancel', pointerId = 1, pointerType = 'touch') =>
-		send(type, { pointerType, pointerId, target: part ? el(part) : { closest: () => null } });
+		send(type, { pointerType, pointerId, clientX: 0, clientY: 0, target: part ? el(part) : { closest: () => null } });
+	/** The finger `pointerId`, put down at 0, 0, now at `x`, `y`. */
+	const slide = (x: number, y: number, pointerId = 1) => send('pointermove', { pointerType: 'touch', pointerId, clientX: x, clientY: y });
 	const tap = (part: Part | null) => {
 		finger(part, 'pointerdown');
 		finger(part, 'pointerup');
 	};
-	return { links, draw, send, lit, point, focus, finger, tap };
+	return { links, draw, send, lit, point, focus, finger, slide, tap };
 }
 
 test('pointing at one week of a bar lights up every week of it and its row, and nothing else', () => {
@@ -175,4 +177,69 @@ test('drawn again, what a finger lit goes dark; a mouse press lights nothing up'
 	finger(bar ?? null, 'pointerdown', 1, 'mouse');
 	finger(bar ?? null, 'pointerup', 1, 'mouse');
 	assert.deepEqual(lit(), [false, false]);
+});
+
+test('on a screen with a mouse too, what a finger lit goes dark once the mouse points or clicks', () => {
+	// j1-review #4: the touched entry stayed lit beside the one the mouse pointed at.
+	const { draw, lit, tap, point, finger, send } = page();
+	const [trip, , dentist] = draw('trip', 'trip', 'dentist');
+	tap(trip ?? null);
+	assert.deepEqual(lit(), [true, true, false]);
+	point(dentist ?? null);
+	assert.deepEqual(lit(), [false, false, true], 'only what the mouse points at');
+	send('pointerleave', {});
+	tap(trip ?? null);
+	// A click elsewhere, one that opens a note and draws nothing again.
+	finger(null, 'pointerdown', 7, 'mouse');
+	finger(null, 'pointerup', 7, 'mouse');
+	assert.deepEqual(lit(), [false, false, false]);
+});
+
+test('a press the page takes for a scroll only after it lit up gives back what was lit before it', (t) => {
+	// j1-review #5, j2-users #6: a thumb rested on a row, then scrolled; the row stayed lit, and the last tap's light was gone.
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const { draw, lit, tap, finger } = page();
+	const [trip, , dentist] = draw('trip', 'trip', 'dentist');
+	tap(trip ?? null);
+	finger(dentist ?? null, 'pointerdown');
+	t.mock.timers.tick(TOUCH_LINK_MS + 20);
+	assert.deepEqual(lit(), [false, false, true], 'the resting thumb lights its row');
+	finger(dentist ?? null, 'pointercancel');
+	assert.deepEqual(lit(), [true, true, false]);
+	tap(null);
+	finger(dentist ?? null, 'pointerdown');
+	t.mock.timers.tick(TOUCH_LINK_MS + 20);
+	finger(dentist ?? null, 'pointercancel');
+	assert.deepEqual(lit(), [false, false, false], 'with nothing lit before, nothing');
+});
+
+test('a finger already sliding when its light is due lights nothing until it lifts, and nothing at all once it goes as far as a scroll', (t) => {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const { draw, lit, finger, slide } = page();
+	const [trip, , dentist] = draw('trip', 'trip', 'dentist');
+	finger(trip ?? null, 'pointerdown');
+	slide(3, 4);
+	t.mock.timers.tick(TOUCH_LINK_MS);
+	assert.deepEqual(lit(), [false, false, false], '5 px by then');
+	finger(trip ?? null, 'pointerup');
+	assert.deepEqual(lit(), [true, true, false], 'a tap that wobbled');
+	// A week swipe starting on a bar, or a scroll starting on a row, that the page has not cancelled yet.
+	finger(dentist ?? null, 'pointerdown');
+	slide(6, 0);
+	slide(30, 2);
+	t.mock.timers.tick(TOUCH_LINK_MS);
+	finger(dentist ?? null, 'pointerup');
+	assert.deepEqual(lit(), [true, true, false], "the swipe lit nothing and left the last tap's light");
+});
+
+test('drawn again during a press, a scroll after it does not bring back a light from the old drawing', (t) => {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const { links, draw, lit, tap, finger } = page();
+	const [trip, , dentist] = draw('trip', 'trip', 'dentist');
+	tap(trip ?? null);
+	finger(dentist ?? null, 'pointerdown');
+	t.mock.timers.tick(TOUCH_LINK_MS);
+	links.refresh();
+	finger(dentist ?? null, 'pointercancel');
+	assert.deepEqual(lit(), [false, false, false]);
 });

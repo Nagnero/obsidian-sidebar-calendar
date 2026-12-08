@@ -56,6 +56,7 @@ interface ElementOptions {
 	text?: string;
 	type?: string;
 	attr?: Record<string, string | number>;
+	prepend?: boolean;
 }
 
 /** The document a dialog's elements are in, which knows which of them has the focus. */
@@ -69,12 +70,14 @@ export class FakeDocument {
 /** Just enough of an element for a dialog's `onOpen`: children, attributes, listeners and focus. */
 export class FakeElement {
 	children: FakeElement[] = [];
+	parent: FakeElement | null = null;
 	attrs: Record<string, string> = {};
 	cls: string;
 	text: string;
 	type: string;
 	value = '';
 	min = '';
+	max = '';
 	disabled = false;
 	selected = false;
 	tabIndex: number;
@@ -88,7 +91,9 @@ export class FakeElement {
 	}
 	createEl(tag: string, opts?: ElementOptions): FakeElement {
 		const child = new FakeElement(tag.toUpperCase(), this.doc, opts);
-		this.children.push(child);
+		child.parent = this;
+		if (opts?.prepend) this.children.unshift(child);
+		else this.children.push(child);
 		return child;
 	}
 	createDiv(opts?: ElementOptions): FakeElement {
@@ -100,6 +105,10 @@ export class FakeElement {
 	setText(text: string): void {
 		this.text = text;
 	}
+	appendText(text: string): void {
+		this.text += text;
+	}
+	setCssProps(): void {}
 	setAttr(name: string, value: string | number | boolean): void {
 		this.attrs[name] = String(value);
 	}
@@ -114,6 +123,9 @@ export class FakeElement {
 	}
 	empty(): void {
 		this.children = [];
+	}
+	remove(): void {
+		if (this.parent) this.parent.children = this.parent.children.filter((child) => child !== this);
 	}
 	isShown(): boolean {
 		return true;

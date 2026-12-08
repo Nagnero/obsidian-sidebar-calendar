@@ -4,23 +4,13 @@ import { trapFocus } from '../src/ui/trapFocus';
 
 /**
  * A dialog whose controls are `names`, in order; `date` ones are date fields. Its title comes
- * before them and is focused but no Tab stop, as on a phone (see `DurationModal`).
+ * before them and is focused but no Tab stop, as on a phone (see `DurationModal`). The guards
+ * `trapFocus` adds go before and after everything else, as `createSpan` puts them.
  */
 function setup(names: string[]) {
 	const focused: string[] = [];
-	const timers: (() => void)[] = [];
 	(globalThis as Record<string, unknown>).Node ??= { DOCUMENT_POSITION_FOLLOWING: 4 };
-	const title = {
-		name: 'title',
-		tagName: 'DIV',
-		tabIndex: -1,
-		disabled: false,
-		isShown: () => true,
-		// Every control follows it.
-		compareDocumentPosition: () => 4,
-		focus: () => focused.push('title'),
-	};
-	const controls = names.map((name) => ({
+	const control = (name: string, extra: object = {}) => ({
 		name,
 		tagName: name.startsWith('date') ? 'INPUT' : 'BUTTON',
 		type: name.startsWith('date') ? 'date' : 'submit',
@@ -28,58 +18,103 @@ function setup(names: string[]) {
 		disabled: false,
 		isShown: () => true,
 		focus: () => focused.push(name),
-	}));
+		remove: () => {},
+		...extra,
+	});
+	// Every control follows the title.
+	const title = control('title', { tagName: 'DIV', type: undefined, tabIndex: -1, compareDocumentPosition: () => 4 });
+	const controls = names.map((name) => control(name));
 	const outside = { name: 'behind', closest: () => null };
 	let keydown: (evt: object) => void = () => {};
 	let focusin: (evt: object) => void = () => {};
 	const doc = {
 		activeElement: null as unknown,
-		defaultView: { setTimeout: (fn: () => void) => timers.push(fn) },
 		addEventListener: (_: string, fn: (evt: object) => void) => (focusin = fn),
 		removeEventListener: () => {},
 	};
-	const all = [title, ...controls];
+	const all: ReturnType<typeof control>[] = [title, ...controls];
 	const modalEl = {
 		doc,
 		querySelectorAll: () => all,
 		addEventListener: (_: string, fn: (evt: object) => void) => (keydown = fn),
 		contains: (node: unknown) => all.includes(node as (typeof all)[number]),
+		createSpan: ({ prepend }: { prepend?: boolean }) => {
+			const guard = control(prepend ? 'guard-before' : 'guard-after', { tagName: 'SPAN', type: undefined });
+			if (prepend) all.unshift(guard);
+			else all.push(guard);
+			return guard;
+		},
 	};
 	trapFocus(modalEl as unknown as HTMLElement);
+	const find = (name: string) => all.find((c) => c.name === name);
 	/** Shift+Tab (or Tab) on `name`; whether the dialog took it over. */
 	const tab = (name: string, shiftKey: boolean) => {
-		doc.activeElement = all.find((c) => c.name === name);
+		doc.activeElement = find(name);
 		let prevented = false;
 		keydown({ key: 'Tab', shiftKey, preventDefault: () => (prevented = true) });
 		return prevented;
 	};
-	const leave = () => focusin({ target: outside });
-	const tick = () => timers.splice(0).forEach((fn) => fn());
-	return { tab, leave, tick, focused };
+	/** The browser moved the focus to `name`. */
+	const land = (name: string) => focusin({ target: find(name) ?? outside });
+	/**
+	 * Shift+Tab (or Tab) on `name`, from a date field's last part that way, and where the focus ends
+	 * up. What the dialog leaves to the browser goes to the next stop that way in the dialog, or
+	 * nowhere: Obsidian leaves nothing behind a dialog the browser can reach, so the focus stays.
+	 */
+	const press = (name: string, shiftKey: boolean) => {
+		const before = focused.length;
+		if (tab(name, shiftKey)) return focused.at(-1);
+		const from = all.findIndex((c) => c.name === name);
+		const way = shiftKey ? all.slice(0, from).reverse() : all.slice(from + 1);
+		const next = way.find((c) => c.tabIndex >= 0);
+		if (!next) return name;
+		land(next.name);
+		return focused.length > before ? focused.at(-1) : next.name;
+	};
+	return { tab, land, press, focused, all };
 }
 
 test('Shift+Tab on the first control wraps to the last, and Tab on the last to the first', () => {
-	const { tab, focused } = setup(['minus', 'cancel', 'apply']);
-	assert.equal(tab('minus', true), true);
+	const { tab, focused } = setup(['days', 'cancel', 'apply']);
+	assert.equal(tab('days', true), true);
 	assert.equal(tab('apply', false), true);
-	assert.deepEqual(focused, ['apply', 'minus']);
+	assert.deepEqual(focused, ['apply', 'days']);
 });
 
-test('a date field first keeps Shift+Tab for its own parts, and wraps only when the focus leaves it', () => {
-	const { tab, leave, tick, focused } = setup(['date-start', 'cancel', 'apply']);
-	assert.equal(tab('date-start', true), false, 'the browser moves to the date\'s month');
-	tick();
-	assert.deepEqual(focused, []);
-	assert.equal(tab('date-start', true), false);
-	leave();
-	assert.deepEqual(focused, ['apply'], 'out of the field, around to the last control');
-	// Focus that lands behind the dialog otherwise goes back where it was, here to the first control.
-	tick();
-	leave();
-	assert.deepEqual(focused, ['apply', 'date-start']);
+test('a date field first keeps Shift+Tab for its own parts, and the guard before it passes the focus around to the last control', () => {
+	// h2-phone, j1-review #3, j2-users #7: in Obsidian, Shift+Tab out of Starts had nowhere to go, and the
+	// focus stayed in it for good. Its parts stay a Shift+Tab apart, as the keyboard path to its day needs.
+	const { tab, press } = setup(['date-start', 'minus', 'cancel', 'apply']);
+	assert.equal(tab('date-start', true), false, "the browser moves to the date's part before, or out of it");
+	assert.equal(press('date-start', true), 'apply');
+	assert.equal(press('apply', false), 'date-start');
 });
 
-test('Shift+Tab on the title a phone\'s dialog opens on wraps to the last control; Tab leaves it to the browser, which goes on to the first', () => {
+test('a date field last keeps Tab for its own parts, and the guard after it passes the focus around to the first control', () => {
+	const { tab, press } = setup(['cancel', 'apply', 'date-end']);
+	assert.equal(tab('date-end', false), false);
+	assert.equal(press('date-end', false), 'cancel');
+	assert.equal(press('cancel', true), 'date-end');
+});
+
+test('the guards are no stops of their own: a control at either end next to one still wraps past it', () => {
+	const { tab, focused, all } = setup(['days', 'apply']);
+	assert.deepEqual(all.map((c) => c.name), ['guard-before', 'title', 'days', 'apply', 'guard-after']);
+	assert.equal(tab('apply', false), true);
+	assert.equal(tab('days', true), true);
+	assert.deepEqual(focused, ['days', 'apply']);
+});
+
+test('focus that lands behind the dialog goes back to where it last was, or to its first control', () => {
+	const { land, focused } = setup(['days', 'cancel', 'apply']);
+	land('behind');
+	assert.deepEqual(focused, ['days']);
+	land('cancel');
+	land('behind');
+	assert.deepEqual(focused, ['days', 'cancel']);
+});
+
+test("Shift+Tab on the title a phone's dialog opens on wraps to the last control; Tab leaves it to the browser, which goes on to the first", () => {
 	const { tab, focused } = setup(['date-start', 'cancel', 'apply']);
 	assert.equal(tab('title', true), true);
 	assert.deepEqual(focused, ['apply']);

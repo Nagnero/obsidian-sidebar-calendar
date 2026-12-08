@@ -1,10 +1,10 @@
 import { App, Modal, Platform } from 'obsidian';
-import { DayKey, parseDayKey } from '../date/dayKey';
+import { DayKey, diffDays, parseDayKey } from '../date/dayKey';
 import type { CalendarStrings } from '../i18n';
 import { trapFocus } from './trapFocus';
 import type { CalendarEvent } from '../types';
 import { formatRange } from '../date/formatDay';
-import { DatesEdit, DialogDates, editDates, rangeDays } from './durationDates';
+import { DatesEdit, DialogDates, editDates, FIRST_DAY, FIRST_YEAR, inBounds, LAST_DAY, LAST_YEAR, outOfBounds, rangeDays } from './durationDates';
 
 /** What the duration dialog needs to know about an entry. */
 export type EntryRange = Pick<CalendarEvent, 'title' | 'start' | 'end'>;
@@ -17,7 +17,8 @@ const PRESETS = [1, 2, 3, 7] as const;
  * buttons, preset chips, and an end date, kept in sync (see `editDates`: a new start keeps the
  * end; the days and chips count from the start) and previewed as a range, with a word on the note
  * the entry goes to when its start changes. Apply or Enter in a field writes the new dates; Cancel
- * or Escape closes. Unchanged dates write nothing.
+ * or Escape closes. Unchanged dates write nothing, and neither do dates out of bounds (`inBounds`),
+ * however they were typed: the date fields' own limits hold only for their picker.
  */
 export class DurationModal extends Modal {
 	constructor(
@@ -41,7 +42,11 @@ export class DurationModal extends Modal {
 
 		const startRow = contentEl.createEl('label', { cls: 'sidebar-calendar__duration' });
 		startRow.createSpan({ cls: 'sidebar-calendar__duration-label', text: t.starts });
-		const startDate = startRow.createEl('input', { type: 'date', cls: 'sidebar-calendar__duration-date sidebar-calendar__duration-start' });
+		const startDate = startRow.createEl('input', {
+			type: 'date',
+			cls: 'sidebar-calendar__duration-date sidebar-calendar__duration-start',
+			attr: { min: FIRST_DAY, max: LAST_DAY },
+		});
 
 		const daysRow = contentEl.createDiv({ cls: 'sidebar-calendar__duration' });
 		daysRow.createSpan({ cls: 'sidebar-calendar__duration-label', text: t.days });
@@ -62,7 +67,11 @@ export class DurationModal extends Modal {
 
 		const endRow = contentEl.createEl('label', { cls: 'sidebar-calendar__duration' });
 		endRow.createSpan({ cls: 'sidebar-calendar__duration-label', text: t.ends });
-		const date = endRow.createEl('input', { type: 'date', cls: 'sidebar-calendar__duration-date sidebar-calendar__duration-end' });
+		const date = endRow.createEl('input', {
+			type: 'date',
+			cls: 'sidebar-calendar__duration-date sidebar-calendar__duration-end',
+			attr: { min: FIRST_DAY, max: LAST_DAY },
+		});
 
 		const preview = contentEl.createDiv({ cls: 'sidebar-calendar__duration-preview' });
 		const moves = contentEl.createDiv({ cls: 'sidebar-calendar__duration-note' });
@@ -78,15 +87,22 @@ export class DurationModal extends Modal {
 			if (typedIn !== startDate) startDate.value = start ?? '';
 			if (typedIn !== input) input.value = days === null ? '' : String(days);
 			if (typedIn !== date) date.value = end ?? '';
-			date.min = start ?? '';
+			const from = inBounds(start) ? start : null;
+			date.min = from ?? FIRST_DAY;
+			input.max = from === null ? '' : String(diffDays(from, LAST_DAY) + 1);
 			minus.disabled = days === null || days <= 1;
-			plus.disabled = days === null;
+			plus.disabled = days === null || end === LAST_DAY;
 			apply.disabled = days === null;
 			for (const { days: preset, chip } of presets) {
-				chip.disabled = start === null;
+				chip.disabled = from === null;
 				chip.setAttr('aria-pressed', String(preset === days));
 			}
-			preview.setText(start === null ? t.chooseDate : end === null || days === null ? t.invalidDuration : formatRange(start, end, this.locale));
+			preview.setText(
+				start === null ? t.chooseDate
+				: outOfBounds(dates) ? t.datesOutOfRange(FIRST_YEAR, LAST_YEAR)
+				: end === null || days === null ? t.invalidDuration
+				: formatRange(start, end, this.locale),
+			);
 			moves.setText(start !== null && days !== null && start !== entry.start ? t.startMoves(formatRange(start, start, this.locale)) : '');
 		};
 		/** The number of days now plus `by`, when the dates are a range and that is at least one day. */

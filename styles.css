@@ -323,8 +323,10 @@ body.sidebar-calendar-is-moving * {
 	cursor: pointer;
 }
 
-/* The start handle sits at the left end of the segment holding the entry's first day, the end
-   handle at the right end of the one holding its last. */
+/* The start handle sits at the start of the segment holding the entry's first day, the end
+   handle at the end of the one holding its last. Sides are inline, here and for the cut ends below:
+   in an Obsidian set to a right-to-left language the weeks run right to left, and an entry's first
+   day is at its bar's right. */
 .sidebar-calendar__bar {
 	position: relative;
 }
@@ -338,11 +340,11 @@ body.sidebar-calendar-is-moving * {
 }
 
 .sidebar-calendar__bar-handle.is-start {
-	left: 0;
+	inset-inline-start: 0;
 }
 
 .sidebar-calendar__bar-handle.is-end {
-	right: 0;
+	inset-inline-end: 0;
 }
 
 /* For a finger: the bar's first or last 20 px, a little above and below it too. After the rule
@@ -384,20 +386,20 @@ body.sidebar-calendar-is-moving * {
 }
 
 .sidebar-calendar__bar:hover .sidebar-calendar__bar-handle.is-start::after {
-	left: 2px;
+	inset-inline-start: 2px;
 }
 
 .sidebar-calendar__bar:hover .sidebar-calendar__bar-handle.is-end::after {
-	right: 2px;
+	inset-inline-end: 2px;
 }
 
 /* On a titled bar the lines sit in the title's padding, or the first letter would hide the start's. */
 .sidebar-calendar__weeks.is-titled .sidebar-calendar__bar:hover .sidebar-calendar__bar-handle.is-start::after {
-	left: 0;
+	inset-inline-start: 0;
 }
 
 .sidebar-calendar__weeks.is-titled .sidebar-calendar__bar:hover .sidebar-calendar__bar-handle.is-end::after {
-	right: 0;
+	inset-inline-end: 0;
 }
 
 .sidebar-calendar__weeks.is-resizing,
@@ -463,15 +465,15 @@ body.sidebar-calendar-is-moving * {
 /* A bar cut at the week edge runs to the edge with a flat end, so it reads as continuing. As
    specific as the titled chip's rounding above, so a chip gets the flat end too. */
 .sidebar-calendar__weeks .sidebar-calendar__bar.is-continued-before {
-	margin-left: 0;
-	border-top-left-radius: 0;
-	border-bottom-left-radius: 0;
+	margin-inline-start: 0;
+	border-start-start-radius: 0;
+	border-end-start-radius: 0;
 }
 
 .sidebar-calendar__weeks .sidebar-calendar__bar.is-continued-after {
-	margin-right: 0;
-	border-top-right-radius: 0;
-	border-bottom-right-radius: 0;
+	margin-inline-end: 0;
+	border-start-end-radius: 0;
+	border-end-end-radius: 0;
 }
 
 /* A finger has no hover to light an entry up as one, so on a touch screen a titled bar's cut ends
@@ -489,11 +491,11 @@ body.sidebar-calendar-is-moving * {
 }
 
 .sidebar-calendar__weeks.is-titled .sidebar-calendar__bar.is-continued-before {
-	padding-left: var(--sidebar-calendar-cut-mark, 0px);
+	padding-inline-start: var(--sidebar-calendar-cut-mark, 0px);
 }
 
 .sidebar-calendar__weeks.is-titled .sidebar-calendar__bar.is-continued-after {
-	padding-right: var(--sidebar-calendar-cut-mark, 0px);
+	padding-inline-end: var(--sidebar-calendar-cut-mark, 0px);
 }
 
 .sidebar-calendar__weeks.is-titled .sidebar-calendar__bar.is-continued-before::before,
@@ -508,11 +510,11 @@ body.sidebar-calendar-is-moving * {
 }
 
 .sidebar-calendar__bar.is-continued-before::before {
-	left: 0;
+	inset-inline-start: 0;
 }
 
 .sidebar-calendar__bar.is-continued-after::after {
-	right: 0;
+	inset-inline-end: 0;
 }
 
 .sidebar-calendar__more {
@@ -749,6 +751,24 @@ body.sidebar-calendar-is-moving * {
 
 .sidebar-calendar__entry-input {
 	width: 100%;
+}
+
+/* A dialog's first and last Tab stops, which pass the focus around to its other end (see
+   `trapFocus`): out of the layout, and never seen. */
+.sidebar-calendar__focus-guard {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+}
+
+/* Under the title: why it cannot be added as typed; empty, it takes no room. */
+.sidebar-calendar__entry-problem:not(:empty) {
+	margin-top: var(--size-4-2);
+	font-size: var(--font-ui-smaller);
+	line-height: var(--line-height-tight);
+	color: var(--text-error);
 }
 
 /* Under the title: how to make the entry last longer, with what to type set apart. */

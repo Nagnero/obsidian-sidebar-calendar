@@ -11,6 +11,7 @@ import type { Kind } from '../settingsData';
  * the arrow keys on a row of buttons selects it, and a kind shows chosen in its own color, the one
  * its entry will have. A to-do is meant for one day, so a range of days can only be an event.
  * The placeholder and `hint` show what a title can say besides its name: a time, and a range.
+ * A title `refuse` has a word against, such as a range ending in a year typed wrong, is not added.
  */
 export class AddEntryModal extends Modal {
 	constructor(
@@ -22,6 +23,8 @@ export class AddEntryModal extends Modal {
 		private kinds: readonly Kind[],
 		private kind: string,
 		private multiDay: boolean,
+		/** Why a title cannot be added as it stands, or null. */
+		private refuse: (title: string) => string | null,
 		private onSubmit: (title: string, kind: string, onCalendar: boolean) => void,
 	) {
 		super(app);
@@ -38,6 +41,7 @@ export class AddEntryModal extends Modal {
 			cls: 'sidebar-calendar__entry-input',
 			attr: { placeholder: this.t.titlePlaceholder },
 		});
+		const problem = this.contentEl.createDiv({ cls: 'sidebar-calendar__entry-problem', attr: { 'aria-live': 'polite' } });
 		if (this.hint) renderHint(this.contentEl.createDiv({ cls: 'sidebar-calendar__entry-hint' }), this.t.rangeHint(this.hint.token, this.hint.until), this.hint.token);
 		const kindIndex = Math.max(0, this.kinds.findIndex((k) => k.name === this.kind));
 		// With no kind remembered yet, or one that is gone, the first is the one shown as chosen.
@@ -62,7 +66,7 @@ export class AddEntryModal extends Modal {
 
 		const submit = () => {
 			const title = input.value.trim();
-			if (!title) return;
+			if (!title || this.refuse(title) !== null) return;
 			this.close();
 			this.onSubmit(title, this.kind, onCalendar);
 		};
@@ -76,7 +80,10 @@ export class AddEntryModal extends Modal {
 		const add = buttons.createEl('button', { cls: 'mod-cta', text: this.t.add });
 		add.addEventListener('click', submit);
 		const update = () => {
-			add.disabled = input.value.trim() === '';
+			const title = input.value.trim();
+			const refused = title === '' ? null : this.refuse(title);
+			problem.setText(refused ?? '');
+			add.disabled = title === '' || refused !== null;
 		};
 		input.addEventListener('input', update);
 		update();
