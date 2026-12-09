@@ -11,9 +11,9 @@ const { MoveModal } = await import('../src/ui/MoveModal');
 const { CALENDAR_STRINGS } = await import('../src/i18n');
 
 /** Opens "Move to date…" for an entry from the 20th to the 22nd, and gives its field and what it moved. */
-function dialog(lang: 'en' | 'ko' = 'en') {
+function dialog(lang: 'en' | 'ko' = 'en', entry = { title: 'Trip', start: '2026-12-20', end: '2026-12-22' }) {
 	const moved: string[] = [];
-	const modal = new MoveModal(new MockApp() as unknown as App, { title: 'Trip', start: '2026-12-20', end: '2026-12-22' }, CALENDAR_STRINGS[lang], lang, (start) => moved.push(start));
+	const modal = new MoveModal(new MockApp() as unknown as App, entry, CALENDAR_STRINGS[lang], lang, (start) => moved.push(start));
 	modal.open();
 	const all = (modal as unknown as Mock.Modal).contentEl.querySelectorAll();
 	const date = all.find((el) => el.type === 'date');
@@ -29,16 +29,16 @@ function dialog(lang: 'en' | 'ko' = 'en') {
 	return { date, preview, button, type, enter, moved };
 }
 
-test('the date starts its picker at 1900 and takes a four-digit year at most, so a year never runs into the month', () => {
+test('the date starts its picker at 1970 and takes a four-digit year at most, so a year never runs into the month', () => {
 	const { date } = dialog();
-	assert.deepEqual([date.attrs.min, date.attrs.max], ['1900-01-01', '9999-12-31']);
+	assert.deepEqual([date.attrs.min, date.attrs.max], ['1970-01-01', '9999-12-31']);
 });
 
-test('a year typed short is refused with a word on the year, a start whose entry would end after 2999 with a word on the end; Enter moves nothing', () => {
+test('a year typed short is refused with a word on the year, a start whose entry would end after 2099 with a word on the end; Enter moves nothing', () => {
 	// g5-users L3: 2999-12-31 for a three-day entry was told to check the year, which was 2999.
-	const words = { en: ['Dates go from 1900 to 2999. Check the year.', 'The entry would then end after 2999.'], ko: ['날짜는 1900년부터 2999년까지만 쓸 수 있습니다. 연도를 확인하세요.', '그러면 일정이 2999년보다 뒤에 끝납니다.'] } as const;
+	const words = { en: ['Dates go from 1970 to 2099. Check the year.', 'The entry would then end after 2099.'], ko: ['날짜는 1970년부터 2099년까지만 쓸 수 있습니다. 연도를 확인하세요.', '그러면 일정이 2099년보다 뒤에 끝납니다.'] } as const;
 	for (const lang of ['en', 'ko'] as const) {
-		for (const [typed, word] of [['0019-12-20', words[lang][0]], ['2999-12-30', words[lang][1]]] as const) {
+		for (const [typed, word] of [['0019-12-20', words[lang][0]], ['2099-12-30', words[lang][1]]] as const) {
 			const { preview, button, type, enter, moved } = dialog(lang);
 			type(typed);
 			assert.deepEqual([preview.text, button.disabled], [word, true], `${lang} ${typed}`);
@@ -57,4 +57,18 @@ test('a field left empty asks for a date', () => {
 	const { preview, button, type } = dialog();
 	type('');
 	assert.deepEqual([preview.text, button.disabled], ['Choose a date.', true]);
+});
+
+test('opened on an entry dated outside 1970 to 2099, it shows the entry where it is, refuses it with the years, and moves it once a day in them is chosen', () => {
+	for (const entry of [{ title: 'Old trip', start: '1965-03-01', end: '1965-03-03' }, { title: 'Far trip', start: '2150-03-01', end: '2150-03-03' }]) {
+		const { date, preview, button, type, enter, moved } = dialog('en', entry);
+		assert.equal(date.value, entry.start);
+		assert.deepEqual([preview.text, button.disabled], ['Dates go from 1970 to 2099. Check the year.', true], entry.start);
+		enter();
+		assert.deepEqual(moved, [], entry.start);
+		type('2026-03-01');
+		assert.deepEqual([preview.text, button.disabled], ['Sun, Mar 1 – Tue, Mar 3', false], entry.start);
+		enter();
+		assert.deepEqual(moved, ['2026-03-01'], entry.start);
+	}
 });

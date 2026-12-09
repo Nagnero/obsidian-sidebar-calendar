@@ -160,14 +160,79 @@ test('S2: a partial year is refused at any pace, and Enter between its digits wr
 	}
 });
 
-test('time alone starts nothing over: "19", a long pause, then "2026" runs on in the year as Chrome has it, shown before anything is written', () => {
-	const { starts, startsField, preview, written } = changeDates();
-	startsField.click(YEAR, 0);
-	startsField.type('19', 100);
-	typeAtPace(startsField, '2026', 5000, 1500);
-	assert.equal(starts.value, '1920-02-06');
-	assert.match(preview.text, /1920/);
-	assert.deepEqual(written, []);
+test('L3: "19", then "2026" straight on with nothing between, gives 2026 at any pace, in Starts, Ends and Move to date', () => {
+	// g6-final re-check L3: Chrome's year part ran on from "19" to 1920, and 02 and 06 went into the month and day.
+	for (const gap of PACES) {
+		const { starts, startsField, ends, endsField, enter, written } = changeDates();
+		for (const [el, field] of [[starts, startsField], [ends, endsField]] as const) {
+			field.click(YEAR, 0);
+			const seen: string[] = [];
+			for (const [i, digit] of [...'192026'].entries()) {
+				field.type(digit, 100 + gap * i);
+				seen.push(el.value);
+			}
+			assert.deepEqual(seen, ['0001-12-20', '0019-12-20', '0002-12-20', '0020-12-20', '0202-12-20', '2026-12-20'], `${el.cls}, ${gap} ms`);
+		}
+		enter(ends);
+		assert.deepEqual(written, [], "the entry's own dates: nothing to write");
+		const move = moveToDate();
+		move.field.click(YEAR, 0);
+		typeAtPace(move.field, '192027', 100, gap);
+		assert.equal(move.date.value, '2027-12-20', `Move to date, ${gap} ms`);
+		move.enter();
+		assert.deepEqual(move.written, ['2027-12-20']);
+	}
+});
+
+test('a day typed into the year by mistake, then the year, gives that year; 20 is the one day that still runs on', () => {
+	for (let day = 1; day <= 31; day++) {
+		const { ends, endsField } = changeDates();
+		endsField.click(YEAR, 0);
+		endsField.type(`${day}2027`, 100);
+		assert.equal(ends.value, day === 20 ? '2020-02-07' : '2027-12-20', `day ${day}`);
+	}
+});
+
+test('N1: a click on the same year part, or Enter, half way through a year keeps its digits, at any pace', () => {
+	// g6-final re-check N1: "20", then a click on the year or Enter, then "25", gave 0025.
+	for (const gap of PACES) {
+		for (const between of ['click', 'Enter'] as const) {
+			const { starts, startsField, enter, written } = changeDates();
+			startsField.click(YEAR, 0);
+			startsField.type('2', 100);
+			startsField.type('0', 100 + gap);
+			if (between === 'click') startsField.click(YEAR, 100 + 2 * gap);
+			else enter(starts);
+			startsField.type('2', 100 + 3 * gap);
+			startsField.type('5', 100 + 4 * gap);
+			assert.equal(starts.value, '2025-12-20', `${between}, ${gap} ms`);
+			assert.deepEqual(written, [], `${between}, ${gap} ms: the Enter half way wrote nothing`);
+		}
+	}
+});
+
+test('a day typed while the year holds a refused part keeps its digits', () => {
+	for (const day of ['31', '15', '09']) {
+		const { ends, endsField } = changeDates();
+		endsField.click(YEAR, 0);
+		endsField.type('19', 100);
+		endsField.click(2, 1000);
+		endsField.type(day, 1100);
+		assert.equal(ends.value, `0019-12-${day}`, day);
+	}
+});
+
+test('a year from 1970 to 2099 typed whole is taken; one outside is refused, and may not show as typed', () => {
+	// 1920: no year taken starts with 192, so its 2 starts the year over, as after a "19" meant as the day.
+	for (const [year, shown, refused] of [['1970', '1970', false], ['2099', '2099', false], ['1965', '1965', true], ['1920', '0020', true]] as const) {
+		const { date, field, move, enter, written } = moveToDate();
+		field.click(YEAR, 0);
+		field.type(year, 100);
+		assert.equal(date.value, `${shown}-12-20`, year);
+		assert.equal(move.disabled, refused, year);
+		enter();
+		assert.deepEqual(written, refused ? [] : [`${year}-12-20`], year);
+	}
 });
 
 test('S1 in Move to date…: the same click back and "2026" gives 2026', () => {
@@ -204,13 +269,13 @@ test('a year typed as 3000 stays in the year and is refused there; the month is 
 	startsField.click(YEAR, 0);
 	startsField.type('3000', 100);
 	assert.equal(starts.value, '3000-12-20');
-	assert.deepEqual([preview.text, apply.disabled], ['날짜는 1900년부터 2999년까지만 쓸 수 있습니다. 연도를 확인하세요.', true]);
+	assert.deepEqual([preview.text, apply.disabled], ['날짜는 1970년부터 2099년까지만 쓸 수 있습니다. 연도를 확인하세요.', true]);
 	startsField.click(YEAR, 3000);
 	startsField.type('2026', 3100);
 	assert.equal(starts.value, '2026-12-20');
 });
 
-test('Enter half way through a year writes nothing: every year short of four digits is before 1900', () => {
+test('Enter half way through a year writes nothing: every year short of four digits is before 1970', () => {
 	const { starts, startsField, ends, endsField, enter, written } = changeDates();
 	startsField.click(YEAR, 0);
 	for (const [i, digit] of [...'202'].entries()) {

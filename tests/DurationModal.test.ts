@@ -41,9 +41,9 @@ test('on a phone or tablet it opens with its title focused, so no keyboard cover
 });
 
 /** Opens "Change dates…" for the entry on the 20th, in `lang`, and gives its fields and what it applied. */
-function dialog(lang: 'en' | 'ko' = 'en') {
+function dialog(lang: 'en' | 'ko' = 'en', entry = { title: 'Family dinner', start: '2026-12-20', end: '2026-12-20' }) {
 	const applied: string[] = [];
-	const modal = new DurationModal(new MockApp() as unknown as App, { title: 'Family dinner', start: '2026-12-20', end: '2026-12-20' }, CALENDAR_STRINGS[lang], lang, (start, end) => applied.push(`${start}..${end}`));
+	const modal = new DurationModal(new MockApp() as unknown as App, entry, CALENDAR_STRINGS[lang], lang, (start, end) => applied.push(`${start}..${end}`));
 	modal.open();
 	const all = (modal as unknown as Mock.Modal).contentEl.querySelectorAll();
 	const find = (test: (el: Mock.FakeElement) => boolean) => {
@@ -68,14 +68,14 @@ function dialog(lang: 'en' | 'ko' = 'en') {
 	return { ...fields, type, enter, applied };
 }
 
-test('both date fields start their picker at 1900, and take a four-digit year at most, so a year never runs into the month', () => {
+test('both date fields start their picker at 1970, and take a four-digit year at most, so a year never runs into the month', () => {
 	const { starts, ends } = dialog();
-	for (const field of [starts, ends]) assert.deepEqual([field.attrs.min, field.attrs.max], ['1900-01-01', '9999-12-31']);
+	for (const field of [starts, ends]) assert.deepEqual([field.attrs.min, field.attrs.max], ['1970-01-01', '9999-12-31']);
 });
 
 test('"19" typed into the year part of Starts is refused with a word on the year, and Enter and Apply write nothing', () => {
 	// j2-users #1: the start became 0019-12-20 and Apply moved the entry into a note for the year 19.
-	for (const [lang, word] of [['en', 'Dates go from 1900 to 2999. Check the year.'], ['ko', '날짜는 1900년부터 2999년까지만 쓸 수 있습니다. 연도를 확인하세요.']] as const) {
+	for (const [lang, word] of [['en', 'Dates go from 1970 to 2099. Check the year.'], ['ko', '날짜는 1970년부터 2099년까지만 쓸 수 있습니다. 연도를 확인하세요.']] as const) {
 		const { starts, preview, apply, type, enter, applied } = dialog(lang);
 		type(starts, '0019-12-20');
 		assert.equal(preview.text, word, lang);
@@ -90,11 +90,11 @@ test('"19" typed into the year part of Starts is refused with a word on the year
 	}
 });
 
-test('an end typed after 2999 is refused with a word on the year; one the days reach after 2999, with a word on the end', () => {
+test('an end typed after 2099 is refused with a word on the year; one the days reach after 2099, with a word on the end', () => {
 	// g5-users L3: a number of days the year had nothing to do with was told to check the year.
-	for (const [lang, year, end] of [['en', 'Dates go from 1900 to 2999. Check the year.', 'The entry would then end after 2999.'], ['ko', '날짜는 1900년부터 2999년까지만 쓸 수 있습니다. 연도를 확인하세요.', '그러면 일정이 2999년보다 뒤에 끝납니다.']] as const) {
+	for (const [lang, year, end] of [['en', 'Dates go from 1970 to 2099. Check the year.', 'The entry would then end after 2099.'], ['ko', '날짜는 1970년부터 2099년까지만 쓸 수 있습니다. 연도를 확인하세요.', '그러면 일정이 2099년보다 뒤에 끝납니다.']] as const) {
 		const { ends, days, preview, apply, type, enter, applied } = dialog(lang);
-		type(ends, '3026-12-20');
+		type(ends, '2100-12-20');
 		assert.deepEqual([preview.text, apply.disabled], [year, true], lang);
 		type(days, '999999');
 		assert.deepEqual([preview.text, apply.disabled], [end, true], lang);
@@ -113,4 +113,18 @@ test('Ends left empty, or with no real day in it such as Feb 31, asks for a date
 	assert.deepEqual([preview.text, apply.disabled], ['Choose a date.', true]);
 	type(days, '1.5');
 	assert.deepEqual([preview.text, apply.disabled], ['Enter a whole number of days, 1 or more, or an end date on or after the start.', true], 'a number of days is still told what it takes');
+});
+
+test('opened on an entry dated outside 1970 to 2099, it refuses its dates with the years, and applies once both are in them', () => {
+	const { starts, ends, days, preview, apply, type, enter, applied } = dialog('en', { title: 'Old trip', start: '1965-03-01', end: '1965-03-03' });
+	assert.deepEqual([starts.value, ends.value], ['1965-03-01', '1965-03-03']);
+	assert.deepEqual([preview.text, apply.disabled], ['Dates go from 1970 to 2099. Check the year.', true]);
+	enter(days);
+	assert.deepEqual(applied, []);
+	type(starts, '2026-03-01');
+	assert.equal(apply.disabled, true, 'its end is still in 1965');
+	type(days, '3');
+	assert.deepEqual([preview.text, apply.disabled], ['Sun, Mar 1 – Tue, Mar 3', false]);
+	enter(days);
+	assert.deepEqual(applied, ['2026-03-01..2026-03-03']);
 });

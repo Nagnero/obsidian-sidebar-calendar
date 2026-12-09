@@ -520,3 +520,15 @@ test('titleEnd gives the date a title\'s range token names, as its line will be 
 	for (const [title, expected] of cases) assert.deepEqual(titleEnd(title, start), expected, title);
 	assert.equal(parseSchedule(`# 업무\n- Trip ~0019-12-20`, start, RULES)[0]?.end, start, 'a date before the start is no range when read');
 });
+
+test('notes dated outside 1970 to 2099, which the dialogs refuse to type, read and edit as before', () => {
+	for (const day of ['1965-03-01', '2150-03-01']) {
+		const text = '# 업무\n- [ ] 행사 ~03-03\n# 개인\n';
+		assert.deepEqual(parse(text, day).map((e) => [e.title, e.end]), [['행사', `${day.slice(0, 4)}-03-03`]], day);
+		assert.equal(setEntryTask(text, day, RULES, 1, true), '# 업무\n- [x] 행사 ~03-03\n# 개인\n', day);
+		assert.match(changeEntryKind(text, day, RULES, 1, '개인', [], 6, 2) ?? '', /# 개인\n- \[ \] 행사 ~03-03\n/, day);
+		const to = `${day.slice(0, 4)}-03-05`;
+		assert.deepEqual(takeEntry(text, day, RULES, 1, to)?.block.lines, ['- [ ] 행사 ~03-07'], `${day}: a drag`);
+		assert.equal(setEntryEnd(text, day, RULES, 1, `${day.slice(0, 4)}-03-04`), '# 업무\n- [ ] 행사 ~03-04\n# 개인\n', `${day}: an end handle`);
+	}
+});

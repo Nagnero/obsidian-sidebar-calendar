@@ -4,7 +4,7 @@ import type { CalendarStrings } from '../i18n';
 import { trapFocus } from './trapFocus';
 import type { CalendarEvent } from '../types';
 import { formatRange } from '../date/formatDay';
-import { DATE_FIELD_MAX, retypeOnReturn } from './dateField';
+import { DATE_FIELD_MAX, startYearsOver } from './dateField';
 import { DatesEdit, DialogDates, editDates, FIRST_DAY, FIRST_YEAR, inBounds, LAST_DAY, LAST_YEAR, rangeDays } from './durationDates';
 
 /** What the duration dialog needs to know about an entry. */
@@ -120,8 +120,8 @@ export class DurationModal extends Modal {
 		};
 
 		startDate.addEventListener('input', () => edit({ start: parseDayKey(startDate.value) }, startDate));
-		retypeOnReturn(startDate, () => !inBounds(parseDayKey(startDate.value)));
-		retypeOnReturn(date, () => !inBounds(parseDayKey(date.value)));
+		startYearsOver(startDate);
+		startYearsOver(date);
 		input.addEventListener('input', () => edit({ days: input.value === '' ? null : Number(input.value) }, input));
 		date.addEventListener('input', () => edit({ end: parseDayKey(date.value) }, date));
 		minus.addEventListener('click', () => step(-1));

@@ -14,7 +14,7 @@ const { CALENDAR_STRINGS } = await import('../src/i18n');
 
 test('a title the dialog is told to refuse shows why under it, and neither Add nor Enter adds it', () => {
 	const added: string[] = [];
-	const refuse = (title: string) => (title.endsWith('~9999-12-31') ? 'Dates go from 1900 to 2999. Check the year.' : null);
+	const refuse = (title: string) => (title.endsWith('~9999-12-31') ? 'Dates go from 1970 to 2099. Check the year.' : null);
 	const kinds: Kind[] = [{ name: 'Work', color: '', enabled: true }];
 	const modal = new AddEntryModal(new MockApp() as unknown as App, CALENDAR_STRINGS.en, 'Sun, Dec 20', null, kinds, 'Work', false, refuse, (title) => added.push(title));
 	modal.open();
@@ -29,7 +29,7 @@ test('a title the dialog is told to refuse shows why under it, and neither Add n
 	};
 	const enter = () => input.listeners.keydown?.forEach((fn) => fn({ key: 'Enter', isComposing: false, preventDefault() {} }));
 	type('Trip ~9999-12-31');
-	assert.deepEqual([problem.text, add.disabled], ['Dates go from 1900 to 2999. Check the year.', true]);
+	assert.deepEqual([problem.text, add.disabled], ['Dates go from 1970 to 2099. Check the year.', true]);
 	enter();
 	add.listeners.click?.forEach((fn) => fn({}));
 	assert.deepEqual(added, []);
@@ -57,11 +57,14 @@ test('one day: a ~ end past the years is refused, and one with its year written 
 	const en = refuseTitle(CALENDAR_STRINGS.en, '2026-12-20', '2026-12-20');
 	const ko = refuseTitle(CALENDAR_STRINGS.ko, '2026-12-20', '2026-12-20');
 	assert.deepEqual(added('Trip ~0027-01-05', '2026-12-20', '2026-12-20'), [{ title: 'Trip', end: '2026-12-20' }], 'what it would have been');
-	assert.equal(en('Trip ~0027-01-05'), 'Dates go from 1900 to 2999. Check the year.');
+	assert.equal(en('Trip ~0027-01-05'), 'Dates go from 1970 to 2099. Check the year.');
 	assert.equal(en('Trip ~2025-01-05'), 'The date after ~ is before the start. Check the year.');
 	assert.equal(ko('Trip ~2025-01-05'), '~ 뒤의 날짜가 시작일보다 앞섭니다. 연도를 확인하세요.');
-	assert.equal(en('Trip ~3001-01-05'), 'Dates go from 1900 to 2999. Check the year.');
-	assert.equal(ko('Trip ~3001-01-05'), '날짜는 1900년부터 2999년까지만 쓸 수 있습니다. 연도를 확인하세요.');
+	for (const past of ['Trip ~2100-01-05', 'Trip ~3001-01-05']) {
+		assert.equal(en(past), 'Dates go from 1970 to 2099. Check the year.', past);
+		assert.equal(ko(past), '날짜는 1970년부터 2099년까지만 쓸 수 있습니다. 연도를 확인하세요.', past);
+	}
+	assert.equal(en('Trip ~2099-12-31'), null, 'the last day taken');
 	for (const fine of ['Trip ~2027-01-05', 'Trip ~01-05', 'Trip ~12-20', 'Trip ~2026-12-20', 'Trip ~2027-01-05 (Busan)', 'Trip', 'Trip ~ maybe']) assert.equal(en(fine), null, fine);
 });
 
@@ -84,4 +87,16 @@ test('on Dec 20 2027 a title ending in ~02-29 is taken as Feb 29 2028, as ~01-05
 	assert.equal(refuse('Ski trip ~01-05'), null);
 	assert.equal(refuse('Leap party ~02-29'), null);
 	assert.equal(refuseTitle(CALENDAR_STRINGS.en, '2026-12-20', '2026-12-20')('Leap party ~02-29'), CALENDAR_STRINGS.en.titleEndNoDay);
+});
+
+test('on a day outside 1970 to 2099 a title is added as before, and only a ~ end typed in it is refused', () => {
+	for (const day of ['1965-03-01', '2150-03-01']) {
+		const refuse = refuseTitle(CALENDAR_STRINGS.en, day, day);
+		assert.equal(refuse('Old fair'), null, day);
+		assert.deepEqual(added('Old fair', day, day), [{ title: 'Old fair', end: day }]);
+		assert.equal(refuse('Old fair ~03-03'), 'Dates go from 1970 to 2099. Check the year.', day);
+		const end = `${day.slice(0, 4)}-03-03`;
+		assert.equal(refuseTitle(CALENDAR_STRINGS.en, day, end)('Old fair'), null, 'a range dragged there');
+		assert.deepEqual(added('Old fair', day, end), [{ title: 'Old fair', end }]);
+	}
 });

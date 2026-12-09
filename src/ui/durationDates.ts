@@ -1,13 +1,16 @@
 import { addDays, DayKey, diffDays, parseDayKey } from '../date/dayKey';
 
 /**
- * The first and last days a dialog takes. A year typed into a date field one digit at a time goes
- * through 0001, 0019 and 0192 on its way to 1925, and "19" typed into the year part meaning the
+ * The first and last years a dialog takes. A year typed into a date field one digit at a time goes
+ * through 0001, 0019 and 0198 on its way to 1985, and "19" typed into the year part meaning the
  * day stays 0019: an entry put on such a day would land in a daily note for the year 19, its bar
  * running through every week up to its end. A number of days large enough ends past any year too.
+ * The range is narrow enough that a day typed into the year by mistake, 20 aside, cannot go on
+ * into one of its years with the year typed after it, so that year starts over (`startYearsOver`).
+ * Notes dated outside it are read and shown, and edited by everything that types no date.
  */
-export const FIRST_YEAR = 1900;
-export const LAST_YEAR = 2999;
+export const FIRST_YEAR = 1970;
+export const LAST_YEAR = 2099;
 export const FIRST_DAY: DayKey = `${FIRST_YEAR}-01-01`;
 export const LAST_DAY: DayKey = `${LAST_YEAR}-12-31`;
 

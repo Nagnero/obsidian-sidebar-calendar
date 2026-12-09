@@ -4,7 +4,7 @@ import type { CalendarStrings } from '../i18n';
 import { trapFocus } from './trapFocus';
 import type { EntryRange } from './DurationModal';
 import { formatRange } from '../date/formatDay';
-import { DATE_FIELD_MAX, retypeOnReturn } from './dateField';
+import { DATE_FIELD_MAX, startYearsOver } from './dateField';
 import { FIRST_DAY, FIRST_YEAR, inBounds, LAST_YEAR } from './durationDates';
 
 /**
@@ -60,7 +60,7 @@ export class MoveModal extends Modal {
 			if (start !== entry.start) this.onSubmit(start);
 		};
 		date.addEventListener('input', update);
-		retypeOnReturn(date, () => start === null);
+		startYearsOver(date);
 		date.addEventListener('keydown', (evt) => {
 			if (evt.key !== 'Enter' || evt.isComposing) return;
 			evt.preventDefault();
