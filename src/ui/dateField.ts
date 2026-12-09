@@ -18,42 +18,112 @@ export const DATE_FIELD_MAX = '9999-12-31';
  * can begin one, first clears what the part has collected, as moving to another part does: after
  * "19" no such year starts with 192, so the 2 of 2026 begins it. A year that can still become one
  * keeps its digits however slowly they come, and whatever is clicked or pressed between them.
+ *
+ * Clearing empties whichever part has the focus, so it is done only while the last digit is known
+ * to have gone into the year. Where the month or day comes first, a digit typed over the one a part
+ * shows changes nothing and sends no `input`, and emptying that part then lost it: 12/11 typed over
+ * 01/02 became 02/11. Nor is a year of four digits started over: where the year comes last, Chrome
+ * goes on taking the last four typed, which is already the year typed last.
  */
 export function startYearsOver(field: HTMLInputElement): void {
-	// Whether the last digit went to another part, which a restart would empty. Unknown, so false,
-	// after a click, the focus coming back, or a key that may move between parts; the year part
-	// then either keeps its digits for this one or has none to lose.
-	let elsewhere = false;
-	let before: string | null = null;
-	field.addEventListener('pointerdown', () => (elsewhere = false));
-	field.addEventListener('focus', () => (elsewhere = false));
-	field.addEventListener('keydown', (evt) => {
-		if (!/^[0-9]$/.test(evt.key)) {
-			if (evt.key !== 'Enter') elsewhere = false;
+	// The digits the year part holds, '' when it holds none, or null when that is not known, as after
+	// a digit that may have gone into another part. A click leaves this as it is: on the year the
+	// part keeps its digits, and another part the click moves to holds none a restart could lose.
+	let collected: string | null = '';
+	// A click since the last digit known to be the year's: the focus may be on another part.
+	let clicked = false;
+	// The date before a digit emptied a part (a 0 begins none), and what the year part holds if the
+	// digits typed since went there, while nothing but digits has been typed: the part that takes a
+	// value back is the one they went into.
+	let emptied: { from: string; digits: string | null } | null = null;
+	// Whether the year part may hold zeros ahead of the year it shows, typed while the value was empty.
+	let blind = false;
+	let last: { before: string; digit: string; restarted: boolean } | null = null;
+	// Learns where the last digit went from what it changed; `after` is null when it sent no input.
+	const settle = (after: string | null) => {
+		if (last === null) return;
+		const { before, digit, restarted } = last;
+		last = null;
+		const onto = (held: string | null) => (held === null ? null : held.length < 4 ? held + digit : held.slice(1) + digit);
+		if (after === null && before !== '') {
+			// Unchanged: typed over a part that showed it. After a restart, with no click since, that
+			// part is the year, begun again on the digit it showed.
+			collected = restarted && !clicked && yearOf(before) === Number(digit) ? digit : null;
 			return;
 		}
-		before = field.value;
-		const typed = partYear(field.value);
-		if (!elsewhere && typed !== null && !startsYear(typed + evt.key) && startsYear(evt.key)) restart(field);
+		if (after === null || after === '') {
+			emptied = after === '' ? { from: before, digits: onto(collected) } : emptied && { from: emptied.from, digits: onto(emptied.digits) };
+			collected = null;
+			blind = true;
+			return;
+		}
+		const phase = before === '' ? emptied : null;
+		const from = before !== '' ? before : (phase?.from ?? '');
+		emptied = null;
+		const [was, now] = [yearOf(from), yearOf(after)];
+		if (was === null || now === null || was === now || from.slice(-5) !== after.slice(-5)) {
+			// Into the month or day, and the year part, left behind, holds nothing; or no telling.
+			const elsewhere = before !== '' && was !== null && was === now;
+			collected = elsewhere ? '' : null;
+			if (elsewhere) blind = false;
+			return;
+		}
+		clicked = false;
+		const next = onto(phase !== null ? phase.digits : restarted ? '' : collected);
+		if (next !== null && Number(next) === now) {
+			collected = next;
+			blind = false;
+			return;
+		}
+		const guess = blind ? undefined : [`${was}${digit}`, digit].find((digits) => Number(digits) === now);
+		collected = guess ?? String(now).padStart(4, '0');
+	};
+	const empty = () => {
+		collected = '';
+		emptied = null;
+		blind = false;
+	};
+	field.addEventListener('pointerdown', () => {
+		settle(null);
+		clicked = true;
+		emptied = null;
 	});
-	field.addEventListener('input', () => {
-		if (before === null) return;
-		const [was, now] = [yearOf(before), yearOf(field.value)];
-		elsewhere = was !== null && was === now && before !== field.value;
-		before = null;
+	field.addEventListener('focus', () => {
+		settle(null);
+		empty();
 	});
+	field.addEventListener('keydown', (evt) => {
+		settle(null);
+		if (!/^[0-9]$/.test(evt.key) || evt.ctrlKey || evt.altKey || evt.metaKey) {
+			if (KEYS_LEAVING.has(evt.key)) empty();
+			else if (!KEYS_IN_PLACE.has(evt.key)) {
+				collected = null;
+				emptied = null;
+			}
+			return;
+		}
+		const restarted =
+			collected !== null &&
+			collected !== '' &&
+			collected.length < 4 &&
+			yearOf(field.value) === Number(collected) &&
+			!startsYear(collected + evt.key) &&
+			startsYear(evt.key);
+		if (restarted) restart(field);
+		last = { before: field.value, digit: evt.key, restarted };
+	});
+	field.addEventListener('input', () => settle(field.value));
 }
+
+/** Keys after which the focus stays on its part, and the part keeps what it collected. */
+const KEYS_IN_PLACE = new Set(['Enter', 'Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'NumLock']);
+/** Keys that empty the part with the focus, or move it to another, so the year part holds nothing typed. */
+const KEYS_LEAVING = new Set(['Backspace', 'Delete', 'Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
 
 /** The year of a date `value`, or null when it holds no date. */
 function yearOf(value: string): number | null {
 	const match = /^(\d{4,})-\d{2}-\d{2}$/.exec(value);
 	return match ? Number(match[1]) : null;
-}
-
-/** The digits typed so far into the year of a date `value` that holds fewer than four, or null. */
-function partYear(value: string): string | null {
-	const year = yearOf(value);
-	return year !== null && year > 0 && year < 1000 ? String(year) : null;
 }
 
 /** Whether `digits` begin a year from `FIRST_YEAR` to `LAST_YEAR`. */

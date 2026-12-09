@@ -89,12 +89,27 @@ test('on Dec 20 2027 a title ending in ~02-29 is taken as Feb 29 2028, as ~01-05
 	assert.equal(refuseTitle(CALENDAR_STRINGS.en, '2026-12-20', '2026-12-20')('Leap party ~02-29'), CALENDAR_STRINGS.en.titleEndNoDay);
 });
 
+test('one day: a ~ end without its year that falls after 2099 says the entry would end too late, not that a year was typed wrong', () => {
+	// g6-final re-check 2 R1: "~01-02" on Dec 30 2099 was refused with "Check the year", about a year nobody typed.
+	for (const [lang, late, years] of [
+		['en', 'The entry would then end after 2099.', 'Dates go from 1970 to 2099. Check the year.'],
+		['ko', '그러면 일정이 2099년보다 뒤에 끝납니다.', '날짜는 1970년부터 2099년까지만 쓸 수 있습니다. 연도를 확인하세요.'],
+	] as const) {
+		const t = CALENDAR_STRINGS[lang];
+		assert.equal(refuseTitle(t, '2099-12-30', '2099-12-30')('Party ~01-02'), late, lang);
+		assert.equal(refuseTitle(t, '2100-01-02', '2100-01-02')('Party ~01-05'), late, lang);
+		assert.equal(refuseTitle(t, '2099-12-30', '2099-12-30')('Party ~2100-01-02'), years, `${lang}: the year written out`);
+		assert.equal(refuseTitle(t, '2099-12-30', '2099-12-30')('Party ~12-31'), null, lang);
+		assert.equal(refuseTitle(t, '1969-12-31', '1969-12-31')('Party ~01-02'), null, `${lang}: it ends in 1970`);
+	}
+});
+
 test('on a day outside 1970 to 2099 a title is added as before, and only a ~ end typed in it is refused', () => {
 	for (const day of ['1965-03-01', '2150-03-01']) {
 		const refuse = refuseTitle(CALENDAR_STRINGS.en, day, day);
 		assert.equal(refuse('Old fair'), null, day);
 		assert.deepEqual(added('Old fair', day, day), [{ title: 'Old fair', end: day }]);
-		assert.equal(refuse('Old fair ~03-03'), 'Dates go from 1970 to 2099. Check the year.', day);
+		assert.equal(refuse('Old fair ~03-03'), day < '1970' ? 'Dates go from 1970 to 2099. Check the year.' : 'The entry would then end after 2099.', day);
 		const end = `${day.slice(0, 4)}-03-03`;
 		assert.equal(refuseTitle(CALENDAR_STRINGS.en, day, end)('Old fair'), null, 'a range dragged there');
 		assert.deepEqual(added('Old fair', day, end), [{ title: 'Old fair', end }]);

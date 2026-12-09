@@ -506,14 +506,14 @@ test('countSubheadings counts the headings below H1 with the to-do sub-heading\'
 
 test('titleEnd gives the date a title\'s range token names, as its line will be read, before one not after the start is dropped', () => {
 	const start = '2026-12-20';
-	const cases: [string, { end: string | null } | null][] = [
-		['Trip ~12-22', { end: '2026-12-22' }],
-		['Trip ~01-02', { end: '2027-01-02' }],
-		['Trip ~12-22 (meeting)', { end: '2026-12-22' }],
-		['Trip ~9999-12-31', { end: '9999-12-31' }],
-		['Trip ~0019-12-20', { end: '0019-12-20' }],
-		['Trip ~2026-02-30', { end: null }],
-		['Trip ~13-45', { end: null }],
+	const cases: [string, { end: string | null; dated: boolean } | null][] = [
+		['Trip ~12-22', { end: '2026-12-22', dated: false }],
+		['Trip ~01-02', { end: '2027-01-02', dated: false }],
+		['Trip ~12-22 (meeting)', { end: '2026-12-22', dated: false }],
+		['Trip ~9999-12-31', { end: '9999-12-31', dated: true }],
+		['Trip ~0019-12-20', { end: '0019-12-20', dated: true }],
+		['Trip ~2026-02-30', { end: null, dated: true }],
+		['Trip ~13-45', { end: null, dated: false }],
 		['Trip', null],
 		['10:00 ~ standup', null],
 	];

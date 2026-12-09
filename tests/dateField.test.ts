@@ -2,17 +2,17 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { test } from 'node:test';
 import type { App } from 'obsidian';
-import { chromeDateField } from './helpers/chromeDateField';
+import { chromeDateField, DAY, type FieldOrder, MONTH, YEAR } from './helpers/chromeDateField';
 import type * as Mock from './helpers/obsidian-mock';
 
 // `obsidian` exists only inside the app; map it to the test double before loading the code under test.
 register('./helpers/obsidian-hooks.ts', import.meta.url);
-const { App: MockApp } = (await import('obsidian')) as unknown as typeof Mock;
+const { App: MockApp, FakeDocument, FakeElement } = (await import('obsidian')) as unknown as typeof Mock;
 const { DurationModal } = await import('../src/ui/DurationModal');
 const { MoveModal } = await import('../src/ui/MoveModal');
+const { startYearsOver } = await import('../src/ui/dateField');
 const { CALENDAR_STRINGS } = await import('../src/i18n');
 
-const YEAR = 0;
 const entry = { title: '가족 저녁', start: '2026-12-20', end: '2026-12-20' };
 
 /** "Change dates…" for 가족 저녁 on the 20th, in Korean, its date fields typed as Chrome takes them, and what Apply or Enter wrote. */
@@ -303,4 +303,309 @@ test("a year typed into Ends a digit at a time stays a year: the dialog leaves t
 	assert.equal(apply.disabled, false);
 	enter(ends);
 	assert.deepEqual(written, ['2026-12-20..2027-12-20']);
+});
+
+/** The field orders Chrome lays a date out in: Korean year first, US month first, UK day first. */
+const ORDERS: readonly FieldOrder[] = ['ymd', 'mdy', 'dmy'];
+const FIRST_PART: Record<FieldOrder, number> = { ymd: YEAR, mdy: MONTH, dmy: DAY };
+
+/** A date field showing `value`, with the year rule on it, typed as Chrome takes it in `order`. */
+function bareField(order: FieldOrder, value: string) {
+	const el = new FakeElement('INPUT', new FakeDocument(), { attr: { max: '9999-12-31' } });
+	el.value = value;
+	startYearsOver(el as unknown as HTMLInputElement);
+	return { el, field: chromeDateField(el, order) };
+}
+
+/** `date` as its digits are typed into a field in `order`, part after part. */
+function typedAs(order: FieldOrder, date: string) {
+	const [y, m, d] = date.split('-');
+	return order === 'ymd' ? `${y}${m}${d}` : order === 'mdy' ? `${m}${d}${y}` : `${d}${m}${y}`;
+}
+
+/** Every day of `year`, as `YYYY-MM-DD`. */
+function everyDay(year: number) {
+	const days: string[] = [];
+	for (let t = Date.UTC(year, 0, 1); new Date(t).getUTCFullYear() === year; t += 86400000) days.push(new Date(t).toISOString().slice(0, 10));
+	return days;
+}
+
+/** The years a field shows that the next digits of a year carry on from, where the year comes first. */
+const runsOn = (year: number | null) => year === 20 || (year !== null && year >= 197 && year <= 209);
+
+test('N3: in every field order, a short year, then the whole date typed again from the first part, gives the date typed, by mouse and by keys', () => {
+	// g6-final re-check 2 N3: where the month comes first, "27" in the year, then 12/11/2027 typed over 01/02, gave Feb 11;
+	// the 1 typed over the month's 1 sent no input, and the 2 after it started the field over.
+	const days = everyDay(2027);
+	for (const order of ORDERS) {
+		for (const start of ['2027-01-02', '2027-02-01', '2026-11-30', '2027-12-12']) {
+			for (const short of order === 'ymd' ? ['2', '27', '19'] : ['2', '27', '19', '202']) {
+				for (const day of days) {
+					const { el, field } = bareField(order, start);
+					field.click(YEAR);
+					field.type(short);
+					field.click(FIRST_PART[order]);
+					field.type(typedAs(order, day));
+					assert.equal(el.value, day, `${order}, ${start}, "${short}", then ${typedAs(order, day)}`);
+					assert.deepEqual(field.harms, [], `${order}, ${start}, "${short}", then ${typedAs(order, day)}`);
+				}
+			}
+		}
+		const yearAt = ['ymd', 'mdy', 'dmy'].indexOf(order) === 0 ? 0 : 2;
+		for (const short of ['2', '27']) {
+			for (const day of days) {
+				const { el, field } = bareField(order, '2027-01-02');
+				field.enter(FIRST_PART[order]);
+				for (let i = 0; i < yearAt; i++) field.press('Tab');
+				field.type(short);
+				for (let i = 0; i < yearAt; i++) field.press('ArrowLeft');
+				field.type(typedAs(order, day));
+				assert.equal(el.value, day, `${order} by keys, "${short}", then ${typedAs(order, day)}`);
+			}
+		}
+	}
+});
+
+test('N3, the variant after a click: a short year, then a day or month typed over the one shown, keeps both of its digits in any order', () => {
+	// The reviewer's fix still took the first digit for the year's when the year showed that same digit alone: 0002, then 21 over a day of 02, gave 01.
+	for (const order of ORDERS) {
+		for (const [part, typed, value] of [[DAY, '21', '0002-01-21'], [DAY, '12', '0002-01-12'], [MONTH, '11', '0002-11-02'], [MONTH, '12', '0002-12-02']] as const) {
+			const { el, field } = bareField(order, '2027-01-02');
+			field.click(YEAR);
+			field.type('2');
+			field.click(part);
+			field.type(typed);
+			assert.equal(el.value, value, `${order}, "${typed}"`);
+			field.click(YEAR);
+			field.type('2027');
+			assert.equal(el.value, `2027${value.slice(4)}`, `${order}, "${typed}", the year put right`);
+		}
+	}
+});
+
+test('the year starts over only when no digit of a month or day can be lost, and never once it holds four, in any field order', () => {
+	// `harms` counts every new value set while the focused part held digits it would lose: a month or day
+	// half typed, or a year that comes last holding four, which Chrome goes on taking the last four of.
+	const starts = ['0', '1', '2', '3', '9', '05', '10', '11', '12', '19', '20', '21', '22', '27', '30', '99', '100', '119', '192', '197', '199', '200', '202', '209', '210', '999', '1220', '0120', '8198'];
+	for (const order of ORDERS) {
+		for (const start of starts) {
+			for (const part of [YEAR, MONTH, DAY]) {
+				for (let k = 0; k < 100; k++) {
+					const { field } = bareField(order, '2027-01-02');
+					field.click(YEAR);
+					field.type(start);
+					field.click(part);
+					field.type(String(k).padStart(2, '0'));
+					field.type('2026');
+					assert.deepEqual(field.harms, [], `${order}, "${start}", part ${part}, "${String(k).padStart(2, '0')}2026"`);
+				}
+			}
+		}
+	}
+	// And any mix of digits, clicks and keys, drawn the same way every run.
+	let seed = 2027;
+	const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+	const moves = [...'0123456789012120', 'year', 'month', 'day', 'Enter', 'Backspace', 'ArrowLeft', 'ArrowRight', 'Tab', 'back'];
+	for (const order of ORDERS) {
+		for (let run = 0; run < 20000; run++) {
+			const { field } = bareField(order, ['2027-01-02', '2026-12-20', '2027-11-30'][run % 3] ?? '');
+			field.click([YEAR, MONTH, DAY][run % 3] ?? YEAR);
+			const done: string[] = [];
+			for (let n = 1 + Math.floor(random() * 12); n > 0; n--) {
+				const move = moves[Math.floor(random() * moves.length)] ?? '0';
+				done.push(move);
+				if (move === 'year' || move === 'month' || move === 'day') field.click(move === 'year' ? YEAR : move === 'month' ? MONTH : DAY);
+				else if (move === 'back') field.enter(YEAR);
+				else field.press(move);
+			}
+			assert.deepEqual(field.harms, [], `${order}: ${done.join(' ')}`);
+		}
+	}
+});
+
+test('L3 in every field order: a day typed into the year by mistake, or any start of up to three digits, then a year, gives that year; where the year comes first, one left at 0020 or 0197 to 0209 goes on', () => {
+	// Where the year comes last, Chrome takes its last four digits, so it never runs on there (g6-final re-check 2 N5:
+	// the rule started "2022" over and "202" then "2026" gave 0026). Where it comes first, 0020 and 0197 to 0209 can still
+	// become a year, and the first digits of the next one go on from them (N4: see the README).
+	const years = ['1970', '1985', '1999', '2000', '2009', '2019', '2020', '2026', '2027', '2099'];
+	const starts = [...Array.from({ length: 999 }, (_, i) => String(i + 1)), '01', '02', '05', '09', '1220', '0120', '1020', '8198', '3201', '1120'];
+	for (const order of ORDERS) {
+		for (const start of starts) {
+			for (const between of Number(start) < 100 || start.length === 4 ? ['nothing', 'click', 'Enter'] : ['nothing']) {
+				let shown: number | null = null;
+				const wrong: string[] = [];
+				for (const year of years) {
+					const { el, field } = bareField(order, '2027-01-02');
+					field.click(YEAR);
+					field.type(start);
+					shown = Number(el.value.slice(0, 4)) || null;
+					if (between === 'click') field.click(YEAR);
+					if (between === 'Enter') field.press('Enter');
+					field.type(year);
+					if (el.value !== `${year}-01-02`) wrong.push(`${year} gave ${el.value || '(empty)'}`);
+					assert.deepEqual(field.harms, [], `${order}, "${start}", ${between}, ${year}`);
+				}
+				const expected = order === 'ymd' && runsOn(shown) ? years.length : 0;
+				assert.equal(wrong.length, expected, `${order}, "${start}" (shows ${shown}), ${between}: ${wrong.join(', ')}`);
+			}
+		}
+	}
+});
+
+test('N1 and a first year in every field order: a click on the year or Enter half way through a year keeps its digits', () => {
+	for (const order of ORDERS) {
+		for (let year = 1970; year <= 2099; year++) {
+			const typed = String(year);
+			const first = bareField(order, '2027-01-02');
+			first.field.click(YEAR);
+			first.field.type(typed);
+			assert.equal(first.el.value, `${typed}-01-02`, `${order}, ${typed}`);
+			for (let k = 1; k <= 3; k++) {
+				for (const between of ['click', 'Enter']) {
+					const { el, field } = bareField(order, '2027-01-02');
+					field.click(YEAR);
+					field.type(typed.slice(0, k));
+					if (between === 'click') field.click(YEAR);
+					else field.press('Enter');
+					field.type(typed.slice(k));
+					assert.equal(el.value, `${typed}-01-02`, `${order}, ${typed.slice(0, k)} ${between} ${typed.slice(k)}`);
+				}
+			}
+		}
+	}
+});
+
+test('N5: where the year comes last, a year typed after a full one, or after "202", is the year typed', () => {
+	for (const order of ['mdy', 'dmy'] as const) {
+		for (const [before, between] of [['202', ''], ['2022', ''], ['2022', 'click'], ['20', 'Enter']] as const) {
+			const { el, field } = bareField(order, '2027-01-02');
+			field.click(YEAR);
+			field.type(before);
+			if (between === 'click') field.click(YEAR);
+			if (between === 'Enter') field.press('Enter');
+			field.type('2026');
+			assert.equal(el.value, '2026-01-02', `${order}, "${before}" ${between}, then 2026`);
+		}
+	}
+});
+
+/** The dialogs on an entry, their date fields laid out in `order`. */
+function dialogsIn(order: FieldOrder, start: string, end: string) {
+	const written: string[] = [];
+	const duration = new DurationModal(new MockApp() as unknown as App, { title: 'Trip', start, end }, CALENDAR_STRINGS.en, 'en', (s, e) => written.push(`${s}..${e}`));
+	duration.open();
+	const all = (duration as unknown as Mock.Modal).contentEl.querySelectorAll();
+	const starts = all.find((e) => e.cls.includes('duration-start')) as Mock.FakeElement;
+	const ends = all.find((e) => e.cls.includes('duration-end')) as Mock.FakeElement;
+	const moved: string[] = [];
+	const move = new MoveModal(new MockApp() as unknown as App, { title: 'Trip', start, end }, CALENDAR_STRINGS.en, 'en', (s) => moved.push(s));
+	move.open();
+	const date = (move as unknown as Mock.Modal).contentEl.querySelectorAll().find((e) => e.type === 'date') as Mock.FakeElement;
+	const enter = (el: Mock.FakeElement) => el.listeners.keydown?.forEach((fn) => fn({ key: 'Enter', isComposing: false, preventDefault() {} }));
+	return { starts, ends, date, startsField: chromeDateField(starts, order), endsField: chromeDateField(ends, order), dateField: chromeDateField(date, order), enter, written, moved };
+}
+
+test('N3 in the dialogs: in US and UK order, "27" in the year, then the whole date typed again, writes the date typed', () => {
+	// The reviewer's cases in the real Move to date dialog; HEAD wrote Feb 11, Feb 12, Feb 10, Feb 20 and Feb 11.
+	const cases: [FieldOrder, string, string][] = [
+		['mdy', '12112027', '2027-12-11'],
+		['mdy', '12122027', '2027-12-12'],
+		['mdy', '11012027', '2027-11-01'],
+		['mdy', '01312027', '2027-01-31'],
+		['mdy', '06152027', '2027-06-15'],
+		['dmy', '21022027', '2027-02-21'],
+		['dmy', '22022027', '2027-02-22'],
+		['dmy', '21122027', '2027-12-21'],
+		['dmy', '25012027', '2027-01-25'],
+		['dmy', '12112027', '2027-11-12'],
+	];
+	for (const [order, typed, day] of cases) {
+		const one = dialogsIn(order, '2027-01-02', '2027-01-02');
+		one.dateField.click(YEAR);
+		one.dateField.type('27');
+		one.dateField.click(FIRST_PART[order]);
+		one.dateField.type(typed);
+		assert.equal(one.date.value, day, `Move to date, ${order}, ${typed}`);
+		one.enter(one.date);
+		assert.deepEqual(one.moved, [day]);
+		one.endsField.click(YEAR);
+		one.endsField.type('27');
+		one.endsField.click(FIRST_PART[order]);
+		one.endsField.type(typed);
+		assert.equal(one.ends.value, day, `Ends, ${order}, ${typed}`);
+		one.enter(one.ends);
+		assert.deepEqual(one.written, day === '2027-01-02' ? [] : [`2027-01-02..${day}`], `Ends, ${order}, ${typed}`);
+		const late = dialogsIn(order, '2027-01-02', '2027-12-31');
+		late.startsField.click(YEAR);
+		late.startsField.type('27');
+		late.startsField.click(FIRST_PART[order]);
+		late.startsField.type(typed);
+		assert.equal(late.starts.value, day, `Starts, ${order}, ${typed}`);
+		late.enter(late.starts);
+		assert.deepEqual(late.written, [`${day}..2027-12-31`], `Starts, ${order}, ${typed}`);
+	}
+});
+
+test("the model of Chrome's date field does what Chrome did, key by key and in every field order", () => {
+	// Recorded in Obsidian 1.12.7 on Windows, on a date field with min 1970-01-01 and max 9999-12-31, Chromium in Korean,
+	// --lang=en-US and --lang=en-GB: a click on a part (Y, M, D), then each key with the value it left, and ! where it
+	// sent no input. Among them: a digit typed over the one a part shows changes nothing and sends none; a part left full
+	// of zeros takes 01 as the focus moves on; the last part keeps taking its last digits; a month of 13 is 12.
+	const traces: [FieldOrder, string][] = [
+		['ymd', '2026-12-20 Y 0=∅ 2=0002-12-20 0=0020-12-20 2=0202-12-20 0=∅ 0=0202-01-20 2=0202-01-02 9=0202-01-29'],
+		['ymd', '2026-12-20 M 0=∅ 0=2026-01-20 1=2026-01-01 5=2026-01-15'],
+		['ymd', '2026-12-20 Y 0=∅ 0=∅! 0=∅! 0=0001-12-20 5=0001-05-20'],
+		['ymd', '2027-01-02 Y 2=0002-01-02 7=0027-01-02 M 1=0027-01-02! 2=0027-12-02 D 0=∅ 2=0027-12-02'],
+		['ymd', '2027-01-02 M 1=2027-01-02! 3=2027-12-02'],
+		['ymd', '2027-01-02 D 1=2027-01-01 5=2027-01-15 3=2027-01-31 9=2027-01-31! 2=2027-01-31!'],
+		['ymd', '2027-01-02 Y 2=0002-01-02 0=0020-01-02 2=0202-01-02 6=2026-01-02 2=2026-02-02 0=∅ 2=2026-02-02 7=2026-02-27'],
+		['ymd', '2027-01-02 Y 2=0002-01-02 7=0027-01-02 M 1=0027-01-02! 2=0027-12-02 1=0027-12-01 1=0027-12-11 2=0027-12-12 0=0027-12-20 2=0027-12-02 7=0027-12-27'],
+		['ymd', '2027-01-02 Y 2=0002-01-02 7=0027-01-02 D 2=0027-01-02! 1=0027-01-21 1=0027-01-11 2=0027-01-12 2=0027-01-22 0=0027-01-20 2=0027-01-02 7=0027-01-27'],
+		['ymd', '2027-01-02 Y 2=0002-01-02 D 2=0002-01-02! 1=0002-01-21'],
+		['ymd', '2027-01-02 Y 2=0002-01-02 M 1=0002-01-02! 1=0002-11-02'],
+		['ymd', '2026-12-20 Y 2=0002-12-20 0=0020-12-20 2=0202-12-20 2=2022-12-20 0=∅ 2=2022-02-20 6=2022-02-06'],
+		['mdy', '2026-12-20 Y 0=∅ 2=0002-12-20 0=0020-12-20 2=0202-12-20 0=2020-12-20 0=0200-12-20 2=2002-12-20 9=0029-12-20'],
+		['mdy', '2026-12-20 M 0=∅ 0=2026-01-20 1=2026-01-01 5=2026-01-15'],
+		['mdy', '2026-12-20 Y 0=∅ 0=∅! 0=∅! 0=∅! 5=0005-12-20'],
+		['mdy', '2027-01-02 Y 2=0002-01-02 7=0027-01-02 M 1=0027-01-02! 2=0027-12-02 D 0=∅ 2=0027-12-02'],
+		['mdy', '2027-01-02 M 1=2027-01-02! 3=2027-12-02'],
+		['mdy', '2027-01-02 D 1=2027-01-01 5=2027-01-15 3=0003-01-15 9=0039-01-15 2=0392-01-15'],
+		['mdy', '2027-01-02 Y 2=0002-01-02 0=0020-01-02 2=0202-01-02 6=2026-01-02 2=0262-01-02 0=2620-01-02 2=6202-01-02 7=2027-01-02'],
+		['mdy', '2027-01-02 Y 2=0002-01-02 7=0027-01-02 M 1=0027-01-02! 2=0027-12-02 1=0027-12-01 1=0027-12-11 2=0002-12-11 0=0020-12-11 2=0202-12-11 7=2027-12-11'],
+		['mdy', '2027-01-02 Y 2=0002-01-02 7=0027-01-02 D 2=0027-01-02! 1=0027-01-21 1=0001-01-21 2=0012-01-21 2=0122-01-21 0=1220-01-21 2=2202-01-21 7=2027-01-21'],
+		['mdy', '2027-01-02 Y 2=0002-01-02 D 2=0002-01-02! 1=0002-01-21'],
+		['mdy', '2027-01-02 Y 2=0002-01-02 M 1=0002-01-02! 1=0002-11-02'],
+		['mdy', '2026-12-20 Y 2=0002-12-20 0=0020-12-20 2=0202-12-20 2=2022-12-20 0=0220-12-20 2=2202-12-20 6=2026-12-20'],
+		['dmy', '2026-12-20 Y 0=∅ 2=0002-12-20 0=0020-12-20 2=0202-12-20 0=2020-12-20 0=0200-12-20 2=2002-12-20 9=0029-12-20'],
+		['dmy', '2026-12-20 M 0=∅ 0=2026-01-20 1=0001-01-20 5=0015-01-20'],
+		['dmy', '2026-12-20 Y 0=∅ 0=∅! 0=∅! 0=∅! 5=0005-12-20'],
+		['dmy', '2027-01-02 Y 2=0002-01-02 7=0027-01-02 M 1=0027-01-02! 2=0027-12-02 D 0=∅ 2=0027-12-02'],
+		['dmy', '2027-01-02 M 1=2027-01-02! 3=2027-12-02'],
+		['dmy', '2027-01-02 D 1=2027-01-01 5=2027-01-15 3=2027-03-15 9=0009-03-15 2=0092-03-15'],
+		['dmy', '2027-01-02 Y 2=0002-01-02 0=0020-01-02 2=0202-01-02 6=2026-01-02 2=0262-01-02 0=2620-01-02 2=6202-01-02 7=2027-01-02'],
+		['dmy', '2027-01-02 Y 2=0002-01-02 7=0027-01-02 M 1=0027-01-02! 2=0027-12-02 1=0001-12-02 1=0011-12-02 2=0112-12-02 0=1120-12-02 2=1202-12-02 7=2027-12-02'],
+		['dmy', '2027-01-02 Y 2=0002-01-02 7=0027-01-02 D 2=0027-01-02! 1=0027-01-21 1=0027-01-21! 2=0027-12-21 2=0002-12-21 0=0020-12-21 2=0202-12-21 7=2027-12-21'],
+		['dmy', '2027-01-02 Y 2=0002-01-02 D 2=0002-01-02! 1=0002-01-21'],
+		['dmy', '2027-01-02 Y 2=0002-01-02 M 1=0002-01-02! 1=0002-11-02'],
+		['dmy', '2026-12-20 Y 2=0002-12-20 0=0020-12-20 2=0202-12-20 2=2022-12-20 0=0220-12-20 2=2202-12-20 6=2026-12-20'],
+	];
+	for (const [order, trace] of traces) {
+		const [init = '', ...steps] = trace.split(' ');
+		const el = new FakeElement('INPUT', new FakeDocument(), { attr: { min: '1970-01-01', max: '9999-12-31' } });
+		el.value = init;
+		let inputs = 0;
+		el.addEventListener('input', () => inputs++);
+		const field = chromeDateField(el, order);
+		const seen = steps.map((step) => {
+			const part = { Y: YEAR, M: MONTH, D: DAY }[step];
+			if (part !== undefined) {
+				field.click(part);
+				return step;
+			}
+			const before = inputs;
+			field.press(step.charAt(0));
+			return `${step.charAt(0)}=${el.value || '∅'}${inputs === before ? '!' : ''}`;
+		});
+		assert.equal(`${init} ${seen.join(' ')}`, trace, order);
+	}
 });

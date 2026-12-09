@@ -536,13 +536,14 @@ function namedEnd(match: RegExpExecArray, start: DayKey): DayKey | null {
 /**
  * The `~…` token at the end of `title`, for an entry starting on `start`, as its line will be read
  * (see `parseItem`): the day it names, before one that is not after `start` is dropped, or null
- * when it names none and stays title text. Null when there is no token.
+ * when it names none and stays title text; and whether its year is written out. Null when there
+ * is no token.
  */
-export function titleEnd(title: string, start: DayKey): { end: DayKey | null } | null {
+export function titleEnd(title: string, start: DayKey): { end: DayKey | null; dated: boolean } | null {
 	const text = title.trim();
 	const paren = PAREN_RE.exec(text);
 	const range = RANGE_RE.exec(text) ?? (paren ? RANGE_RE.exec(text.slice(0, paren.index)) : null);
-	return range ? { end: namedEnd(range, start) } : null;
+	return range ? { end: namedEnd(range, start), dated: range[1] !== undefined } : null;
 }
 
 function dayKey(year: number, month: number, day: number): DayKey | null {

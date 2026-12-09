@@ -2,7 +2,7 @@ import { App, Modal } from 'obsidian';
 import { titleEnd } from '../data/parseSchedule';
 import type { DayKey } from '../date/dayKey';
 import type { CalendarStrings } from '../i18n';
-import { FIRST_YEAR, inBounds, LAST_YEAR } from './durationDates';
+import { FIRST_YEAR, inBounds, LAST_DAY, LAST_YEAR } from './durationDates';
 import { trapFocus } from './trapFocus';
 import { kindColorCss } from '../kindColor';
 import type { Kind } from '../settingsData';
@@ -23,7 +23,8 @@ import type { Kind } from '../settingsData';
  * (`~02-30` is none, and would only show in the title), within the dialogs' years, and not before
  * the start: one with its year written out that comes before it is a year typed wrong, which would
  * otherwise be read as no range at all and stay unseen in the note. A short `~MM-DD` before the
- * start is the next year's, so it never comes before.
+ * start is the next year's, so it never comes before; past the dialogs' last year it is the entry
+ * that would end too late, as a number of days in Change dates would make it, not a year typed.
  */
 export function refuseTitle(t: CalendarStrings, start: DayKey, end: DayKey): (title: string) => string | null {
 	return (title) => {
@@ -33,7 +34,8 @@ export function refuseTitle(t: CalendarStrings, start: DayKey, end: DayKey): (ti
 		const typed = token.end;
 		if (typed === null) return t.titleEndNoDay;
 		if (typed === start) return null;
-		if (!inBounds(typed)) return t.datesOutOfRange(FIRST_YEAR, LAST_YEAR);
+		const late = !token.dated && typed > LAST_DAY;
+		if (!inBounds(typed)) return late ? t.endsAfter(LAST_YEAR) : t.datesOutOfRange(FIRST_YEAR, LAST_YEAR);
 		return typed < start ? t.titleEndBeforeStart : null;
 	};
 }
