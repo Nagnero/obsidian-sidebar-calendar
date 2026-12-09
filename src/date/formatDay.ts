@@ -3,13 +3,17 @@ import { DayKey, todayKey, yearMonth } from './dayKey';
 /**
  * "10월 20일 (화)" or "10월 20일 (화) – 10월 23일 (금)", in the app language. A date in another year
  * than `today`'s also shows its year, so a to-do overdue since last December never reads as one
- * coming up this month.
+ * coming up this month; so does one in another year than the date it replaces in `was`, the range a
+ * dialog is changing, so a year typed wrong shows before it is written.
  */
-export function formatRange(start: DayKey, end: DayKey, locale: string, today: DayKey = todayKey()): string {
+export function formatRange(start: DayKey, end: DayKey, locale: string, today: DayKey = todayKey(), was?: { start: DayKey; end: DayKey }): string {
 	const { year } = yearMonth(today);
-	const format = (day: DayKey) =>
-		dateFormat(locale, { ...(yearMonth(day).year === year ? {} : { year: 'numeric' as const }), month: 'short', day: 'numeric', weekday: 'short', timeZone: 'UTC' }).format(utcDate(day));
-	return start === end ? format(start) : `${format(start)} – ${format(end)}`;
+	const format = (day: DayKey, old: DayKey | undefined) => {
+		const own = yearMonth(day).year;
+		const shown = own !== year || (old !== undefined && yearMonth(old).year !== own);
+		return dateFormat(locale, { ...(shown ? { year: 'numeric' as const } : {}), month: 'short', day: 'numeric', weekday: 'short', timeZone: 'UTC' }).format(utcDate(day));
+	};
+	return start === end ? format(start, was?.start) : `${format(start, was?.start)} – ${format(end, was?.end)}`;
 }
 
 /** "10월 20일 화요일" in the app language, with the year when it is not `today`'s. */

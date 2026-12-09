@@ -1,5 +1,5 @@
 import { App, Modal, Platform } from 'obsidian';
-import { DayKey, diffDays, parseDayKey } from '../date/dayKey';
+import { DayKey, diffDays, parseDayKey, todayKey } from '../date/dayKey';
 import type { CalendarStrings } from '../i18n';
 import { trapFocus } from './trapFocus';
 import type { CalendarEvent } from '../types';
@@ -109,9 +109,9 @@ export class DurationModal extends Modal {
 				: end === null ? (endTyped ? t.chooseDate : t.invalidDuration)
 				: !inBounds(end) ? (pushedPast ? t.endsAfter(LAST_YEAR) : t.datesOutOfRange(FIRST_YEAR, LAST_YEAR))
 				: days === null ? t.invalidDuration
-				: formatRange(start, end, this.locale),
+				: formatRange(start, end, this.locale, todayKey(), entry),
 			);
-			moves.setText(start !== null && days !== null && start !== entry.start ? t.startMoves(formatRange(start, start, this.locale)) : '');
+			moves.setText(start !== null && days !== null && start !== entry.start ? t.startMoves(formatRange(start, start, this.locale, todayKey(), entry)) : '');
 		};
 		/** The number of days now plus `by`, when the dates are a range and that is at least one day. */
 		const step = (by: number) => {

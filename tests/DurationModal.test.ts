@@ -124,7 +124,16 @@ test('opened on an entry dated outside 1970 to 2099, it refuses its dates with t
 	type(starts, '2026-03-01');
 	assert.equal(apply.disabled, true, 'its end is still in 1965');
 	type(days, '3');
-	assert.deepEqual([preview.text, apply.disabled], ['Sun, Mar 1 – Tue, Mar 3', false]);
+	assert.deepEqual([preview.text, apply.disabled], ['Sun, Mar 1, 2026 – Tue, Mar 3, 2026', false]);
 	enter(days);
 	assert.deepEqual(applied, ['2026-03-01..2026-03-03']);
+});
+
+test('a start or end in another year than the entry\'s shows its year in the preview, even in this year', () => {
+	const year = new Date().getFullYear();
+	const { starts, ends, preview, type } = dialog('en', { title: 'Trip', start: `${year + 1}-01-02`, end: `${year + 1}-01-04` });
+	type(starts, `${year}-12-30`);
+	assert.ok(preview.text.startsWith(`${new Intl.DateTimeFormat('en', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${year}-12-30T00:00:00Z`))} – `), preview.text);
+	type(ends, `${year}-12-31`);
+	assert.ok(preview.text.endsWith(`, ${year}`), preview.text);
 });

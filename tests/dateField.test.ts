@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { test } from 'node:test';
 import type { App } from 'obsidian';
-import { chromeDateField, DAY, type FieldOrder, MONTH, YEAR } from './helpers/chromeDateField';
+import { chromeDateField, DAY, type FieldOrder, MONTH, ORDER_LOCALES, useAppLocale, YEAR } from './helpers/chromeDateField';
 import type * as Mock from './helpers/obsidian-mock';
 
 // `obsidian` exists only inside the app; map it to the test double before loading the code under test.
@@ -10,8 +10,11 @@ register('./helpers/obsidian-hooks.ts', import.meta.url);
 const { App: MockApp, FakeDocument, FakeElement } = (await import('obsidian')) as unknown as typeof Mock;
 const { DurationModal } = await import('../src/ui/DurationModal');
 const { MoveModal } = await import('../src/ui/MoveModal');
-const { startYearsOver } = await import('../src/ui/dateField');
+const { startYearsOver, yearComesFirst } = await import('../src/ui/dateField');
 const { CALENDAR_STRINGS } = await import('../src/i18n');
+
+// The dialogs below are Korean, and their date fields year first, whatever language the tests run in.
+useAppLocale('ko');
 
 const entry = { title: '가족 저녁', start: '2026-12-20', end: '2026-12-20' };
 
@@ -313,7 +316,7 @@ const FIRST_PART: Record<FieldOrder, number> = { ymd: YEAR, mdy: MONTH, dmy: DAY
 function bareField(order: FieldOrder, value: string) {
 	const el = new FakeElement('INPUT', new FakeDocument(), { attr: { max: '9999-12-31' } });
 	el.value = value;
-	startYearsOver(el as unknown as HTMLInputElement);
+	startYearsOver(el as unknown as HTMLInputElement, order === 'ymd');
 	return { el, field: chromeDateField(el, order) };
 }
 
@@ -491,6 +494,7 @@ test('N5: where the year comes last, a year typed after a full one, or after "20
 
 /** The dialogs on an entry, their date fields laid out in `order`. */
 function dialogsIn(order: FieldOrder, start: string, end: string) {
+	const restore = useAppLocale(ORDER_LOCALES[order]);
 	const written: string[] = [];
 	const duration = new DurationModal(new MockApp() as unknown as App, { title: 'Trip', start, end }, CALENDAR_STRINGS.en, 'en', (s, e) => written.push(`${s}..${e}`));
 	duration.open();
@@ -500,6 +504,7 @@ function dialogsIn(order: FieldOrder, start: string, end: string) {
 	const moved: string[] = [];
 	const move = new MoveModal(new MockApp() as unknown as App, { title: 'Trip', start, end }, CALENDAR_STRINGS.en, 'en', (s) => moved.push(s));
 	move.open();
+	restore();
 	const date = (move as unknown as Mock.Modal).contentEl.querySelectorAll().find((e) => e.type === 'date') as Mock.FakeElement;
 	const enter = (el: Mock.FakeElement) => el.listeners.keydown?.forEach((fn) => fn({ key: 'Enter', isComposing: false, preventDefault() {} }));
 	return { starts, ends, date, startsField: chromeDateField(starts, order), endsField: chromeDateField(ends, order), dateField: chromeDateField(date, order), enter, written, moved };
@@ -546,6 +551,120 @@ test('N3 in the dialogs: in US and UK order, "27" in the year, then the whole da
 	}
 });
 
+test("T2: an arrow with no part to go to, Home, End, Page Up or Page Down between a start and a year keep the year part's digits, as a click does, in every field order", () => {
+	// g6-final re-check 3 T2: Chrome keeps the digits there, and the rule took the arrow for one that left the year: "19",
+	// ArrowLeft, "2025" gave 1920-02-05, and "2100", ArrowLeft, "2027" in Move to date 1002-02-07. After a 0 that emptied
+	// the value the keys are still taken as leaving, as before, so a start such as "05" there ends refused, never taken.
+	const years = ['1970', '1999', '2000', '2025', '2027', '2099'];
+	const taken = (value: string) => value !== '' && Number(value.slice(0, 4)) >= 1970 && Number(value.slice(0, 4)) <= 2099;
+	const starts = [...Array.from({ length: 999 }, (_, i) => String(i + 1)), '01', '05', '1220', '2100'];
+	for (const order of ORDERS) {
+		const edge = order === 'ymd' ? 'ArrowLeft' : 'ArrowRight';
+		for (const start of starts) {
+			for (const between of [[edge], [edge, edge], ['Home'], ['End'], ['PageUp'], ['PageDown']]) {
+				let shown: number | null = null;
+				const wrong: string[] = [];
+				for (const year of years) {
+					const { el, field } = bareField(order, '2027-01-02');
+					field.click(YEAR);
+					field.type(start);
+					shown = Number(el.value.slice(0, 4)) || null;
+					between.forEach((key) => field.press(key));
+					field.type(year);
+					if (el.value !== `${year}-01-02`) wrong.push(`${year} gave ${el.value || '(empty)'}`);
+					assert.deepEqual(field.harms, [], `${order}, "${start}", ${between.join(' ')}, ${year}`);
+					if (order === 'ymd' && start.startsWith('0')) assert.ok(el.value === `${year}-01-02` || !taken(el.value), `"${start}", ${between.join(' ')}, ${year} gave ${el.value}`);
+				}
+				if (order === 'ymd' && start.startsWith('0')) continue;
+				const expected = order === 'ymd' && runsOn(shown) ? years.length : 0;
+				assert.equal(wrong.length, expected, `${order}, "${start}" (shows ${shown}), ${between.join(' ')}: ${wrong.join(', ')}`);
+			}
+		}
+	}
+});
+
+test('T2 in the dialogs: "19", ArrowLeft, then the year, and "2100", ArrowLeft, "2027" in Move to date, write the year typed', () => {
+	const { startsField, endsField, dateField, starts, ends, date, enter, written, moved } = dialogsIn('ymd', '2026-12-20', '2026-12-20');
+	startsField.click(YEAR);
+	startsField.type('19');
+	startsField.press('ArrowLeft');
+	startsField.type('2025');
+	assert.equal(starts.value, '2025-12-20');
+	endsField.click(YEAR);
+	endsField.type('19');
+	endsField.press('ArrowLeft');
+	endsField.type('2027');
+	assert.equal(ends.value, '2027-12-20');
+	enter(ends);
+	assert.deepEqual(written, ['2025-12-20..2027-12-20']);
+	dateField.click(YEAR);
+	dateField.type('2100');
+	dateField.press('ArrowLeft');
+	dateField.type('2027');
+	assert.equal(date.value, '2027-12-20');
+	enter(date);
+	assert.deepEqual(moved, ['2027-12-20']);
+});
+
+test('N6: where the year comes last, zeros typed first, then a year, give the year, with nothing, Enter or an arrow with no part to go to between', () => {
+	// g6-final re-check 3 N6: "0", then 2010 to 2029, ended on 0010, 0001, 0002 … 0029, refused. Chrome alone keeps the last
+	// four digits typed there, so the rule leaves a year that comes last to it.
+	for (const order of ['mdy', 'dmy'] as const) {
+		for (const zeros of ['0', '00', '000']) {
+			for (const between of ['', 'Enter', 'ArrowRight']) {
+				for (let year = 1970; year <= 2099; year++) {
+					const { el, field } = bareField(order, '2027-01-02');
+					field.click(YEAR);
+					field.type(zeros);
+					if (between) field.press(between);
+					field.type(String(year));
+					assert.equal(el.value, `${year}-01-02`, `${order}, "${zeros}", ${between || 'nothing'}, ${year}`);
+				}
+			}
+		}
+	}
+	const { dateField, date, enter, moved } = dialogsIn('mdy', '2027-01-02', '2027-01-02');
+	dateField.click(YEAR);
+	dateField.type('02026');
+	assert.equal(date.value, '2026-01-02');
+	enter(date);
+	assert.deepEqual(moved, ['2026-01-02']);
+});
+
+test("a date field is year first where the app's language writes a short date year first, as Chrome orders its parts", () => {
+	// Checked in the app with Chromium's --lang: each of these ordered the field as here.
+	const cases: [string, boolean][] = [['ko', true], ['ja', true], ['zh-CN', true], ['sv', true], ['hu', true], ['lt', true], ['en-US', false], ['en-GB', false], ['de', false], ['fr', false], ['es', false], ['pt-BR', false]];
+	for (const [locale, first] of cases) {
+		const restore = useAppLocale(locale);
+		try {
+			assert.equal(yearComesFirst(), first, locale);
+		} finally {
+			restore();
+		}
+	}
+});
+
+test('Y1: six digits of a date typed into a year that comes first can leave it at a year that runs on, and the same keys are a slip then a year, so it stays as it is', () => {
+	// g6-final re-check 3 Y1, as the README says: "271205" leaves 0205, and after a click the whole date runs on from it.
+	const habit = bareField('ymd', '2026-12-20');
+	habit.field.click(YEAR);
+	habit.field.type('271205');
+	assert.equal(habit.el.value, '0205-12-20');
+	habit.field.click(YEAR);
+	habit.field.type('20271205');
+	assert.equal(habit.el.value, '2052-02-05');
+	// "271" typed by mistake, then 2052 with a click before its last digit, then March 15: up to that last 2 the very
+	// same keys, which no rule can tell apart, and this one must keep the year's digits (L3 and N1).
+	const slip = bareField('ymd', '2026-12-20');
+	slip.field.click(YEAR);
+	slip.field.type('271205');
+	slip.field.click(YEAR);
+	slip.field.type('2');
+	assert.equal(slip.el.value, '2052-12-20');
+	slip.field.type('0315');
+	assert.equal(slip.el.value, '2052-03-15');
+});
+
 test("the model of Chrome's date field does what Chrome did, key by key and in every field order", () => {
 	// Recorded in Obsidian 1.12.7 on Windows, on a date field with min 1970-01-01 and max 9999-12-31, Chromium in Korean,
 	// --lang=en-US and --lang=en-GB: a click on a part (Y, M, D), then each key with the value it left, and ! where it
@@ -588,10 +707,138 @@ test("the model of Chrome's date field does what Chrome did, key by key and in e
 		['dmy', '2027-01-02 Y 2=0002-01-02 D 2=0002-01-02! 1=0002-01-21'],
 		['dmy', '2027-01-02 Y 2=0002-01-02 M 1=0002-01-02! 1=0002-11-02'],
 		['dmy', '2026-12-20 Y 2=0002-12-20 0=0020-12-20 2=0202-12-20 2=2022-12-20 0=0220-12-20 2=2202-12-20 6=2026-12-20'],
+		// Re-check 3: keys other than digits, in the same three orders. An arrow with no part to go to keeps the focus
+		// and the digits; Home, End, Page Up and Page Down keep them too; Tab on the last part goes to the picker button,
+		// Shift+Tab on the first leaves the field, and either way back the part starts empty; a part of zeros the focus
+		// leaves, by an arrow, Tab, a click or another element (blur), becomes 1.
+		['ymd', '2026-12-20 Y 1=0001-12-20 ArrowLeft=0001-12-20! 2=0012-12-20'],
+		['ymd', '2026-12-20 Y 1=0001-12-20 ArrowRight=0001-12-20! 2=0001-02-20'],
+		['ymd', '2026-12-20 M 1=2026-01-20 ArrowLeft=2026-01-20! 2=0002-01-20'],
+		['ymd', '2026-12-20 M 1=2026-01-20 ArrowRight=2026-01-20! 2=2026-01-02'],
+		['ymd', '2026-12-20 D 1=2026-12-01 ArrowLeft=2026-12-01! 2=2026-02-01'],
+		['ymd', '2026-12-20 D 1=2026-12-01 ArrowRight=2026-12-01! 2=2026-12-12'],
+		['ymd', '2026-12-20 Y 1=0001-12-20 9=0019-12-20 ArrowLeft=0019-12-20! 2=0192-12-20 0=1920-12-20 2=1920-02-20 5=1920-02-05'],
+		['ymd', '2026-12-20 Y 1=0001-12-20 9=0019-12-20 ArrowRight=0019-12-20! 2=0019-02-20 0=∅ 2=0019-02-02 5=0019-02-25'],
+		['ymd', '2026-12-20 Y 2=0002-12-20 0=0020-12-20 2=0202-12-20 7=2027-12-20 ArrowLeft=2027-12-20! 1=0001-12-20'],
+		['ymd', '2026-12-20 Y 1=0001-12-20 ArrowLeft=0001-12-20! ArrowLeft=0001-12-20! 2=0012-12-20'],
+		['ymd', '2026-12-20 Y 1=0001-12-20 ArrowLeft=0001-12-20! ArrowRight=0001-12-20! 2=0001-02-20'],
+		['ymd', '2026-12-20 D 1=2026-12-01 ArrowRight=2026-12-01! ArrowLeft=2026-12-01! 2=2026-02-01'],
+		['ymd', '2026-12-20 Y 1=0001-12-20 Home=0001-12-20! 2=0012-12-20'],
+		['ymd', '2026-12-20 Y 1=0001-12-20 End=0001-12-20! 2=0012-12-20'],
+		['ymd', '2026-12-20 Y 1=0001-12-20 PageUp=0001-12-20! 2=0012-12-20'],
+		['ymd', '2026-12-20 Y 1=0001-12-20 PageDown=0001-12-20! 2=0012-12-20'],
+		['ymd', '2026-12-20 Y 1=0001-12-20 Backspace=∅ 2=0002-12-20'],
+		['ymd', '2026-12-20 D 1=2026-12-01 Tab=2026-12-01! ShiftTab=2026-12-01! 2=2026-12-02'],
+		['ymd', '2026-12-20 Y 1=0001-12-20 ShiftTab=0001-12-20! Tab=0001-12-20! 2=0002-12-20'],
+		['ymd', '2026-12-20 D 1=2026-12-01 9=2026-12-19 Tab=2026-12-19! ShiftTab=2026-12-19! 2=2026-12-02 0=2026-12-20 2=2026-12-02 5=2026-12-25'],
+		['ymd', '2026-12-20 Y 0=∅ 2=0002-12-20 0=0020-12-20 2=0202-12-20 6=0202-06-20'],
+		['ymd', '2026-12-20 Y 0=∅ ArrowRight=0001-12-20 2=0001-02-20 0=∅ 2=0001-02-02 6=0001-02-26'],
+		['ymd', '2026-12-20 Y 0=∅ ArrowLeft=∅! 2=0002-12-20 0=0020-12-20 2=0202-12-20 6=0202-06-20'],
+		['ymd', '2026-12-20 Y 0=∅ Enter=∅! 2=0002-12-20 0=0020-12-20 2=0202-12-20 6=0202-06-20'],
+		['ymd', '2026-12-20 Y 0=∅ 2=0002-12-20 0=0020-12-20 Y 2=0202-12-20 6=0202-06-20'],
+		['ymd', '2026-12-20 Y 2=0002-12-20 7=0027-12-20 1=0271-12-20 2=2712-12-20 0=∅ 5=2712-05-20 Y 2=0002-05-20 0=0020-05-20 2=0202-05-20 7=2027-05-20 1=2027-01-20 2=2027-12-20 0=∅ 5=2027-12-05'],
+		['ymd', '2026-12-20 Y 2=0002-12-20 1=0021-12-20 0=0210-12-20 0=2100-12-20 ArrowLeft=2100-12-20! 2=0002-12-20 0=0020-12-20 2=0202-12-20 7=2027-12-20'],
+		['ymd', '2026-12-20 Y 0=∅ M 5=0001-05-20'],
+		['ymd', '2026-12-20 Y 0=∅ D 5=0001-12-05'],
+		['ymd', '2026-12-20 Y 0=∅ Tab=0001-12-20 5=0001-05-20'],
+		['ymd', '2026-12-20 Y 0=∅ ArrowRight=0001-12-20 5=0001-05-20'],
+		['ymd', '2026-12-20 Y 0=∅ ArrowLeft=∅! 5=0005-12-20'],
+		['ymd', '2026-12-20 M 0=∅ Y 5=0005-01-20'],
+		['ymd', '2026-12-20 M 0=∅ ArrowRight=2026-01-20 5=2026-01-05'],
+		['ymd', '2026-12-20 M 0=∅ ArrowLeft=2026-01-20 5=0005-01-20'],
+		['ymd', '2026-12-20 M 0=∅ D 5=2026-01-05'],
+		['ymd', '2026-12-20 D 0=∅ Y 5=0005-12-01'],
+		['ymd', '2026-12-20 D 0=∅ ArrowLeft=2026-12-01 5=2026-05-01'],
+		['ymd', '2026-12-20 D 0=∅ ArrowRight=∅! 5=2026-12-05'],
+		['ymd', '2026-12-20 Y 0=∅ 0=∅! M 5=0001-05-20'],
+		['ymd', '2026-12-20 Y 0=∅ Enter=∅! 5=0005-12-20'],
+		['ymd', '2026-12-20 Y 0=∅ Y 5=0005-12-20'],
+		['ymd', '2026-12-20 Y 0=∅ Home=∅! 5=0005-12-20'],
+		['ymd', '2026-12-20 M 0=∅ Home=∅! 5=2026-05-20'],
+		['mdy', '2026-12-20 Y 1=0001-12-20 ArrowLeft=0001-12-20! 2=0001-12-02'],
+		['mdy', '2026-12-20 Y 1=0001-12-20 ArrowRight=0001-12-20! 2=0012-12-20'],
+		['mdy', '2026-12-20 M 1=2026-01-20 ArrowLeft=2026-01-20! 2=2026-12-20'],
+		['mdy', '2026-12-20 M 1=2026-01-20 ArrowRight=2026-01-20! 2=2026-01-02'],
+		['mdy', '2026-12-20 D 1=2026-12-01 ArrowLeft=2026-12-01! 2=2026-02-01'],
+		['mdy', '2026-12-20 D 1=2026-12-01 ArrowRight=2026-12-01! 2=0002-12-01'],
+		['mdy', '2026-12-20 Y 1=0001-12-20 9=0019-12-20 ArrowLeft=0019-12-20! 2=0019-12-02 0=0019-12-20 2=0002-12-20 5=0025-12-20'],
+		['mdy', '2026-12-20 Y 1=0001-12-20 9=0019-12-20 ArrowRight=0019-12-20! 2=0192-12-20 0=1920-12-20 2=9202-12-20 5=2025-12-20'],
+		['mdy', '2026-12-20 Y 2=0002-12-20 0=0020-12-20 2=0202-12-20 7=2027-12-20 ArrowLeft=2027-12-20! 1=2027-12-01'],
+		['mdy', '2026-12-20 Y 1=0001-12-20 ArrowLeft=0001-12-20! ArrowLeft=0001-12-20! 2=0001-02-20'],
+		['mdy', '2026-12-20 M 1=2026-01-20 ArrowLeft=2026-01-20! ArrowRight=2026-01-20! 2=2026-01-02'],
+		['mdy', '2026-12-20 Y 1=0001-12-20 ArrowRight=0001-12-20! ArrowLeft=0001-12-20! 2=0001-12-02'],
+		['mdy', '2026-12-20 Y 1=0001-12-20 Home=0001-12-20! 2=0012-12-20'],
+		['mdy', '2026-12-20 Y 1=0001-12-20 End=0001-12-20! 2=0012-12-20'],
+		['mdy', '2026-12-20 Y 1=0001-12-20 PageUp=0001-12-20! 2=0012-12-20'],
+		['mdy', '2026-12-20 Y 1=0001-12-20 PageDown=0001-12-20! 2=0012-12-20'],
+		['mdy', '2026-12-20 Y 1=0001-12-20 Backspace=∅ 2=0002-12-20'],
+		['mdy', '2026-12-20 Y 1=0001-12-20 Tab=0001-12-20! ShiftTab=0001-12-20! 2=0002-12-20'],
+		['mdy', '2026-12-20 M 1=2026-01-20 ShiftTab=2026-01-20! Tab=2026-01-20! 2=2026-02-20'],
+		['mdy', '2026-12-20 Y 1=0001-12-20 9=0019-12-20 Tab=0019-12-20! ShiftTab=0019-12-20! 2=0002-12-20 0=0020-12-20 2=0202-12-20 5=2025-12-20'],
+		['mdy', '2026-12-20 Y 0=∅ 2=0002-12-20 0=0020-12-20 2=0202-12-20 6=2026-12-20'],
+		['mdy', '2026-12-20 Y 0=∅ ArrowRight=∅! 2=0002-12-20 0=0020-12-20 2=0202-12-20 6=2026-12-20'],
+		['mdy', '2026-12-20 Y 0=∅ ArrowLeft=0001-12-20 2=0001-12-02 0=0001-12-20 2=0002-12-20 6=0026-12-20'],
+		['mdy', '2026-12-20 Y 0=∅ Enter=∅! 2=0002-12-20 0=0020-12-20 2=0202-12-20 6=2026-12-20'],
+		['mdy', '2026-12-20 Y 0=∅ 2=0002-12-20 0=0020-12-20 Y 2=0202-12-20 6=2026-12-20'],
+		['mdy', '2026-12-20 Y 2=0002-12-20 7=0027-12-20 1=0271-12-20 2=2712-12-20 0=7120-12-20 5=1205-12-20 Y 2=2052-12-20 0=0520-12-20 2=5202-12-20 7=2027-12-20 1=0271-12-20 2=2712-12-20 0=7120-12-20 5=1205-12-20'],
+		['mdy', '2026-12-20 Y 2=0002-12-20 1=0021-12-20 0=0210-12-20 0=2100-12-20 ArrowLeft=2100-12-20! 2=2100-12-02 0=2100-12-20 2=0002-12-20 7=0027-12-20'],
+		['mdy', '2026-12-20 Y 0=∅ M 5=0001-05-20'],
+		['mdy', '2026-12-20 Y 0=∅ Tab=0001-12-20 5=0001-12-20!'],
+		['mdy', '2026-12-20 Y 0=∅ ArrowRight=∅! 5=0005-12-20'],
+		['mdy', '2026-12-20 Y 0=∅ ArrowLeft=0001-12-20 5=0001-12-05'],
+		['mdy', '2026-12-20 M 0=∅ ArrowLeft=∅! 5=2026-05-20'],
+		['mdy', '2026-12-20 M 0=∅ ArrowRight=2026-01-20 5=2026-01-05'],
+		['mdy', '2026-12-20 D 0=∅ ArrowRight=2026-12-01 5=0005-12-01'],
+		['mdy', '2026-12-20 Y 0=∅ Home=∅! 5=0005-12-20'],
+		['mdy', '2026-12-20 Y 0=∅ Y 5=0005-12-20'],
+		['dmy', '2026-12-20 Y 1=0001-12-20 ArrowLeft=0001-12-20! 2=0001-02-20'],
+		['dmy', '2026-12-20 Y 1=0001-12-20 ArrowRight=0001-12-20! 2=0012-12-20'],
+		['dmy', '2026-12-20 M 1=2026-01-20 ArrowLeft=2026-01-20! 2=2026-01-02'],
+		['dmy', '2026-12-20 M 1=2026-01-20 ArrowRight=2026-01-20! 2=0002-01-20'],
+		['dmy', '2026-12-20 D 1=2026-12-01 ArrowLeft=2026-12-01! 2=2026-12-12'],
+		['dmy', '2026-12-20 D 1=2026-12-01 ArrowRight=2026-12-01! 2=2026-02-01'],
+		['dmy', '2026-12-20 Y 1=0001-12-20 9=0019-12-20 ArrowLeft=0019-12-20! 2=0019-02-20 0=∅ 2=0002-02-20 5=0025-02-20'],
+		['dmy', '2026-12-20 Y 1=0001-12-20 9=0019-12-20 ArrowRight=0019-12-20! 2=0192-12-20 0=1920-12-20 2=9202-12-20 5=2025-12-20'],
+		['dmy', '2026-12-20 Y 2=0002-12-20 0=0020-12-20 2=0202-12-20 7=2027-12-20 ArrowLeft=2027-12-20! 1=2027-01-20'],
+		['dmy', '2026-12-20 Y 1=0001-12-20 ArrowLeft=0001-12-20! ArrowLeft=0001-12-20! 2=0001-12-02'],
+		['dmy', '2026-12-20 D 1=2026-12-01 ArrowLeft=2026-12-01! ArrowRight=2026-12-01! 2=2026-02-01'],
+		['dmy', '2026-12-20 Y 1=0001-12-20 ArrowRight=0001-12-20! ArrowLeft=0001-12-20! 2=0001-02-20'],
+		['dmy', '2026-12-20 Y 1=0001-12-20 Home=0001-12-20! 2=0012-12-20'],
+		['dmy', '2026-12-20 Y 1=0001-12-20 End=0001-12-20! 2=0012-12-20'],
+		['dmy', '2026-12-20 Y 1=0001-12-20 PageUp=0001-12-20! 2=0012-12-20'],
+		['dmy', '2026-12-20 Y 1=0001-12-20 PageDown=0001-12-20! 2=0012-12-20'],
+		['dmy', '2026-12-20 Y 1=0001-12-20 Backspace=∅ 2=0002-12-20'],
+		['dmy', '2026-12-20 Y 1=0001-12-20 Tab=0001-12-20! ShiftTab=0001-12-20! 2=0002-12-20'],
+		['dmy', '2026-12-20 D 1=2026-12-01 ShiftTab=2026-12-01! Tab=2026-12-01! 2=2026-12-02'],
+		['dmy', '2026-12-20 Y 1=0001-12-20 9=0019-12-20 Tab=0019-12-20! ShiftTab=0019-12-20! 2=0002-12-20 0=0020-12-20 2=0202-12-20 5=2025-12-20'],
+		['dmy', '2026-12-20 Y 0=∅ 2=0002-12-20 0=0020-12-20 2=0202-12-20 6=2026-12-20'],
+		['dmy', '2026-12-20 Y 0=∅ ArrowRight=∅! 2=0002-12-20 0=0020-12-20 2=0202-12-20 6=2026-12-20'],
+		['dmy', '2026-12-20 Y 0=∅ ArrowLeft=0001-12-20 2=0001-02-20 0=∅ 2=0002-02-20 6=0026-02-20'],
+		['dmy', '2026-12-20 Y 0=∅ Enter=∅! 2=0002-12-20 0=0020-12-20 2=0202-12-20 6=2026-12-20'],
+		['dmy', '2026-12-20 Y 0=∅ 2=0002-12-20 0=0020-12-20 Y 2=0202-12-20 6=2026-12-20'],
+		['dmy', '2026-12-20 Y 2=0002-12-20 7=0027-12-20 1=0271-12-20 2=2712-12-20 0=7120-12-20 5=1205-12-20 Y 2=2052-12-20 0=0520-12-20 2=5202-12-20 7=2027-12-20 1=0271-12-20 2=2712-12-20 0=7120-12-20 5=1205-12-20'],
+		['dmy', '2026-12-20 Y 2=0002-12-20 1=0021-12-20 0=0210-12-20 0=2100-12-20 ArrowLeft=2100-12-20! 2=2100-02-20 0=∅ 2=0002-02-20 7=0027-02-20'],
+		['dmy', '2026-12-20 Y 0=∅ M 5=0001-05-20'],
+		['dmy', '2026-12-20 Y 0=∅ Tab=0001-12-20 5=0001-12-20!'],
+		['dmy', '2026-12-20 Y 0=∅ ArrowRight=∅! 5=0005-12-20'],
+		['dmy', '2026-12-20 Y 0=∅ ArrowLeft=0001-12-20 5=0001-05-20'],
+		['dmy', '2026-12-20 M 0=∅ ArrowLeft=2026-01-20 5=2026-01-05'],
+		['dmy', '2026-12-20 M 0=∅ ArrowRight=2026-01-20 5=0005-01-20'],
+		['dmy', '2026-12-20 D 0=∅ ArrowLeft=∅! 5=2026-12-05'],
+		['dmy', '2026-12-20 D 0=∅ ArrowRight=2026-12-01 5=2026-05-01'],
+		['dmy', '2026-12-20 Y 0=∅ Home=∅! 5=0005-12-20'],
+		['dmy', '2026-12-20 Y 0=∅ Y 5=0005-12-20'],
+		['dmy', '2026-12-20 Y 0=∅ blur=0001-12-20 Y 5=0005-12-20'],
+		['dmy', '2026-12-20 M 0=∅ blur=2026-01-20 M 5=2026-05-20'],
+		['dmy', '2026-12-20 D 0=∅ blur=2026-12-01 D 5=2026-12-05'],
+		['dmy', '2026-12-20 Y 1=0001-12-20 blur=0001-12-20! Y 2=0002-12-20'],
+		['dmy', '2026-12-20 Y 0=∅ 0=∅! blur=0001-12-20'],
 	];
 	for (const [order, trace] of traces) {
 		const [init = '', ...steps] = trace.split(' ');
-		const el = new FakeElement('INPUT', new FakeDocument(), { attr: { min: '1970-01-01', max: '9999-12-31' } });
+		const doc = new FakeDocument();
+		const el = new FakeElement('INPUT', doc, { attr: { min: '1970-01-01', max: '9999-12-31' } });
+		const other = new FakeElement('BUTTON', doc);
 		el.value = init;
 		let inputs = 0;
 		el.addEventListener('input', () => inputs++);
@@ -603,8 +850,10 @@ test("the model of Chrome's date field does what Chrome did, key by key and in e
 				return step;
 			}
 			const before = inputs;
-			field.press(step.charAt(0));
-			return `${step.charAt(0)}=${el.value || '∅'}${inputs === before ? '!' : ''}`;
+			const [key = ''] = step.split('=');
+			if (key === 'blur') other.focus();
+			else field.press(key);
+			return `${key}=${el.value || '∅'}${inputs === before ? '!' : ''}`;
 		});
 		assert.equal(`${init} ${seen.join(' ')}`, trace, order);
 	}

@@ -1,5 +1,5 @@
 import { App, Modal } from 'obsidian';
-import { addDays, DayKey, diffDays, parseDayKey } from '../date/dayKey';
+import { addDays, DayKey, diffDays, parseDayKey, todayKey } from '../date/dayKey';
 import type { CalendarStrings } from '../i18n';
 import { trapFocus } from './trapFocus';
 import type { EntryRange } from './DurationModal';
@@ -51,7 +51,7 @@ export class MoveModal extends Modal {
 				typed === null ? t.chooseDate
 				: !inBounds(typed) ? t.datesOutOfRange(FIRST_YEAR, LAST_YEAR)
 				: start === null ? t.endsAfter(LAST_YEAR)
-				: formatRange(start, addDays(start, length), this.locale),
+				: formatRange(start, addDays(start, length), this.locale, todayKey(), entry),
 			);
 		};
 		const submit = () => {

@@ -67,8 +67,17 @@ test('opened on an entry dated outside 1970 to 2099, it shows the entry where it
 		enter();
 		assert.deepEqual(moved, [], entry.start);
 		type('2026-03-01');
-		assert.deepEqual([preview.text, button.disabled], ['Sun, Mar 1 – Tue, Mar 3', false], entry.start);
+		assert.deepEqual([preview.text, button.disabled], ['Sun, Mar 1, 2026 – Tue, Mar 3, 2026', false], entry.start);
 		enter();
 		assert.deepEqual(moved, ['2026-03-01'], entry.start);
 	}
+});
+
+test('a start in another year than the entry\'s shows its year in the preview, even in this year', () => {
+	const year = new Date().getFullYear();
+	const { preview, type } = dialog('en', { title: 'Trip', start: `${year + 1}-01-02`, end: `${year + 1}-01-04` });
+	type(`${year}-05-01`);
+	assert.ok(preview.text.includes(String(year)), preview.text);
+	type(`${year + 1}-05-01`);
+	assert.ok(preview.text.includes(String(year + 1)), preview.text);
 });

@@ -12,3 +12,12 @@ test('a date in another year than today shows its year, so last year\'s overdue 
 	assert.equal(formatLongDay('2027-01-05', 'en', today), 'Tuesday, January 5, 2027');
 	assert.equal(formatLongDay('2026-12-05', 'en', today), 'Saturday, December 5');
 });
+
+test('a date in another year than the one it replaces shows its year, even in today\'s, so a year typed wrong is seen before it is written', () => {
+	const today = '2026-12-14';
+	assert.equal(formatRange('2026-05-01', '2026-05-03', 'en', today, { start: '2027-05-01', end: '2027-05-03' }), 'Fri, May 1, 2026 – Sun, May 3, 2026');
+	assert.equal(formatRange('2026-05-01', '2026-05-01', 'ko', today, { start: '2027-01-02', end: '2027-01-02' }), '2026년 5월 1일 (금)');
+	assert.equal(formatRange('2026-12-29', '2027-01-01', 'en', today, { start: '2026-12-30', end: '2027-01-02' }), 'Tue, Dec 29 – Fri, Jan 1, 2027');
+	assert.equal(formatRange('2026-05-01', '2026-05-01', 'en', today, { start: '2026-12-20', end: '2026-12-20' }), 'Fri, May 1');
+	assert.equal(formatRange('2052-02-05', '2052-02-05', 'ko', today, { start: '2026-12-20', end: '2026-12-20' }), '2052년 2월 5일 (월)');
+});
