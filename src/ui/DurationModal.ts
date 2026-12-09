@@ -75,8 +75,9 @@ export class DurationModal extends Modal {
 			attr: { min: FIRST_DAY, max: DATE_FIELD_MAX },
 		});
 
-		const preview = contentEl.createDiv({ cls: 'sidebar-calendar__duration-preview' });
-		const moves = contentEl.createDiv({ cls: 'sidebar-calendar__duration-note' });
+		// Read out as they change: the dates are what Enter writes, and a year typed wrong shows only here.
+		const preview = contentEl.createDiv({ cls: 'sidebar-calendar__duration-preview', attr: { 'aria-live': 'polite' } });
+		const moves = contentEl.createDiv({ cls: 'sidebar-calendar__duration-note', attr: { 'aria-live': 'polite' } });
 		const buttons = contentEl.createDiv({ cls: 'modal-button-container' });
 		buttons.createEl('button', { text: t.cancel }).addEventListener('click', () => this.close());
 		const apply = buttons.createEl('button', { cls: 'mod-cta', text: t.apply });

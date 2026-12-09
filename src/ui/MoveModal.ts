@@ -38,7 +38,8 @@ export class MoveModal extends Modal {
 		row.createSpan({ cls: 'sidebar-calendar__duration-label', text: t.starts });
 		const date = row.createEl('input', { type: 'date', cls: 'sidebar-calendar__duration-date', attr: { min: FIRST_DAY, max: DATE_FIELD_MAX } });
 		date.value = entry.start;
-		const preview = contentEl.createDiv({ cls: 'sidebar-calendar__duration-preview' });
+		// Read out as it changes: the dates are what Enter writes, and a year typed wrong shows only here.
+		const preview = contentEl.createDiv({ cls: 'sidebar-calendar__duration-preview', attr: { 'aria-live': 'polite' } });
 		const buttons = contentEl.createDiv({ cls: 'modal-button-container' });
 		buttons.createEl('button', { text: t.cancel }).addEventListener('click', () => this.close());
 		const move = buttons.createEl('button', { cls: 'mod-cta', text: t.move });

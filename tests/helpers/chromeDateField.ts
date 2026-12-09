@@ -5,15 +5,16 @@ export const YEAR = 0;
 export const MONTH = 1;
 export const DAY = 2;
 
-/** The order of a date field's parts, as the language sets it: Korean year first, US month first, UK day first. */
+/** The order of a date field's parts: Korean year first, US month first, UK day first. */
 export type FieldOrder = 'ymd' | 'mdy' | 'dmy';
 const ORDERS: Record<FieldOrder, number[]> = { ymd: [YEAR, MONTH, DAY], mdy: [MONTH, DAY, YEAR], dmy: [DAY, MONTH, YEAR] };
-/** A language Chrome orders a date field's parts in each way for. */
+/** A language Chrome orders a date field's parts in each way for, where the system writes dates as that language does. */
 export const ORDER_LOCALES: Record<FieldOrder, string> = { ymd: 'ko', mdy: 'en-US', dmy: 'en-GB' };
 
 /**
  * Makes `locale` the app's language until the returned function is called: the one `Intl` takes when
- * given none, as Chrome's is in the app, and which a date field's order is read from.
+ * given none, as Chrome's is in the app. A date field's order does not follow it: on Windows and
+ * macOS Chrome takes that from the system's date format.
  */
 export function useAppLocale(locale: string): () => void {
 	const original = Intl.DateTimeFormat;
@@ -40,11 +41,12 @@ export function useAppLocale(locale: string): () => void {
  * digits do nothing, and Shift+Tab comes back to the last part; Shift+Tab on the first leaves the
  * field. Setting the value or a bound builds the parts anew, which forgets everything, the focused
  * part kept. The value is empty while a part is, or when the parts make no real day. Digits, keys
- * and clicks go through the field's own `keydown` and `pointerdown` listeners first, and `input` is
- * sent only when the value changed, as Chrome sends it.
+ * and clicks go through the field's own `keydown` and `pointerdown` listeners first, `input` is sent
+ * only when the value changed, as Chrome sends it, and `keyup` after, while the field has the focus.
  *
  * `harms` lists every time the value was set while the focus was on a part that a new value would
- * cost digits: a month or day part holding a digit, or a year that comes last holding four.
+ * cost digits, with the value set: a month or day part holding a digit, or a year that comes last
+ * holding four.
  */
 export function chromeDateField(el: FakeElement, order: FieldOrder = 'ymd') {
 	type Parts = [number | null, number | null, number | null];
@@ -74,7 +76,7 @@ export function chromeDateField(el: FakeElement, order: FieldOrder = 'ymd') {
 		},
 		set: (value: string) => {
 			const part = positions[at];
-			if (part !== undefined && buffer !== '' && (part !== YEAR || buffer.length >= String(largest(YEAR)).length)) harms.push(describe());
+			if (part !== undefined && buffer !== '' && (part !== YEAR || buffer.length >= String(largest(YEAR)).length)) harms.push(`${describe()}, set to ${value || '(empty)'}`);
 			parts = read(value) ?? [null, null, null];
 			buffer = '';
 		},
@@ -165,8 +167,8 @@ export function chromeDateField(el: FakeElement, order: FieldOrder = 'ymd') {
 			if (key === 'ShiftTab') send('keydown', { key: 'Shift', timeStamp, isComposing: false, preventDefault() {} });
 			send('keydown', { key: key === 'ShiftTab' ? 'Tab' : key, shiftKey: key === 'ShiftTab', timeStamp, isComposing: false, preventDefault: () => (prevented = true) });
 		}
-		if (prevented) return;
-		changing(() => take(key));
+		if (!prevented) changing(() => take(key));
+		if (at >= 0 || out === 'picker') send('keyup', { key: key === 'ShiftTab' ? 'Tab' : key, timeStamp });
 	};
 	return {
 		harms,

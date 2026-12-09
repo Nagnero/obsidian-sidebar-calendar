@@ -137,3 +137,13 @@ test('a start or end in another year than the entry\'s shows its year in the pre
 	type(ends, `${year}-12-31`);
 	assert.ok(preview.text.endsWith(`, ${year}`), preview.text);
 });
+
+test('the preview and the line on the note it moves to are read out as they change, politely', () => {
+	// g6-final re-check 4 A1: the preview, the one place a year typed wrong shows before Enter, was plain text.
+	const { preview, starts, type } = dialog();
+	assert.equal(preview.attrs['aria-live'], 'polite');
+	type(starts, '2026-12-18');
+	const note = (preview.parent?.children ?? []).find((el) => el.cls === 'sidebar-calendar__duration-note');
+	assert.equal(note?.attrs['aria-live'], 'polite');
+	assert.notEqual(note?.text, '');
+});

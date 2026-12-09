@@ -21,3 +21,11 @@ test('a date in another year than the one it replaces shows its year, even in to
 	assert.equal(formatRange('2026-05-01', '2026-05-01', 'en', today, { start: '2026-12-20', end: '2026-12-20' }), 'Fri, May 1');
 	assert.equal(formatRange('2052-02-05', '2052-02-05', 'ko', today, { start: '2026-12-20', end: '2026-12-20' }), '2052년 2월 5일 (월)');
 });
+
+test('an end in another year than its start shows its year, so a range never reads as shorter than it is', () => {
+	// g6-final re-check 4 P1: "2025년 12월 20일 (토) – 12월 20일 (일)" is 366 days, and read as a day.
+	const today = '2026-12-14';
+	assert.equal(formatRange('2025-12-20', '2026-12-20', 'ko', today), '2025년 12월 20일 (토) – 2026년 12월 20일 (일)');
+	assert.equal(formatRange('2022-01-01', '2026-12-20', 'en', today, { start: '2026-12-20', end: '2026-12-20' }), 'Sat, Jan 1, 2022 – Sun, Dec 20, 2026');
+	assert.equal(formatRange('2026-12-18', '2026-12-20', 'en', today, { start: '2025-12-20', end: '2026-12-20' }), 'Fri, Dec 18, 2026 – Sun, Dec 20');
+});

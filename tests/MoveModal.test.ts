@@ -81,3 +81,9 @@ test('a start in another year than the entry\'s shows its year in the preview, e
 	type(`${year + 1}-05-01`);
 	assert.ok(preview.text.includes(String(year + 1)), preview.text);
 });
+
+test('the preview is read out as it changes, politely', () => {
+	// g6-final re-check 4 A1.
+	const { preview } = dialog();
+	assert.equal(preview.attrs['aria-live'], 'polite');
+});

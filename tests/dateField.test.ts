@@ -10,11 +10,8 @@ register('./helpers/obsidian-hooks.ts', import.meta.url);
 const { App: MockApp, FakeDocument, FakeElement } = (await import('obsidian')) as unknown as typeof Mock;
 const { DurationModal } = await import('../src/ui/DurationModal');
 const { MoveModal } = await import('../src/ui/MoveModal');
-const { startYearsOver, yearComesFirst } = await import('../src/ui/dateField');
+const { startYearsOver } = await import('../src/ui/dateField');
 const { CALENDAR_STRINGS } = await import('../src/i18n');
-
-// The dialogs below are Korean, and their date fields year first, whatever language the tests run in.
-useAppLocale('ko');
 
 const entry = { title: '가족 저녁', start: '2026-12-20', end: '2026-12-20' };
 
@@ -316,7 +313,7 @@ const FIRST_PART: Record<FieldOrder, number> = { ymd: YEAR, mdy: MONTH, dmy: DAY
 function bareField(order: FieldOrder, value: string) {
 	const el = new FakeElement('INPUT', new FakeDocument(), { attr: { max: '9999-12-31' } });
 	el.value = value;
-	startYearsOver(el as unknown as HTMLInputElement, order === 'ymd');
+	startYearsOver(el as unknown as HTMLInputElement);
 	return { el, field: chromeDateField(el, order) };
 }
 
@@ -492,9 +489,9 @@ test('N5: where the year comes last, a year typed after a full one, or after "20
 	}
 });
 
-/** The dialogs on an entry, their date fields laid out in `order`. */
-function dialogsIn(order: FieldOrder, start: string, end: string) {
-	const restore = useAppLocale(ORDER_LOCALES[order]);
+/** The dialogs on an entry, their date fields laid out in `order`, opened with the app's language `language`. */
+function dialogsIn(order: FieldOrder, start: string, end: string, language = ORDER_LOCALES[order]) {
+	const restore = useAppLocale(language);
 	const written: string[] = [];
 	const duration = new DurationModal(new MockApp() as unknown as App, { title: 'Trip', start, end }, CALENDAR_STRINGS.en, 'en', (s, e) => written.push(`${s}..${e}`));
 	duration.open();
@@ -553,8 +550,10 @@ test('N3 in the dialogs: in US and UK order, "27" in the year, then the whole da
 
 test("T2: an arrow with no part to go to, Home, End, Page Up or Page Down between a start and a year keep the year part's digits, as a click does, in every field order", () => {
 	// g6-final re-check 3 T2: Chrome keeps the digits there, and the rule took the arrow for one that left the year: "19",
-	// ArrowLeft, "2025" gave 1920-02-05, and "2100", ArrowLeft, "2027" in Move to date 1002-02-07. After a 0 that emptied
-	// the value the keys are still taken as leaving, as before, so a start such as "05" there ends refused, never taken.
+	// ArrowLeft, "2025" gave 1920-02-05, and "2100", ArrowLeft, "2027" in Move to date 1002-02-07. Re-check 4: the rule acts
+	// in every order, and ArrowRight is the arrow that keeps a year that comes last. After a 0 that emptied the value the
+	// year is left to Chrome: a start such as "05" ends refused where the year comes first, never taken, and gives the
+	// year typed where it comes last.
 	const years = ['1970', '1999', '2000', '2025', '2027', '2099'];
 	const taken = (value: string) => value !== '' && Number(value.slice(0, 4)) >= 1970 && Number(value.slice(0, 4)) <= 2099;
 	const starts = [...Array.from({ length: 999 }, (_, i) => String(i + 1)), '01', '05', '1220', '2100'];
@@ -606,9 +605,11 @@ test('T2 in the dialogs: "19", ArrowLeft, then the year, and "2100", ArrowLeft, 
 	assert.deepEqual(moved, ['2027-12-20']);
 });
 
-test('N6: where the year comes last, zeros typed first, then a year, give the year, with nothing, Enter or an arrow with no part to go to between', () => {
-	// g6-final re-check 3 N6: "0", then 2010 to 2029, ended on 0010, 0001, 0002 … 0029, refused. Chrome alone keeps the last
-	// four digits typed there, so the rule leaves a year that comes last to it.
+test('N6: where the year comes last, a 0 typed first, then a year from 2010 to 2029, ends refused, never on another date', () => {
+	// g6-final re-check 3 N6. Up to the year's second 2 its keys are those of "020", then a year, where the year comes first,
+	// which must begin the year again at that 2: no order is read (W1), so it ends refused where the year comes last, as on
+	// 512c581, and every other year after any zeros, and any year after an arrow with no part to go to, is the year typed.
+	const taken = (value: string) => value !== '' && Number(value.slice(0, 4)) >= 1970 && Number(value.slice(0, 4)) <= 2099;
 	for (const order of ['mdy', 'dmy'] as const) {
 		for (const zeros of ['0', '00', '000']) {
 			for (const between of ['', 'Enter', 'ArrowRight']) {
@@ -618,43 +619,85 @@ test('N6: where the year comes last, zeros typed first, then a year, give the ye
 					field.type(zeros);
 					if (between) field.press(between);
 					field.type(String(year));
-					assert.equal(el.value, `${year}-01-02`, `${order}, "${zeros}", ${between || 'nothing'}, ${year}`);
+					const what = `${order}, "${zeros}", ${between || 'nothing'}, ${year}`;
+					if (zeros === '0' && between !== 'ArrowRight' && year >= 2010 && year <= 2029) assert.ok(!taken(el.value), `${what} gave ${el.value}`);
+					else assert.equal(el.value, `${year}-01-02`, what);
+					assert.deepEqual(field.harms, [], what);
 				}
 			}
 		}
 	}
+	const yearFirst = bareField('ymd', '2027-01-02');
+	yearFirst.field.click(YEAR);
+	yearFirst.field.type('0202026');
+	assert.equal(yearFirst.el.value, '2026-01-02', '"020" then 2026 where the year comes first');
 	const { dateField, date, enter, moved } = dialogsIn('mdy', '2027-01-02', '2027-01-02');
 	dateField.click(YEAR);
 	dateField.type('02026');
-	assert.equal(date.value, '2026-01-02');
+	assert.equal(date.value, '0026-01-02');
 	enter(date);
-	assert.deepEqual(moved, ['2026-01-02']);
+	assert.deepEqual(moved, [], 'refused');
 });
 
-test("a date field is year first where the app's language writes a short date year first, as Chrome orders its parts", () => {
-	// Checked in the app with Chromium's --lang: each of these ordered the field as here.
-	const cases: [string, boolean][] = [['ko', true], ['ja', true], ['zh-CN', true], ['sv', true], ['hu', true], ['lt', true], ['en-US', false], ['en-GB', false], ['de', false], ['fr', false], ['es', false], ['pt-BR', false]];
-	for (const [locale, first] of cases) {
-		const restore = useAppLocale(locale);
+test("W1: the year is started over whatever language the app writes dates in, as Chrome orders a date field's parts from the system's date format", () => {
+	// g6-final re-check 4 W1: c777d68 left a year that comes first to Chrome wherever Intl, which follows the app's language,
+	// wrote a short date otherwise, as on Windows in English with a Canadian region format. "19" then "2026" gave 1920-02-06,
+	// and the reviewer's slips in the real dialogs wrote 2010-01-20, 2031-05-20 and 2031-05-20.
+	for (const language of ['en-US', 'en-GB', 'en-CA', 'fr', 'de', 'ko']) {
+		const restore = useAppLocale(language);
 		try {
-			assert.equal(yearComesFirst(), first, locale);
+			const { el, field } = bareField('ymd', '2026-12-20');
+			field.click(YEAR);
+			field.type('19');
+			field.click(YEAR);
+			field.type('2026');
+			assert.equal(el.value, '2026-12-20', `${language}: "19", a click, 2026`);
 		} finally {
 			restore();
 		}
+		const one = dialogsIn('ymd', '2026-12-20', '2026-12-20', language);
+		const slip = (field: ReturnType<typeof chromeDateField>, first: string, rest: string) => {
+			field.click(YEAR);
+			field.type(first);
+			field.click(YEAR);
+			field.type(rest);
+		};
+		slip(one.startsField, '1202', '20101');
+		assert.equal(one.starts.value, '2022-01-01', `${language}, Starts`);
+		slip(one.endsField, '1203', '20315');
+		assert.equal(one.ends.value, '2032-03-15', `${language}, Ends`);
+		one.enter(one.ends);
+		assert.deepEqual(one.written, ['2022-01-01..2032-03-15'], language);
+		slip(one.dateField, '1202', '20315');
+		assert.equal(one.date.value, '2022-03-15', `${language}, Move to date`);
+		one.enter(one.date);
+		assert.deepEqual(one.moved, ['2022-03-15'], language);
+	}
+	// Where the year comes last, a language that writes the year first changes nothing either.
+	for (const language of ['ko', 'en-GB']) {
+		const two = dialogsIn('dmy', '2027-01-02', '2027-01-02', language);
+		two.dateField.click(YEAR);
+		two.dateField.type('19');
+		two.dateField.press('ArrowRight');
+		two.dateField.type('2026');
+		assert.equal(two.date.value, '2026-01-02', language);
 	}
 });
 
-test('Y1: six digits of a date typed into a year that comes first can leave it at a year that runs on, and the same keys are a slip then a year, so it stays as it is', () => {
-	// g6-final re-check 3 Y1, as the README says: "271205" leaves 0205, and after a click the whole date runs on from it.
+test('Y1: six digits of a date typed into the year, then a click and the whole date, give that date once its eighth digit is in', () => {
+	// g6-final re-check 3 Y1: "271205" leaves 0205, a year that can still become one, and after a click the date typed
+	// again ran on from it into 2052-02-05, which Ends and Move to date wrote. Re-check 4: nothing is decided before the
+	// eighth digit, so "271" typed by mistake, then 2052 with a click before its last 2, then March 15, keeps its year.
 	const habit = bareField('ymd', '2026-12-20');
 	habit.field.click(YEAR);
 	habit.field.type('271205');
 	assert.equal(habit.el.value, '0205-12-20');
 	habit.field.click(YEAR);
-	habit.field.type('20271205');
-	assert.equal(habit.el.value, '2052-02-05');
-	// "271" typed by mistake, then 2052 with a click before its last digit, then March 15: up to that last 2 the very
-	// same keys, which no rule can tell apart, and this one must keep the year's digits (L3 and N1).
+	habit.field.type('2027120');
+	assert.equal(habit.el.value, '2052-02-20', 'seven digits in, the year still runs on');
+	habit.field.type('5');
+	assert.equal(habit.el.value, '2027-12-05');
+	assert.deepEqual(habit.field.harms.filter((h) => !h.endsWith('set to 2027-12-05')), []);
 	const slip = bareField('ymd', '2026-12-20');
 	slip.field.click(YEAR);
 	slip.field.type('271205');
@@ -663,6 +706,46 @@ test('Y1: six digits of a date typed into a year that comes first can leave it a
 	assert.equal(slip.el.value, '2052-12-20');
 	slip.field.type('0315');
 	assert.equal(slip.el.value, '2052-03-15');
+	// The eighth digit typed over the day it shows sends no input; its key coming up puts the date.
+	const silent = bareField('ymd', '2026-12-20');
+	silent.field.click(YEAR);
+	silent.field.type('20');
+	silent.field.click(YEAR);
+	silent.field.type('1972011');
+	assert.equal(silent.el.value, '2019-07-11');
+	silent.field.type('1');
+	assert.equal(silent.el.value, '1972-01-11');
+	// Where the year comes last, the eight digits all go into the year, which hands on to nothing: Chrome's own last four.
+	for (const order of ['mdy', 'dmy'] as const) {
+		const last = bareField(order, '2026-12-20');
+		last.field.click(YEAR);
+		last.field.type('271205');
+		last.field.click(YEAR);
+		last.field.type('20271205');
+		assert.equal(last.el.value, '1205-12-20', order);
+	}
+	// In the dialogs, by mouse and with ArrowLeft, which stays on a year that comes first, and the input the dialog hears.
+	for (const between of ['click', 'ArrowLeft', 'Home', 'Enter']) {
+		const { startsField, endsField, dateField, starts, ends, date, enter, written, moved } = dialogsIn('ymd', '2026-12-20', '2026-12-20');
+		for (const field of [endsField, dateField]) {
+			field.click(YEAR);
+			field.type('271205');
+			if (between === 'click') field.click(YEAR);
+			else field.press(between);
+			field.type('20271205');
+		}
+		assert.equal(ends.value, '2027-12-05', between);
+		enter(ends);
+		assert.deepEqual(written, ['2026-12-20..2027-12-05'], between);
+		assert.equal(date.value, '2027-12-05', between);
+		enter(date);
+		assert.deepEqual(moved, ['2027-12-05'], between);
+		startsField.click(YEAR);
+		startsField.type('251205');
+		startsField.click(YEAR);
+		startsField.type('20251205');
+		assert.equal(starts.value, '2025-12-05', between);
+	}
 });
 
 test("the model of Chrome's date field does what Chrome did, key by key and in every field order", () => {
