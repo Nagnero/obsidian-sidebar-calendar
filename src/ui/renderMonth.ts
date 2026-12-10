@@ -5,6 +5,7 @@ import { weekdayOrder } from '../date/monthGrid';
 import { dayForKey } from '../date/weekWindow';
 import { layoutWeek } from '../layout/weekLayout';
 import { withoutLeadingTime } from '../data/sortEntries';
+import { dateFormat, formatLongDay, formatRange, utcDate } from '../date/formatDay';
 import type { BarStyle } from '../settingsData';
 import type { CalendarEvent } from '../types';
 import type { DayDrag } from './dayDrag';
@@ -47,9 +48,11 @@ export interface MonthViewHandlers {
 	onPrev: () => void;
 	onToday: () => void;
 	onNext: () => void;
-	/** A day was clicked, or chosen with Enter (`open`) or Space; a click or Enter also opens its note. */
-	onSelectDay: (day: DayKey, evt: MouseEvent | KeyboardEvent, open: boolean) => void;
-	/** A key moved the keyboard focus to `day`, which may be outside the rows shown. */
+	/** A day was clicked or tapped, or chosen with Space: it is selected, and nothing opens. */
+	onSelectDay: (day: DayKey) => void;
+	/** Enter on a day: select it and open its note. */
+	onOpenDay: (day: DayKey, evt: KeyboardEvent) => void;
+	/** A key moved to `day`, which may be outside the rows shown: the selection goes with it. */
 	onFocusDay: (day: DayKey) => void;
 	/** Shift+Enter on a day: add an entry to it. */
 	onAddEntry: (day: DayKey) => void;
@@ -73,7 +76,12 @@ export function renderMonth(parent: HTMLElement, model: MonthViewModel, handlers
 		text: formatMonthLong(model.year, model.month, model.locale),
 		attr: { id: `sidebar-calendar-grid-${++grids}` },
 	});
-	const weeksEl = parent.createDiv({ cls: 'sidebar-calendar__weeks', attr: { role: 'grid', 'aria-labelledby': caption.id } });
+	// A sideways swipe over the weeks steps them a week (see `DayDragHandlers.onSwipe`), so Obsidian
+	// must not also take it for the swipe that closes a phone's drawer.
+	const weeksEl = parent.createDiv({
+		cls: 'sidebar-calendar__weeks',
+		attr: { role: 'grid', 'aria-labelledby': caption.id, 'data-ignore-swipe': 'true' },
+	});
 	weeksEl.toggleClass('is-titled', model.barStyle === 'title');
 	for (const week of model.weeks) renderWeek(weeksEl, week, model, handlers, drag);
 	drag.attach(weeksEl);
@@ -152,7 +160,7 @@ function renderWeek(
 		if (day === model.today) cell.addClass('is-today');
 		if (day === model.today) cell.setAttr('aria-current', 'date');
 		if (day === model.selectedDay) cell.addClass('is-selected');
-		cell.addEventListener('click', (evt) => handlers.onSelectDay(day, evt, true));
+		cell.addEventListener('click', () => handlers.onSelectDay(day));
 		cell.addEventListener('keydown', (evt) => onDayKey(day, evt, model, handlers));
 
 		// The number is its own grid item so row 1 gets its height; the cell behind it spans all rows.
@@ -182,9 +190,11 @@ function renderWeek(
 		barEl.addEventListener('click', (evt) => handlers.onOpenEvent(bar.event, evt));
 		barEl.addEventListener('contextmenu', (evt) => handlers.onEventMenu(bar.event, evt));
 		barEl.addEventListener('pointerdown', (evt) => drag.startMove(bar.event, evt, (at) => handlers.onEventMenu(bar.event, at)));
-		if (!bar.continuesAfter) {
-			const handle = barEl.createDiv({ cls: 'sidebar-calendar__bar-handle' });
-			handle.addEventListener('pointerdown', (evt) => drag.startResize(bar.event, evt));
+		// A handle at each end of the entry: its first day on the segment holding it, its last on its own.
+		const edges = (['start', 'end'] as const).filter((edge) => !(edge === 'start' ? bar.continuesBefore : bar.continuesAfter));
+		for (const edge of edges) {
+			const handle = barEl.createDiv({ cls: `sidebar-calendar__bar-handle is-${edge}` });
+			handle.addEventListener('pointerdown', (evt) => drag.startResize(bar.event, evt, edge));
 		}
 	}
 
@@ -196,11 +206,12 @@ function renderWeek(
 }
 
 /**
- * The keys of a focused day: the arrows, Home, End, Page Up and Page Down move the focus (see
- * `dayForKey`), Enter selects the day and opens its note as a click does, Space only selects it, and
- * Shift+Enter adds an entry to it.
+ * The keys of a focused day: the arrows, Home, End, Page Up and Page Down move the focus and the
+ * selection with it (see `dayForKey`), Enter opens the day's note, Space selects it, and
+ * Shift+Enter adds an entry to it. None acts while a dialog is open over the calendar.
  */
 function onDayKey(day: DayKey, evt: KeyboardEvent, model: MonthViewModel, handlers: MonthViewHandlers): void {
+	if (dialogOpen(evt)) return;
 	const to = evt.altKey || evt.ctrlKey || evt.metaKey ? null : dayForKey(evt.key, day, model.weekStart);
 	if (to !== null) {
 		evt.preventDefault();
@@ -208,10 +219,24 @@ function onDayKey(day: DayKey, evt: KeyboardEvent, model: MonthViewModel, handle
 	} else if (evt.key === 'Enter' && evt.shiftKey) {
 		evt.preventDefault();
 		handlers.onAddEntry(day);
-	} else if (evt.key === 'Enter' || evt.key === ' ') {
+	} else if (evt.key === 'Enter') {
 		evt.preventDefault();
-		handlers.onSelectDay(day, evt, evt.key === 'Enter');
+		handlers.onOpenDay(day, evt);
+	} else if (evt.key === ' ') {
+		evt.preventDefault();
+		handlers.onSelectDay(day);
 	}
+}
+
+/**
+ * Whether a dialog is open in the window of `evt`. Its keys are meant for it: one that reached the
+ * calendar behind it (the focus slipped out, or the key was pressed as the dialog opened) must not
+ * move, add or open anything there.
+ */
+export function dialogOpen(evt: Event): boolean {
+	// Not `instanceof`: a popout window's nodes come from that window's constructors.
+	const doc = (evt.target as Node | null)?.ownerDocument;
+	return (doc?.querySelector('.modal-container') ?? null) !== null;
 }
 
 /** "Friday, December 4, daily note, 2 events": the date, then what the marks and bars on it show. */
@@ -242,36 +267,4 @@ function formatWeekday(weekday: Weekday, locale: string, width: 'short' | 'narro
 function formatToday(locale: string): string {
 	const text = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(0, 'day');
 	return text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
-}
-
-/** "10월 20일 (화)" or "10월 20일 (화) – 10월 23일 (금)", in the app language. */
-export function formatRange(start: DayKey, end: DayKey, locale: string): string {
-	// A date in another year, such as an old overdue to-do, would read as this year's without it.
-	const thisYear = new Date().getFullYear();
-	const year = yearMonth(start).year !== thisYear || yearMonth(end).year !== thisYear ? 'numeric' : undefined;
-	const format = dateFormat(locale, { year, month: 'short', day: 'numeric', weekday: 'short', timeZone: 'UTC' });
-	const from = format.format(utcDate(start));
-	return start === end ? from : `${from} – ${format.format(utcDate(end))}`;
-}
-
-/** "10월 20일 화요일" in the app language. */
-export function formatLongDay(day: DayKey, locale: string): string {
-	return dateFormat(locale, { month: 'long', day: 'numeric', weekday: 'long', timeZone: 'UTC' }).format(utcDate(day));
-}
-
-/** Formatters by locale and options. Making one costs about 50 times formatting with it, and a list may show hundreds of dates. */
-const dateFormats = new Map<string, Intl.DateTimeFormat>();
-
-function dateFormat(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-	const key = `${locale}|${JSON.stringify(options)}`;
-	let format = dateFormats.get(key);
-	if (!format) {
-		format = new Intl.DateTimeFormat(locale, options);
-		dateFormats.set(key, format);
-	}
-	return format;
-}
-
-function utcDate(key: DayKey): Date {
-	return new Date(`${key}T00:00:00Z`);
 }

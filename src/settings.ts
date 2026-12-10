@@ -1,4 +1,5 @@
-import { App, debounce, Platform, PluginSettingTab, Setting } from 'obsidian';
+import { App, debounce, Notice, Platform, PluginSettingTab, Setting } from 'obsidian';
+import { sameSubheading } from './data/parseSchedule';
 import type { TemplateHeadings } from './data/DailyNotes';
 import { Around, dailyNotesWarnings, isSettingsLanguage, LANGUAGE_NAMES, SETTINGS_LANGUAGES, SETTINGS_STRINGS, SettingsStrings, WARNING_STRINGS } from './i18n';
 import {
@@ -8,9 +9,11 @@ import {
 	MAX_LANES,
 	MAX_WEEKS,
 	MIN_LANES,
+	renameWarning,
 	sanitizeSubheading,
 	sanitizeSubheadingLevel,
 	sanitizeWeeks,
+	SubheadingRename,
 } from './settingsData';
 import type SidebarCalendarPlugin from './main';
 import { canOpenSettingsTab, closeSettings, openSettingsTab } from './settingsNav';
@@ -21,6 +24,11 @@ export type { SidebarCalendarSettings } from './settingsData';
 
 export class SidebarCalendarSettingTab extends PluginSettingTab {
 	plugin: SidebarCalendarPlugin;
+	/**
+	 * The to-do sub-heading's name when the tab opened, and how many sub-headings still have it once
+	 * it is renamed; see `hide`. Kept on the tab, so a render for another language keeps the warning.
+	 */
+	private rename: SubheadingRename | null = null;
 
 	constructor(app: App, plugin: SidebarCalendarPlugin) {
 		super(app, plugin);
@@ -125,7 +133,10 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 		weekRows.forEach(([key, name], i) => {
 			new Setting(containerEl)
 				.setName(name)
-				.setDesc(i === 0 ? `${t.weeksThisDevice} ${t.weeksDesc}` : key === 'phoneWeeksShown' ? t.weeksOnPhone : t.weeksOnDesktop)
+				.setDesc([
+					i === 0 ? `${t.weeksThisDevice} ${t.weeksDesc}` : key === 'phoneWeeksShown' ? t.weeksOnPhone : t.weeksOnDesktop,
+					key === 'phoneWeeksShown' ? t.weeksPhoneTip : '',
+				].join(' ').trim())
 				.addDropdown((dropdown) => {
 					dropdown.addOption('month', t.weeksMonth);
 					for (let weeks = 1; weeks <= MAX_WEEKS; weeks++) dropdown.addOption(String(weeks), t.weeksCount(weeks));
@@ -183,11 +194,31 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 
 		// The level options show the sub-heading as it would be written, so they follow its name.
 		let levelOptions = () => {};
+		// The notes are not rewritten, so sub-headings with the name it had when the tab opened now
+		// hold events; say how many, as soon as the new name is saved, until it is set back.
+		const rename = (this.rename ??= { from: settings.hiddenSubheading, count: 0 });
+		let renamed: HTMLElement | null = null;
+		const showRename = () => {
+			const warning = renameWarning(t, rename, settings.hiddenSubheading);
+			renamed?.setText(warning ?? '');
+			renamed?.toggle(warning !== null);
+		};
+		const checkRename = () => {
+			rename.count = sameSubheading(rename.from, settings.hiddenSubheading) ? 0 : plugin.countSubheadings(rename.from);
+			showRename();
+		};
 		// Saved, and the notes read with it, once typing pauses or the field is left, not with every half-typed name.
-		const saveName = debounce(() => void plugin.saveSettings(), 500, true);
+		const saveName = debounce(() => {
+			void plugin.saveSettings();
+			checkRename();
+		}, 500, true);
 		new Setting(containerEl)
 			.setName(t.hiddenSubheading)
 			.setDesc(t.hiddenSubheadingDesc)
+			.then((setting) => {
+				renamed = setting.infoEl.createDiv({ cls: 'setting-item-description mod-warning sidebar-calendar-settings-note' });
+				showRename();
+			})
 			.addText((text) => {
 				text
 					.setPlaceholder(DEFAULT_SETTINGS.hiddenSubheading)
@@ -225,6 +256,17 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 					await plugin.saveSettings();
 				}),
 			);
+	}
+
+	/**
+	 * Closing the tab with the to-do sub-heading renamed while notes still use the old name says so
+	 * once more, as a notice, in case the warning under the field went unread.
+	 */
+	hide(): void {
+		const { settings } = this.plugin;
+		const warning = renameWarning(SETTINGS_STRINGS[settings.settingsLanguage], this.rename, settings.hiddenSubheading);
+		if (warning !== null) new Notice(warning, 10_000);
+		this.rename = null;
 	}
 
 	/**

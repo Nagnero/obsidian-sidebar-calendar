@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NAMED_COLORS, NEW_KIND_COLORS } from '../src/kindColor';
 import type { TemplateHeadings } from '../src/data/DailyNotes';
-import { activeKinds, DEFAULT_SETTINGS, kindsTemplate, Kind, reconcileKinds, sanitizeSettings, sanitizeWeeks } from '../src/settingsData';
+import { SETTINGS_STRINGS } from '../src/i18n';
+import { activeKinds, DEFAULT_SETTINGS, kindsTemplate, Kind, reconcileKinds, renameWarning, sanitizeSettings, sanitizeWeeks } from '../src/settingsData';
 
 test('missing or broken data gives the defaults', () => {
 	for (const raw of [null, undefined, 'x', 42, []]) {
@@ -34,7 +35,6 @@ test('valid values are kept', () => {
 		templateSubheadings: [{ kind: '업무', level: 2, text: 'Someday' }],
 		dailyNoteFormat: 'YYYY.MM.DD',
 		previousDailyNoteFormat: 'YYYY-MM-DD',
-		viewOpened: true,
 	};
 	assert.deepEqual(sanitizeSettings(raw), raw);
 });
@@ -272,4 +272,15 @@ test('a missing template keeps the sub-headings it last had; saved ones are clea
 	const saved = sanitizeSettings({ templateSubheadings: [{ kind: ' Work ', level: 2, text: ' To do ' }, { kind: 'X', level: 7, text: 'a' }, 'junk', { kind: 'Y', level: 3 }] });
 	assert.deepEqual(saved.templateSubheadings, [{ kind: 'Work', level: 2, text: 'To do' }]);
 	assert.deepEqual(sanitizeSettings({}).templateSubheadings, []);
+});
+
+test('the to-do sub-heading rename warning is written in the language set when it is shown, until the name is set back', () => {
+	// v5-review: switching the language re-rendered the tab, which forgot the old name, and the
+	// notice on closing came in the language of the warning made earlier.
+	const rename = { from: 'To do', count: 4 };
+	assert.equal(renameWarning(SETTINGS_STRINGS.en, rename, 'Tasks'), SETTINGS_STRINGS.en.subheadingRenamed(4, 'To do', 'Tasks'));
+	assert.match(renameWarning(SETTINGS_STRINGS.ko, rename, 'Tasks') ?? '', /"To do" 소제목이 아직 4개/);
+	assert.equal(renameWarning(SETTINGS_STRINGS.en, rename, 'to do '), null, 'set back, in any case');
+	assert.equal(renameWarning(SETTINGS_STRINGS.en, { from: 'To do', count: 0 }, 'Tasks'), null, 'no note has the old name');
+	assert.equal(renameWarning(SETTINGS_STRINGS.en, null, 'Tasks'), null);
 });

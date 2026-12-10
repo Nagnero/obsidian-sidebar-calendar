@@ -1,6 +1,6 @@
 # Multi-day event bars
 
-An entry ending in `~MM-DD`, `~M/D` or `~YYYY-MM-DD` runs from its daily note's date to that day. It is drawn as one continuous bar per week it covers. A bar that runs into the next or previous week is marked as continued. Overlapping entries stack in lanes, and when a day has more entries than the "Bar rows per week" setting allows, the extra ones are hidden behind a `+N` marker under that day. One-day entries are always drawn as well; no setting hides them.
+An entry ending in `~MM-DD`, `~M/D` or `~YYYY-MM-DD` runs from its daily note's date to that day. It is drawn as one continuous bar per week it covers. A bar that runs into the next or previous week is marked as continued, with a square end on that side, and in the title style its title goes on in the next week's bar (see [titled-bars.md](titled-bars.md)). Overlapping entries stack in lanes, and when a day has more entries than the "Bar rows per week" setting allows, the extra ones are hidden behind a `+N` marker under that day. One-day entries are always drawn as well; no setting hides them.
 
 ## Sub-features
 

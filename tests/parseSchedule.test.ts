@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { appendScheduleLine, putEntry, takeEntry, ParsedEntry, parseSchedule, setEntryEnd, setEntryTask, templateH1s } from '../src/data/parseSchedule';
+import { appendScheduleLine, changeEntryKind, countSubheadings, putEntry, takeEntry, ParsedEntry, parseSchedule, setEntryEnd, setEntryTask, templateH1s, titleEnd } from '../src/data/parseSchedule';
 
 const DAY = '2026-10-20';
 const KINDS = ['업무', '개인'];
@@ -118,11 +118,70 @@ test('MM-DD before the start date means next year', () => {
 	assert.equal(one('- 연말 휴가 ~2027-01-03', '2026-12-30').end, '2027-01-03');
 });
 
-test('invalid or backwards range keeps the entry as one day', () => {
-	assert.deepEqual(one('- 회의 ~02-30'), { line: 1, title: '회의', end: DAY, kind: '업무', task: null, onCalendar: true });
+test('a backwards range keeps the entry as one day; a ~ date that is no day stays in its title, where it shows', () => {
+	// g5-users L2: "송년회 ~02-30" showed as "송년회" for one day, the typo out of sight.
+	assert.deepEqual(one('- 회의 ~02-30'), { line: 1, title: '회의 ~02-30', end: DAY, kind: '업무', task: null, onCalendar: true });
+	assert.deepEqual(one('- 회의 ~2026-13-01'), { line: 1, title: '회의 ~2026-13-01', end: DAY, kind: '업무', task: null, onCalendar: true });
+	assert.equal(one('- 회의 ~13-45 (본사)').title, '회의 ~13-45 (본사)');
 	assert.equal(one('- 회의 ~2026-10-19').end, DAY);
-	assert.equal(one('- 회의 ~2026-13-01').end, DAY);
 	assert.equal(one('- 회의 ~2026-10-19').title, '회의');
+});
+
+test('every edit of an entry whose title ends in a ~ date that is no day keeps that text; a new end goes after it', () => {
+	// g6-final S1: a move dropped the "~02-30" the title showed, and a new end replaced it.
+	const text = '# 업무\n- [ ] 송년회 ~02-30\n# 개인\n';
+	const moved = takeEntry(text, DAY, RULES, 1, '2026-10-22');
+	assert.deepEqual(moved?.block.lines, ['- [ ] 송년회 ~02-30'], 'a move');
+	const ended = setEntryEnd(text, DAY, RULES, 1, '2026-10-22');
+	assert.equal(ended, '# 업무\n- [ ] 송년회 ~02-30 ~10-22\n# 개인\n', 'a new end, by the end handle or Change dates');
+	assert.deepEqual(parse(ended ?? '').map((e) => [e.title, e.end]), [['송년회 ~02-30', '2026-10-22']]);
+	const started = takeEntry(text, DAY, RULES, 1, '2026-10-18', [], 6, DAY);
+	assert.deepEqual(started?.block.lines, ['- [ ] 송년회 ~02-30 ~10-20'], 'a new start, by the start handle or Change dates');
+	const startedText = `# 업무\n${started?.block.lines[0]}\n`;
+	assert.deepEqual(parse(startedText, '2026-10-18').map((e) => [e.title, e.end]), [['송년회 ~02-30', DAY]]);
+	const back = takeEntry(startedText, '2026-10-18', RULES, 1, DAY, [], 6, DAY);
+	assert.deepEqual(back?.block.lines, ['- [ ] 송년회 ~02-30'], 'one day again: only the real end goes');
+	assert.equal(setEntryTask(text, DAY, RULES, 1, true), '# 업무\n- [x] 송년회 ~02-30\n# 개인\n', 'checked off');
+	assert.match(changeEntryKind(text, DAY, RULES, 1, '개인', [], 6, 2) ?? '', /# 개인\n- \[ \] 송년회 ~02-30\n/, 'another category');
+});
+
+test('text that only looks like a short date stays in the title through a move or a new end, before parentheses too', () => {
+	for (const line of ['- [ ] Budget ~30-40', '- [ ] 회의 ~13-45 (본사)']) {
+		const text = `# 업무\n${line}\n`;
+		assert.deepEqual(takeEntry(text, DAY, RULES, 1, '2026-10-22')?.block.lines, [line]);
+		const ended = setEntryEnd(text, DAY, RULES, 1, '2026-10-22');
+		assert.deepEqual(parse(ended ?? '').map((e) => [e.title, e.end]), [[one(line).title, '2026-10-22']], line);
+	}
+});
+
+test('a ~02-29 kept as title text stays title text where a move takes it, though a Feb 29 is ahead of the new day', () => {
+	// Found fixing g6-final S1: Oct 2026 has no Feb 29 in the year ahead, Mar 2027 has, so the moved line ran a year.
+	const text = '# 업무\n- 윤일 파티 ~02-29\n';
+	assert.equal(one('- 윤일 파티 ~02-29').title, '윤일 파티 ~02-29');
+	const readOn = (line: string | undefined, day: string) => parse(`# 업무\n${line}\n`, day).map((e) => [e.title, e.end]);
+	const moved = takeEntry(text, DAY, RULES, 1, '2027-03-01');
+	assert.deepEqual(moved?.block.lines, ['- 윤일 파티 ~02-29'], 'a Feb 29 almost a year ahead is no range, so no new end is needed');
+	assert.deepEqual(readOn(moved?.block.lines[0], '2027-03-01'), [['윤일 파티 ~02-29', '2027-03-01']]);
+	const longer = takeEntry(text, DAY, RULES, 1, '2027-03-01', [], 6, '2027-03-03');
+	assert.deepEqual(readOn(longer?.block.lines[0], '2027-03-01'), [['윤일 파티 ~02-29', '2027-03-03']]);
+	const paren = takeEntry('# 업무\n- 윤일 파티 ~02-29 (본사)\n', DAY, RULES, 1, '2027-03-01');
+	assert.deepEqual(readOn(paren?.block.lines[0], '2027-03-01'), [['윤일 파티 ~02-29 (본사)', '2027-03-01']]);
+	const back = takeEntry(`# 업무\n${moved?.block.lines[0]}\n`, '2027-03-01', RULES, 1, DAY);
+	assert.deepEqual(back?.block.lines, ['- 윤일 파티 ~02-29'], 'back where it names no day, the written end goes');
+});
+
+test('an item that is nothing but a ~ date that is no day is an entry with that title, as it shows', () => {
+	// g6-final L2: it was no entry in 0.3.0; it now shows, as the same text after a title does.
+	assert.deepEqual(parse('# 업무\n- [ ] ~02-30\n').map((e) => e.title), ['~02-30']);
+});
+
+test('~02-29 after the year-end rollover is the next February 29th when that year has one', () => {
+	// g6-final L1: Feb 29 was looked for in the start's year, found to be no day, and the token kept as text.
+	assert.equal(one('- 윤일 파티 ~02-29', '2027-12-20').end, '2028-02-29');
+	assert.equal(one('- 윤일 파티 ~02-29', '2027-12-20').title, '윤일 파티');
+	assert.equal(one('- 윤일 파티 ~02-29', '2028-01-10').end, '2028-02-29');
+	assert.equal(one('- 윤일 파티 ~02-29', '2026-12-20').title, '윤일 파티 ~02-29', 'Feb 2027 has no 29th');
+	assert.equal(one('- 스키 ~01-05', '2027-12-20').end, '2028-01-05');
 });
 
 test('parentheses are title text, and a range just before trailing parentheses still counts', () => {
@@ -361,6 +420,28 @@ test('takeEntry lifts an entry with its indented lines and moves its range to th
 	assert.equal(takeEntry(text, DAY, RULES, 2, '2026-10-25'), null);
 });
 
+test('takeEntry given an end rewrites the range to run from the new start to that end', () => {
+	const text = '# 업무\n- [ ] 출장 ~10-23 (부산)\n  - KTX\n- 회의\n';
+	const take = (to: string, end: string) => takeEntry(text, DAY, RULES, 1, to, [], 6, end)?.block.lines;
+	assert.deepEqual(take('2026-10-18', '2026-10-23'), ['- [ ] 출장 ~10-23 (부산)', '  - KTX'], 'starts earlier, same end');
+	assert.deepEqual(take('2026-10-22', '2026-10-23'), ['- [ ] 출장 ~10-23 (부산)', '  - KTX'], 'starts later, same end');
+	assert.deepEqual(take('2026-10-23', '2026-10-23'), ['- [ ] 출장 (부산)', '  - KTX'], 'down to its last day, one day long');
+	assert.deepEqual(take('2026-10-19', '2026-10-25'), ['- [ ] 출장 ~10-25 (부산)', '  - KTX'], 'both ends at once');
+	assert.equal(take('2026-10-24', '2026-10-23'), undefined, 'an end before the start takes nothing');
+	assert.deepEqual(takeEntry('# 업무\n- 회의\n', DAY, RULES, 1, '2026-10-19', [], 6, DAY)?.block.lines, ['- 회의 ~10-20'], 'a one-day entry on the 20th now covers the 19th too');
+	// Into the year before: the end is written with its year.
+	assert.deepEqual(takeEntry('# 업무\n- 휴가 ~01-03\n', '2027-01-02', RULES, 1, '2026-12-30', [], 6, '2027-01-03')?.block.lines, ['- 휴가 ~2027-01-03']);
+	// On its own day, a new end is written as `setEntryEnd` writes it.
+	assert.equal(takeEntry(text, DAY, RULES, 1, DAY, [], 6, '2026-10-21')?.block.lines[0], '- [ ] 출장 ~10-21 (부산)');
+});
+
+test('an entry given a new start parses back on that day with its end kept', () => {
+	const taken = takeEntry('# 업무\n- [ ] 회의\n- 출장 ~10-22\n', DAY, RULES, 2, '2026-10-17', [], 6, '2026-10-22');
+	assert.ok(taken);
+	assert.equal(taken.text, '# 업무\n- [ ] 회의\n');
+	assert.deepEqual(parse(putEntry('# 업무\n', taken.block, HIDDEN), '2026-10-17').map((e) => [e.title, e.end]), [['출장', '2026-10-22']]);
+});
+
 test('putEntry puts an event after the visible items and a to-do under the To do heading', () => {
 	const target = '# 업무\n- 회의\n## To do\n- [ ] 메일\n### Later\n- [ ] 여권\n';
 	const event = { lines: ['- [ ] 출장'], kind: '업무', onCalendar: true };
@@ -397,11 +478,66 @@ test('a new to-do goes under the To do sub-heading', () => {
 	);
 });
 
+test('changeEntryKind moves an event, with its indented lines and its range as written, to the other category', () => {
+	const text = '# 업무\n- [ ] 출장 ~2026-10-22\n  - 기차표\n- [ ] 회의\n\n# 개인\n- [ ] 운동\n';
+	const moved = changeEntryKind(text, DAY, RULES, 1, '개인', [], 6, 6);
+	assert.equal(moved, '# 업무\n- [ ] 회의\n\n# 개인\n- [ ] 운동\n- [ ] 출장 ~2026-10-22\n  - 기차표\n');
+	const back = parse(moved ?? '');
+	assert.deepEqual(back.map((e) => [e.title, e.kind, e.end, e.onCalendar]), [['회의', '업무', DAY, true], ['운동', '개인', DAY, true], ['출장', '개인', '2026-10-22', true]]);
+});
+
+test('changeEntryKind keeps a to-do a to-do, under the other section\'s sub-heading, and drops the one the calendar wrote', () => {
+	const text = '# 업무\n- [ ] 회의\n###### To do\n- [ ] 선물 사기\n\n# 개인\n- [ ] 운동\n';
+	const moved = changeEntryKind(text, DAY, RULES, 3, '개인', [], 6, 6);
+	assert.equal(moved, '# 업무\n- [ ] 회의\n\n# 개인\n- [ ] 운동\n###### To do\n- [ ] 선물 사기\n');
+	assert.deepEqual(parse(moved ?? '').find((e) => e.title === '선물 사기'), { line: 6, title: '선물 사기', end: DAY, kind: '개인', task: 'open', onCalendar: false });
+	// The other section's own sub-heading is used, and a note without that section gets one.
+	const existing = changeEntryKind('# 업무\n## To do\n- [ ] a\n# 개인\n## To do\n- [ ] b\n', DAY, RULES, 2, '개인', [{ kind: '업무', level: 2, text: 'To do' }], 6, 2);
+	assert.equal(existing, '# 업무\n## To do\n# 개인\n## To do\n- [ ] b\n- [ ] a\n');
+	assert.equal(changeEntryKind('# 업무\n- [x] 끝난 일\n', DAY, RULES, 1, '개인', [], 6, 6), '# 업무\n\n# 개인\n- [x] 끝난 일\n');
+	assert.equal(changeEntryKind('# 업무\n회의 메모\n', DAY, RULES, 1, '개인', [], 6, 6), null, 'not an entry');
+});
+
+test('countSubheadings counts the headings below H1 with the to-do sub-heading\'s name, in any case', () => {
+	const headings = [{ level: 1, heading: 'To do' }, { level: 2, heading: 'To do' }, { level: 6, heading: 'to do' }, { level: 3, heading: 'Todo' }];
+	assert.equal(countSubheadings(headings, 'To do'), 2);
+	assert.equal(countSubheadings(headings, ' 할 일 '), 0);
+});
+
+test('titleEnd gives the date a title\'s range token names, as its line will be read, before one not after the start is dropped', () => {
+	const start = '2026-12-20';
+	const cases: [string, { end: string | null; dated: boolean } | null][] = [
+		['Trip ~12-22', { end: '2026-12-22', dated: false }],
+		['Trip ~01-02', { end: '2027-01-02', dated: false }],
+		['Trip ~12-22 (meeting)', { end: '2026-12-22', dated: false }],
+		['Trip ~9999-12-31', { end: '9999-12-31', dated: true }],
+		['Trip ~0019-12-20', { end: '0019-12-20', dated: true }],
+		['Trip ~2026-02-30', { end: null, dated: true }],
+		['Trip ~13-45', { end: null, dated: false }],
+		['Trip', null],
+		['10:00 ~ standup', null],
+	];
+	for (const [title, expected] of cases) assert.deepEqual(titleEnd(title, start), expected, title);
+	assert.equal(parseSchedule(`# 업무\n- Trip ~0019-12-20`, start, RULES)[0]?.end, start, 'a date before the start is no range when read');
+});
+
+test('notes dated outside 1970 to 2099, which the dialogs refuse to type, read and edit as before', () => {
+	for (const day of ['1965-03-01', '2150-03-01']) {
+		const text = '# 업무\n- [ ] 행사 ~03-03\n# 개인\n';
+		assert.deepEqual(parse(text, day).map((e) => [e.title, e.end]), [['행사', `${day.slice(0, 4)}-03-03`]], day);
+		assert.equal(setEntryTask(text, day, RULES, 1, true), '# 업무\n- [x] 행사 ~03-03\n# 개인\n', day);
+		assert.match(changeEntryKind(text, day, RULES, 1, '개인', [], 6, 2) ?? '', /# 개인\n- \[ \] 행사 ~03-03\n/, day);
+		const to = `${day.slice(0, 4)}-03-05`;
+		assert.deepEqual(takeEntry(text, day, RULES, 1, to)?.block.lines, ['- [ ] 행사 ~03-07'], `${day}: a drag`);
+		assert.equal(setEntryEnd(text, day, RULES, 1, `${day.slice(0, 4)}-03-04`), '# 업무\n- [ ] 행사 ~03-04\n# 개인\n', `${day}: an end handle`);
+	}
+});
+
 test('a short end before the start means next year only for a range across New Year', () => {
-	const ends = (text: string, day: string) => parse(`# 업무\n${text}\n`, day).map((e) => e.end);
-	assert.deepEqual(ends('- [ ] 휴가 ~01-02', '2026-12-30'), ['2027-01-02']);
-	assert.deepEqual(ends('- [ ] 출장 ~03-31', '2026-11-15'), ['2027-03-31']);
-	assert.deepEqual(ends('- [ ] 오타 ~10-20', '2026-10-23'), ['2026-10-23']);
-	assert.deepEqual(ends('- [ ] 오타 ~09-01', '2026-10-23'), ['2026-10-23']);
-	assert.deepEqual(ends('- [ ] 긴 일정 ~2027-10-20', '2026-10-23'), ['2027-10-20']);
+	const read = (text: string, day: string) => parse(`# 업무\n${text}\n`, day).map((e) => [e.title, e.end]);
+	assert.deepEqual(read('- [ ] 휴가 ~01-02', '2026-12-30'), [['휴가', '2027-01-02']]);
+	assert.deepEqual(read('- [ ] 출장 ~03-31', '2026-11-15'), [['출장', '2027-03-31']]);
+	assert.deepEqual(read('- [ ] 오타 ~10-20', '2026-10-23'), [['오타 ~10-20', '2026-10-23']], 'a slip stays in the title');
+	assert.deepEqual(read('- [ ] 긴 일정 ~2027-10-20', '2026-10-23'), [['긴 일정', '2027-10-20']]);
+	assert.deepEqual(titleEnd('오타 ~10-20', '2026-10-23'), { end: null, dated: false });
 });
