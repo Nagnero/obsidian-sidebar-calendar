@@ -160,7 +160,7 @@ test('a ~02-29 kept as title text stays title text where a move takes it, though
 	assert.equal(one('- 윤일 파티 ~02-29').title, '윤일 파티 ~02-29');
 	const readOn = (line: string | undefined, day: string) => parse(`# 업무\n${line}\n`, day).map((e) => [e.title, e.end]);
 	const moved = takeEntry(text, DAY, RULES, 1, '2027-03-01');
-	assert.deepEqual(moved?.block.lines, ['- 윤일 파티 ~02-29 ~03-01']);
+	assert.deepEqual(moved?.block.lines, ['- 윤일 파티 ~02-29'], 'a Feb 29 almost a year ahead is no range, so no new end is needed');
 	assert.deepEqual(readOn(moved?.block.lines[0], '2027-03-01'), [['윤일 파티 ~02-29', '2027-03-01']]);
 	const longer = takeEntry(text, DAY, RULES, 1, '2027-03-01', [], 6, '2027-03-03');
 	assert.deepEqual(readOn(longer?.block.lines[0], '2027-03-01'), [['윤일 파티 ~02-29', '2027-03-03']]);
@@ -531,4 +531,13 @@ test('notes dated outside 1970 to 2099, which the dialogs refuse to type, read a
 		assert.deepEqual(takeEntry(text, day, RULES, 1, to)?.block.lines, ['- [ ] 행사 ~03-07'], `${day}: a drag`);
 		assert.equal(setEntryEnd(text, day, RULES, 1, `${day.slice(0, 4)}-03-04`), '# 업무\n- [ ] 행사 ~03-04\n# 개인\n', `${day}: an end handle`);
 	}
+});
+
+test('a short end before the start means next year only for a range across New Year', () => {
+	const read = (text: string, day: string) => parse(`# 업무\n${text}\n`, day).map((e) => [e.title, e.end]);
+	assert.deepEqual(read('- [ ] 휴가 ~01-02', '2026-12-30'), [['휴가', '2027-01-02']]);
+	assert.deepEqual(read('- [ ] 출장 ~03-31', '2026-11-15'), [['출장', '2027-03-31']]);
+	assert.deepEqual(read('- [ ] 오타 ~10-20', '2026-10-23'), [['오타 ~10-20', '2026-10-23']], 'a slip stays in the title');
+	assert.deepEqual(read('- [ ] 긴 일정 ~2027-10-20', '2026-10-23'), [['긴 일정', '2027-10-20']]);
+	assert.deepEqual(titleEnd('오타 ~10-20', '2026-10-23'), { end: null, dated: false });
 });

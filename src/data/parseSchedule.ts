@@ -59,6 +59,8 @@ const CONTINUATION_RE = /^[ \t]+\S/;
 const TASK_RE = /^\[([^\]])\](?:[ \t]+(.*))?$/;
 const BOX_RE = /^([-*+][ \t]+)\[[^\]]\]/;
 const RANGE_RE = /\s*~(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})[-/](\d{1,2}))$/;
+/** Longest range a short `~MM-DD` before the start may make by meaning next year. */
+const NEXT_YEAR_MAX_DAYS = 183;
 const PAREN_RE = /\s*\([^()]*\)$/;
 const TEMPLATE_VARIABLE_RE = /{{[^}]*}}/;
 const BOM = '\uFEFF';
@@ -530,7 +532,10 @@ function namedEnd(match: RegExpExecArray, start: DayKey): DayKey | null {
 	if (y !== undefined) return dayKey(Number(y), Number(m), Number(d));
 	const { year } = yearMonth(start);
 	const before = `${shortM.padStart(2, '0')}-${shortD.padStart(2, '0')}` < start.slice(5);
-	return dayKey(before ? year + 1 : year, Number(shortM), Number(shortD));
+	const end = dayKey(before ? year + 1 : year, Number(shortM), Number(shortD));
+	// Next year is meant for a range across New Year. A date far behind the start is a slip, kept in
+	// the title where it shows, rather than a bar for most of a year.
+	return before && end !== null && diffDays(start, end) > NEXT_YEAR_MAX_DAYS ? null : end;
 }
 
 /**

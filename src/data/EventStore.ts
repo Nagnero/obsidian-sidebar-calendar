@@ -63,7 +63,8 @@ export class EventStore {
 		const saved = await Promise.all(notes.map(async ({ file }) => {
 			const headings = metadataCache.getFileCache(file)?.headings ?? [];
 			const skip = headings.length > 0 && !headings.some((h) => h.level === 1 && isKind(h.heading));
-			return skip ? null : vault.cachedRead(file);
+			// A note deleted or unreadable since it was listed drops out instead of failing the reload.
+			return skip ? null : vault.cachedRead(file).catch(() => null);
 		}));
 		if (generation !== this.generation) return;
 
