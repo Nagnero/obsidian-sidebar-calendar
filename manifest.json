@@ -1,7 +1,7 @@
 {
 	"id": "sidebar-calendar",
 	"name": "Sidebar Calendar",
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"minAppVersion": "1.8.7",
 	"description": "Monthly calendar in the sidebar for the schedule in your daily notes, with multi-day bars, to-dos, and dragging to add or move entries.",
 	"author": "Nagnero",

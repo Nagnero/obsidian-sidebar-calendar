@@ -7,7 +7,7 @@ A monthly calendar in the [Obsidian](https://obsidian.md) sidebar for the schedu
 ![Daily note and the calendar side by side](docs/images/overview.png)
 
 > [!NOTE]
-> **Beta (0.3).** Tested on desktop (Windows and Linux, Obsidian 1.14 and 1.15). Touch support on mobile is new and experimental. Please report problems in [Issues](https://github.com/Nagnero/obsidian-sidebar-calendar/issues).
+> **Beta (0.4).** Tested on desktop (Windows, Obsidian 1.12.7). Touch support on mobile is new and experimental. Please report problems in [Issues](https://github.com/Nagnero/obsidian-sidebar-calendar/issues).
 
 - **Multi-day entries at a glance.** An entry that spans several days is one bar from its first day to its last, with its title and a color per category. When it runs into the next week, its title goes on in the next row, and pointing at or touching any part of it lights up all of it.
 - **Events and to-dos.** Events go on the calendar. To-dos stay in the list for their day.
