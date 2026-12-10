@@ -151,6 +151,9 @@
 .sidebar-calendar__weeks {
 	position: relative;
 	user-select: none;
+	/* A finger swiping sideways over the weeks steps them a week (see `onSwipe`); up and down still
+	   scroll the pane. */
+	touch-action: pan-y;
 }
 
 .sidebar-calendar__weeks.is-moving .sidebar-calendar__day.is-in-range {
@@ -171,7 +174,8 @@
 	opacity: 0.35;
 }
 
-/* A touch hold that has become a drag, before the finger moves. */
+/* A touch hold that has become a drag, before the finger moves: the entry's card lifts above the
+   finger, and all of it, its row and every week of its bar, stays outlined in its color. */
 .sidebar-calendar .is-held {
 	box-shadow: 0 0 0 2px var(--sidebar-calendar-bar-color, var(--interactive-accent));
 }
@@ -185,29 +189,19 @@
 	-webkit-touch-callout: none;
 }
 
-/* The end handle drags at once on touch, so it never pans the page; it is wider for a finger. */
-.sidebar-calendar__bar-handle {
-	touch-action: none;
-}
-
-@media (pointer: coarse) {
-	.sidebar-calendar__bar-handle {
-		top: -6px;
-		bottom: -6px;
-		width: 14px;
-	}
-}
-
 body.sidebar-calendar-is-moving,
 body.sidebar-calendar-is-moving * {
 	cursor: grabbing !important;
 }
 
+/* As wide as its text, up to 240 px. Left to the room right of the pointer instead, a card opened
+   to the left of a pointer near the window's right edge would be squeezed onto more lines. */
 .sidebar-calendar__drag-preview {
 	position: fixed;
 	z-index: var(--layer-tooltip);
 	pointer-events: none;
 	transform: translate(var(--size-4-3), var(--size-4-3));
+	width: max-content;
 	max-width: 240px;
 	padding: var(--size-2-2) var(--size-4-2);
 	border-radius: var(--radius-s);
@@ -221,6 +215,12 @@ body.sidebar-calendar-is-moving * {
 	transform: translate(calc(-100% - var(--size-4-3)), var(--size-4-3));
 }
 
+/* Above a finger, which comes from below and would cover a card beside it, and lifted. */
+.sidebar-calendar__drag-preview.is-touch {
+	transform: translate(-50%, calc(-100% - 36px));
+	box-shadow: var(--shadow-l);
+}
+
 .sidebar-calendar__drag-preview-title {
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -232,6 +232,11 @@ body.sidebar-calendar-is-moving * {
 	font-size: var(--font-ui-smaller);
 }
 
+/* A range too long for the card breaks after the dash between its dates, never inside one. */
+.sidebar-calendar__drag-preview-date {
+	white-space: nowrap;
+}
+
 .sidebar-calendar__drag-preview.is-off-grid {
 	opacity: 0.6;
 }
@@ -240,26 +245,19 @@ body.sidebar-calendar-is-moving * {
 	display: none;
 }
 
-/* The weeks stay put and the list under them scrolls on its own: in the one-week view of a short
-   pane, and with a number of weeks set in the settings when the pane has room for some of the list.
-   A pane without that room scrolls as a whole instead, so the list is never a scroller of its own
-   squeezed below the fold. */
-.sidebar-calendar.is-compact,
+/* The weeks stay put and the list under them scrolls on its own, when the pane has room for a
+   good part of the list under the rows shown (the whole month, a number of weeks, or the one week
+   of a short pane). A pane without that room scrolls as a whole instead, so the list is never a
+   scroller of its own squeezed to a sliver below the fold, as in a phone's landscape drawer. */
 .sidebar-calendar.is-fixed-weeks {
 	display: flex;
 	flex-direction: column;
 }
 
-.sidebar-calendar.is-compact {
-	overflow: hidden;
-}
-
-.sidebar-calendar.is-compact .sidebar-calendar__month,
 .sidebar-calendar.is-fixed-weeks .sidebar-calendar__month {
 	flex: none;
 }
 
-.sidebar-calendar.is-compact .sidebar-calendar__day-list,
 .sidebar-calendar.is-fixed-weeks .sidebar-calendar__day-list {
 	flex: 1 1 auto;
 	min-height: 0;
@@ -325,7 +323,10 @@ body.sidebar-calendar-is-moving * {
 	cursor: pointer;
 }
 
-/* The end handle sits on the segment holding the entry's last day. */
+/* The start handle sits at the start of the segment holding the entry's first day, the end
+   handle at the end of the one holding its last. Sides are inline, here and for the cut ends below:
+   in an Obsidian set to a right-to-left language the weeks run right to left, and an entry's first
+   day is at its bar's right. */
 .sidebar-calendar__bar {
 	position: relative;
 }
@@ -333,22 +334,72 @@ body.sidebar-calendar-is-moving * {
 .sidebar-calendar__bar-handle {
 	position: absolute;
 	top: 0;
-	right: 0;
 	bottom: 0;
 	width: 6px;
 	cursor: ew-resize;
+}
+
+.sidebar-calendar__bar-handle.is-start {
+	inset-inline-start: 0;
+}
+
+.sidebar-calendar__bar-handle.is-end {
+	inset-inline-end: 0;
+}
+
+/* For a finger: the bar's first or last 20 px, a little above and below it too. After the rule
+   above, which it overrides. A finger holds a handle before it drags, as it holds the bar, so a
+   swipe that starts on one steps the weeks and a scroll scrolls; it never closes a phone's drawer.
+   A segment with both handles (a one-day entry's) gives each at most a third, so they never
+   overlap and its middle still picks the entry up. */
+.is-mobile .sidebar-calendar__bar-handle {
+	top: -4px;
+	bottom: -4px;
+	width: min(20px, 50%);
+}
+
+.is-mobile .sidebar-calendar__bar:not(.is-continued-before):not(.is-continued-after) .sidebar-calendar__bar-handle {
+	width: min(20px, 33%);
+}
+
+@media (pointer: coarse) {
+	.sidebar-calendar__bar-handle {
+		top: -4px;
+		bottom: -4px;
+		width: min(20px, 50%);
+	}
+
+	.sidebar-calendar__bar:not(.is-continued-before):not(.is-continued-after) .sidebar-calendar__bar-handle {
+		width: min(20px, 33%);
+	}
 }
 
 .sidebar-calendar__bar:hover .sidebar-calendar__bar-handle::after {
 	content: "";
 	position: absolute;
 	top: 3px;
-	right: 2px;
 	bottom: 3px;
 	width: 2px;
 	border-radius: 1px;
 	background-color: var(--sidebar-calendar-bar-text, var(--text-on-accent));
 	opacity: 0.7;
+}
+
+.sidebar-calendar__bar:hover .sidebar-calendar__bar-handle.is-start::after {
+	inset-inline-start: 2px;
+}
+
+.sidebar-calendar__bar:hover .sidebar-calendar__bar-handle.is-end::after {
+	inset-inline-end: 2px;
+}
+
+/* On a titled bar the lines sit in the title's padding, or the first letter would hide the start's. */
+.sidebar-calendar__weeks.is-titled .sidebar-calendar__bar:hover .sidebar-calendar__bar-handle.is-start::after {
+	inset-inline-start: 0;
+}
+
+.sidebar-calendar__weeks.is-titled .sidebar-calendar__bar:hover .sidebar-calendar__bar-handle.is-end::after {
+	inset-inline-end: 0;
 }
 
 .sidebar-calendar__weeks.is-resizing,
@@ -380,6 +431,28 @@ body.sidebar-calendar-is-moving * {
 	text-overflow: ellipsis;
 }
 
+/* The title of an entry running into the next week goes on in that week's bar (see `BarTitles`), so
+   only the last bar shown is cut with an ellipsis. */
+.sidebar-calendar__bar-title.is-flowing {
+	text-overflow: clip;
+}
+
+/* The entry under the mouse, or whose row has the keyboard focus, lights up in every week it runs
+   through and in the list, so its bars read as one. The fill moves toward the text color, which
+   leaves the edges to the handles' lines and a finger's outline. */
+.sidebar-calendar__bar.is-linked {
+	background-color: color-mix(in srgb, var(--sidebar-calendar-bar-color, var(--interactive-accent)) 80%, var(--sidebar-calendar-bar-text, var(--text-on-accent)));
+}
+
+/* A thin line also grows to its row's height, or the change would hardly show. */
+.sidebar-calendar__weeks:not(.is-titled) .sidebar-calendar__bar.is-linked {
+	border-block-width: 0;
+}
+
+.sidebar-calendar__event-item.is-linked {
+	background-color: var(--background-modifier-hover);
+}
+
 /* Done entries fade, so a glance at a week tells what is finished, in either bar style. */
 .sidebar-calendar__bar.is-done {
 	opacity: 0.45;
@@ -389,17 +462,59 @@ body.sidebar-calendar-is-moving * {
 	text-decoration: line-through;
 }
 
-/* A bar cut at the week edge runs to the edge with a flat end, so it reads as continuing. */
-.sidebar-calendar__bar.is-continued-before {
-	margin-left: 0;
-	border-top-left-radius: 0;
-	border-bottom-left-radius: 0;
+/* A bar cut at the week edge runs to the edge with a flat end, so it reads as continuing. As
+   specific as the titled chip's rounding above, so a chip gets the flat end too. */
+.sidebar-calendar__weeks .sidebar-calendar__bar.is-continued-before {
+	margin-inline-start: 0;
+	border-start-start-radius: 0;
+	border-end-start-radius: 0;
 }
 
-.sidebar-calendar__bar.is-continued-after {
-	margin-right: 0;
-	border-top-right-radius: 0;
-	border-bottom-right-radius: 0;
+.sidebar-calendar__weeks .sidebar-calendar__bar.is-continued-after {
+	margin-inline-end: 0;
+	border-start-end-radius: 0;
+	border-end-end-radius: 0;
+}
+
+/* A finger has no hover to light an entry up as one, so on a touch screen a titled bar's cut ends
+   are also drawn perforated, in a strip of their own: its part in the next row, with no title or
+   only the rest of one, reads as torn from the part above, not as an entry of its own. Not with a
+   mask, which would hide a held entry's outline. The strip is 0 wide elsewhere. */
+.is-mobile .sidebar-calendar__weeks.is-titled {
+	--sidebar-calendar-cut-mark: 2px;
+}
+
+@media (pointer: coarse) {
+	.sidebar-calendar__weeks.is-titled {
+		--sidebar-calendar-cut-mark: 2px;
+	}
+}
+
+.sidebar-calendar__weeks.is-titled .sidebar-calendar__bar.is-continued-before {
+	padding-inline-start: var(--sidebar-calendar-cut-mark, 0px);
+}
+
+.sidebar-calendar__weeks.is-titled .sidebar-calendar__bar.is-continued-after {
+	padding-inline-end: var(--sidebar-calendar-cut-mark, 0px);
+}
+
+.sidebar-calendar__weeks.is-titled .sidebar-calendar__bar.is-continued-before::before,
+.sidebar-calendar__weeks.is-titled .sidebar-calendar__bar.is-continued-after::after {
+	content: "";
+	position: absolute;
+	top: 1px;
+	bottom: 1px;
+	width: var(--sidebar-calendar-cut-mark, 0px);
+	background-image: repeating-linear-gradient(color-mix(in srgb, var(--sidebar-calendar-bar-text, var(--text-on-accent)) 60%, transparent) 0 2px, transparent 2px 4px);
+	pointer-events: none;
+}
+
+.sidebar-calendar__bar.is-continued-before::before {
+	inset-inline-start: 0;
+}
+
+.sidebar-calendar__bar.is-continued-after::after {
+	inset-inline-end: 0;
 }
 
 .sidebar-calendar__more {
@@ -449,9 +564,24 @@ body.sidebar-calendar-is-moving * {
 }
 
 .sidebar-calendar__day-list-title {
+	min-width: 0;
 	font-size: var(--font-ui-small);
 	font-weight: var(--font-semibold);
 	color: var(--text-normal);
+}
+
+.sidebar-calendar__day-list-actions {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-1);
+}
+
+/* Words, like the Today button: an icon alone would not say whether it opens a note or makes one. */
+.sidebar-calendar__day-list-header .sidebar-calendar__day-note {
+	white-space: nowrap;
+	font-size: var(--font-ui-smaller);
+	padding: var(--size-2-1) var(--size-4-1);
 }
 
 .sidebar-calendar__day-list-group {
@@ -504,9 +634,13 @@ body.sidebar-calendar-is-moving * {
 }
 
 .sidebar-calendar__event-item {
+	position: relative;
 	display: flex;
 	align-items: flex-start;
 	gap: var(--size-4-2);
+	/* At least a finger's height on touch, so each row, and its box, takes a press of its own. */
+	min-height: var(--sidebar-calendar-target);
+	box-sizing: border-box;
 	padding: var(--size-4-1) var(--size-4-2);
 	border-radius: var(--radius-s);
 	cursor: pointer;
@@ -533,7 +667,6 @@ body.sidebar-calendar-is-moving * {
 
 /* A to-do's box is round; an event's is square, like its bar. */
 .sidebar-calendar__event-check {
-	position: relative;
 	flex: none;
 	display: flex;
 	align-items: center;
@@ -552,12 +685,16 @@ body.sidebar-calendar-is-moving * {
 	border-radius: var(--checkbox-radius);
 }
 
-/* The box takes a press a little around it, and a finger's anywhere in a 44 px square: a press
-   that just misses it would open the note instead. */
+/* The box takes a press anywhere in the row's own height beside it, at least 44 px wide on touch: a
+   press that just misses it would open the note instead. It never reaches into the next row, whose
+   box would then be checked instead. */
 .sidebar-calendar__event-check::before {
 	content: "";
 	position: absolute;
-	inset: min(calc(-1 * var(--size-4-1)), calc((var(--checkbox-size) - var(--sidebar-calendar-target)) / 2));
+	top: 0;
+	bottom: 0;
+	left: 0;
+	width: max(var(--sidebar-calendar-target), calc(var(--size-4-2) + var(--checkbox-size) + var(--size-4-1)));
 }
 
 .sidebar-calendar__event-check:hover {
@@ -616,6 +753,24 @@ body.sidebar-calendar-is-moving * {
 	width: 100%;
 }
 
+/* A dialog's first and last Tab stops, which pass the focus around to its other end (see
+   `trapFocus`): out of the layout, and never seen. */
+.sidebar-calendar__focus-guard {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+}
+
+/* Under the title: why it cannot be added as typed; empty, it takes no room. */
+.sidebar-calendar__entry-problem:not(:empty) {
+	margin-top: var(--size-4-2);
+	font-size: var(--font-ui-smaller);
+	line-height: var(--line-height-tight);
+	color: var(--text-error);
+}
+
 /* Under the title: how to make the entry last longer, with what to type set apart. */
 .sidebar-calendar__entry-hint {
 	margin-top: var(--size-4-2);
@@ -667,7 +822,14 @@ body.sidebar-calendar-is-moving * {
 	cursor: not-allowed;
 }
 
+.sidebar-calendar__kind-suggestion {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+}
+
 .sidebar-calendar__kind-swatch {
+	flex: none;
 	width: var(--size-4-2);
 	height: var(--size-4-2);
 	border-radius: 50%;
@@ -715,6 +877,17 @@ body.sidebar-calendar-is-moving * {
 
 .sidebar-calendar__duration-preview {
 	color: var(--text-muted);
+}
+
+/* Says where the entry goes when its start changes; nothing is shown, and no room taken, otherwise. */
+.sidebar-calendar__duration-note {
+	margin-top: var(--size-2-2);
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+
+.sidebar-calendar__duration-note:empty {
+	display: none;
 }
 
 .sidebar-calendar-color {
@@ -875,7 +1048,8 @@ body.sidebar-calendar-is-moving * {
 	color: var(--text-on-accent);
 }
 
-/* Extra lines in a settings row: the daily notes warnings and the notes about kinds. */
+/* Extra lines in a settings row: the daily notes warnings, the notes about kinds and the one about
+   a renamed to-do sub-heading. */
 .sidebar-calendar-settings-warning,
 .sidebar-calendar-settings-note {
 	padding-top: var(--size-4-2);

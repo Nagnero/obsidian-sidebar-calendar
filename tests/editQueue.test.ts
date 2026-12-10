@@ -45,5 +45,5 @@ test('a failure and its reason are said in the language set when the notice show
 	await queue((t) => t.couldNotMove('점심'), async () => {
 		assertEditable('Daily/a.md', '# 업무\n```\n');
 	});
-	assert.deepEqual(notices, ['"점심"을(를) 옮기지 못했습니다: Daily/a.md에 닫히지 않은 코드 블록(```)이 있습니다. 닫은 뒤 다시 시도하세요']);
+	assert.deepEqual(notices, ['"점심" 항목을 옮기지 못했습니다: Daily/a.md에 닫히지 않은 코드 블록(```)이 있습니다. 닫은 뒤 다시 시도하세요']);
 });

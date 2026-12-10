@@ -478,8 +478,11 @@ async function snapshot(name) {
 					const t = b.querySelector('.sidebar-calendar__bar-title');
 					return t ? t.scrollWidth > t.clientWidth : null;
 				})(),
+				flowing: b.querySelector('.sidebar-calendar__bar-title')?.classList.contains('is-flowing') ?? null,
+				linked: b.classList.contains('is-linked'),
 				done: b.classList.contains('is-done'),
-				handle: !!b.querySelector('.sidebar-calendar__bar-handle'),
+				handle: !!b.querySelector('.sidebar-calendar__bar-handle.is-end'),
+				startHandle: !!b.querySelector('.sidebar-calendar__bar-handle.is-start'),
 				height: b.getBoundingClientRect().height,
 				width: Math.round(b.getBoundingClientRect().width),
 			})),

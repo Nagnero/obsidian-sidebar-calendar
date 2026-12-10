@@ -27,6 +27,9 @@ const TABLES = {
 const ARGS: Record<string, unknown[]> = {
 	weeksCount: [4],
 	unrecognizedNotes: [47, '⟦1⟧', '⟦2⟧', '⟦3⟧'],
+	movedNotes: [47, ['⟦1⟧']],
+	notesOutside: [47, ['⟦1⟧'], '⟦2⟧'],
+	subheadingRenamed: [47, '⟦1⟧', '⟦2⟧'],
 	presetDays: [47],
 	dayEvents: [47],
 	moreOverdue: [47],
@@ -97,11 +100,19 @@ test('counts read naturally in English, singular and plural', () => {
 	assert.equal(MESSAGE_STRINGS.en.summary(3, 2, ['Work', 'Home']), '3 entries in 2 daily notes under "# Work", "# Home".');
 });
 
+test('the Korean text never falls back on particle pairs such as 을(를) or (으)로', () => {
+	for (const [name, table] of Object.entries(TABLES)) {
+		for (const [key, { text }] of leaves(table.ko)) {
+			assert.doesNotMatch(text, /\((?:을|를|이|가|은|는|과|와|으)\)/, `${name} ko ${key}: ${text}`);
+		}
+	}
+});
+
 test('a localized error is said in the language asked for when it is shown, and in English otherwise', () => {
 	const err = new LocalizedError((m) => m.noteNotFound('Daily/a.md'));
 	assert.equal(err.message, 'Daily/a.md was not found');
 	assert.equal(errorText(err), 'Daily/a.md was not found');
-	assert.equal(errorText(err, MESSAGE_STRINGS.ko), 'Daily/a.md을(를) 찾을 수 없습니다');
+	assert.equal(errorText(err, MESSAGE_STRINGS.ko), 'Daily/a.md 파일을 찾을 수 없습니다');
 	assert.equal(errorText(new Error('EPERM'), MESSAGE_STRINGS.ko), 'EPERM', 'an error from the system keeps its own text');
 	assert.equal(errorText('boom', MESSAGE_STRINGS.ko), 'boom');
 });

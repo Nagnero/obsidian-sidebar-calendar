@@ -1,5 +1,5 @@
 import { EditorView } from '@codemirror/view';
-import { debounce, Menu, moment, Notice, Platform, Plugin, TAbstractFile, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
+import { debounce, Menu, moment, Notice, PaneType, Platform, Plugin, requireApiVersion, TAbstractFile, TFile, TFolder, WorkspaceLeaf, WorkspaceWindow } from 'obsidian';
 import { VIEW_TYPE_SIDEBAR_CALENDAR } from './constants';
 import { sanitizeSettings, SidebarCalendarSettings, SidebarCalendarSettingTab } from './settings';
 import { activeKinds, confirmFormat, Kind, kindsTemplate, previousFormat, reconcileKinds } from './settingsData';
@@ -9,16 +9,28 @@ import { DailyNotes, TemplateHeadings } from './data/DailyNotes';
 import { assertEditable, createEditQueue } from './data/editQueue';
 import { EventStore } from './data/EventStore';
 import { noteText, openEditor, rewriteLine, rewriteNote } from './data/noteWrites';
-import { appendScheduleLine, NewEntry, parseSchedule, putEntry, rangeToken, ScheduleRules, setEntryEnd, setEntryTask, takeEntry, templateSubheadingLevel } from './data/parseSchedule';
+import { appendScheduleLine, changeEntryKind, countSubheadings, NewEntry, parseSchedule, putEntry, rangeToken, ScheduleRules, setEntryEnd, setEntryTask, takeEntry, templateSubheadingLevel } from './data/parseSchedule';
 import type { CalendarEvent } from './types';
-import { AddEntryModal } from './ui/AddEntryModal';
+import { AddEntryModal, refuseTitle } from './ui/AddEntryModal';
 import { appLocale, CalendarView } from './ui/CalendarView';
 import { DurationModal } from './ui/DurationModal';
+import { KindModal } from './ui/KindModal';
 import { MoveModal } from './ui/MoveModal';
-import { formatRange } from './ui/renderMonth';
+import { formatRange } from './date/formatDay';
+import { firstRunOpens, OPENED_KEY, openFirstTime } from './deviceState';
+import { confirmedOnScreen } from './notices';
 
 /** An entry as its context menu, its dialogs and their writes need it. */
-type EntryRef = Pick<CalendarEvent, 'path' | 'line' | 'title' | 'start' | 'end' | 'onCalendar' | 'task'>;
+type EntryRef = Pick<CalendarEvent, 'path' | 'line' | 'title' | 'start' | 'end' | 'kind' | 'onCalendar' | 'task'>;
+
+/**
+ * The calendar an edit was made in. It then selects and shows the day the entry went to, unless it
+ * `stays` where it is, as for an edit from its Overdue list, which keeps today's list for the next.
+ */
+export interface EditOrigin {
+	view: CalendarView;
+	stays?: boolean;
+}
 
 export default class SidebarCalendarPlugin extends Plugin {
 	settings!: SidebarCalendarSettings;
@@ -44,7 +56,13 @@ export default class SidebarCalendarPlugin extends Plugin {
 
 	async onload() {
 		await this.loadSettings();
-		this.dailyNotes = new DailyNotes(this.app, (format) => previousFormat(this.settings, format));
+		this.dailyNotes = new DailyNotes(
+			this.app,
+			(format) => previousFormat(this.settings, format),
+			// Every H1 the template has or had: notes moved before the template changed still have the old ones.
+			() => [...this.settings.templateH1s, ...this.settings.kinds.map((kind) => kind.name)],
+			() => this.refreshViews(),
+		);
 		this.eventStore = new EventStore(this.app, this.dailyNotes, () => this.scheduleRules());
 
 		this.registerView(VIEW_TYPE_SIDEBAR_CALENDAR, (leaf) => new CalendarView(leaf, this));
@@ -76,13 +94,26 @@ export default class SidebarCalendarPlugin extends Plugin {
 		}));
 		this.registerAutoRefresh();
 
-		// Open the view the first time the plugin runs, and show it: a new vault's right sidebar is
-		// collapsed, so a view only created there would look like nothing happened. Afterwards the
-		// workspace layout restores it, and a user who closed it opens it again from the ribbon or the command.
 		this.app.workspace.onLayoutReady(() => {
 			void this.refresh();
-			if (!this.settings.viewOpened) void this.activateView();
+			void this.openOnFirstRun();
 		});
+	}
+
+	/**
+	 * Opens the view the first time the plugin runs on this device, and shows it: a new vault's
+	 * right sidebar is collapsed, so a view only created there would look like nothing happened.
+	 * Each device has its own layout while data.json syncs, so "opened once" is kept on the device:
+	 * a phone gets the calendar its desktop already has. Afterwards the layout restores it, and a
+	 * user who closed it opens it again from the ribbon, the ☰ menu on a phone, or the command.
+	 */
+	private async openOnFirstRun(): Promise<void> {
+		const { app } = this;
+		// Obsidian before 1.8.7 keeps nothing per device; the calendar then waits to be opened.
+		if (!requireApiVersion('1.8.7')) return;
+		const hasView = app.workspace.getLeavesOfType(VIEW_TYPE_SIDEBAR_CALENDAR).length > 0;
+		if (firstRunOpens(app.loadLocalStorage(OPENED_KEY), hasView)) await openFirstTime(app.workspace, Platform.isMobile, () => this.activateView());
+		app.saveLocalStorage(OPENED_KEY, true);
 	}
 
 	/**
@@ -130,6 +161,8 @@ export default class SidebarCalendarPlugin extends Plugin {
 			const day = this.dailyNotes.dayOf(file);
 			// An open editor is never behind the saved text; typing there already updated the note.
 			if (day !== null && this.eventStore.updateNote(file.path, day, openEditor(this.app, file.path)?.getValue() ?? data)) renderEdit();
+			// A note named by date outside the daily notes gained or lost a category's H1, or was indexed for the first time.
+			else if (day === null && this.dailyNotes.headingsChanged(file)) redraw();
 		}));
 		this.registerEvent(this.app.vault.on('create', (file) => vaultChanged(file)));
 		this.registerEvent(this.app.vault.on('delete', (file) => vaultChanged(file)));
@@ -141,6 +174,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 		// one refresh after that catches anything read before it.
 		const resolved = this.app.metadataCache.on('resolved', () => {
 			this.app.metadataCache.offref(resolved);
+			this.dailyNotes.invalidate();
 			refresh();
 		});
 		this.registerEvent(resolved);
@@ -215,6 +249,10 @@ export default class SidebarCalendarPlugin extends Plugin {
 				const day = this.calendarViews()[0]?.selected() ?? todayKey();
 				return this.promptEntry(day, day);
 			}],
+			['open-note-selected', t.commandOpenSelected, () => {
+				const view = this.calendarViews()[0];
+				return this.openDayNote(view?.selected() ?? todayKey(), false, view?.leaf ?? null);
+			}],
 		];
 		for (const [id, name, run] of commands) {
 			this.removeCommand(id);
@@ -238,11 +276,6 @@ export default class SidebarCalendarPlugin extends Plugin {
 
 	async activateView(reveal = true): Promise<void> {
 		const { workspace } = this.app;
-		if (!this.settings.viewOpened) {
-			this.settings.viewOpened = true;
-			await this.saveData(this.settings);
-		}
-
 		let leaf: WorkspaceLeaf | null =
 			workspace.getLeavesOfType(VIEW_TYPE_SIDEBAR_CALENDAR)[0] ?? null;
 		if (!leaf) {
@@ -271,10 +304,47 @@ export default class SidebarCalendarPlugin extends Plugin {
 	}
 
 	/**
-	 * Asks for an entry's title and kind, and writes it under that H1 of the start day's daily note.
-	 * The focus goes back where it was when the dialog closes.
+	 * Where a note opened from the calendar in `from` goes, as `getLeaf(newLeaf)` puts it, except
+	 * that a calendar in a popout window opens notes in the main window: the popout's own tabs would
+	 * cover the calendar with the note, and the main window is where notes are read and written
+	 * when the calendar is in a sidebar too. A new window is a new window from either.
 	 */
-	async promptEntry(start: DayKey, end: DayKey): Promise<void> {
+	noteLeaf(newLeaf: PaneType | boolean, from: WorkspaceLeaf | null): WorkspaceLeaf {
+		const { workspace } = this.app;
+		if (newLeaf !== 'window' && from?.getContainer() instanceof WorkspaceWindow) {
+			const main = workspace.getMostRecentLeaf(workspace.rootSplit);
+			// `getLeaf` opens beside the active tab, so the main window's last one becomes active first.
+			if (main) workspace.setActiveLeaf(main, { focus: false });
+		}
+		return workspace.getLeaf(newLeaf);
+	}
+
+	/**
+	 * Opens the daily note of `day` (see `noteLeaf`), made first from the template when there is
+	 * none, the same way adding an entry makes it, so a day with notes elsewhere gets no second one.
+	 */
+	async openDayNote(day: DayKey, newLeaf: PaneType | boolean, from: WorkspaceLeaf | null): Promise<void> {
+		if (!this.dailyNotes.isAvailable()) {
+			new Notice(this.messages().coreOffOpen);
+			return;
+		}
+		const existing = this.dailyNotes.find(day);
+		if (existing) {
+			await this.noteLeaf(newLeaf, from).openFile(existing);
+			return;
+		}
+		await this.queue((m) => m.couldNotCreateNote(formatRange(day, day, this.dateLocale())), async () => {
+			const note = await this.dailyNotes.noteFor(day);
+			if (note) await this.noteLeaf(newLeaf, from).openFile(note);
+		});
+	}
+
+	/**
+	 * Asks for an entry's title and kind, and writes it under that H1 of the start day's daily note.
+	 * The focus goes back where it was when the dialog closes. Asked from a calendar `view`, that
+	 * view then shows the start day, so the entry is seen to land, even a to-do, which has no bar.
+	 */
+	async promptEntry(start: DayKey, end: DayKey, view?: CalendarView): Promise<void> {
 		if (await this.syncKinds()) void this.reloadEvents();
 		const kinds = this.activeKinds();
 		if (kinds.length === 0) {
@@ -287,9 +357,11 @@ export default class SidebarCalendarPlugin extends Plugin {
 		// A range dragged across already has its end; one day can be given one in the title.
 		const until = addDays(start, 2);
 		const hint = start === end ? { token: rangeToken(start, until).trim(), until: formatRange(until, until, locale) } : null;
-		new AddEntryModal(this.app, this.strings(), range, hint, kinds, settings.lastKind, start !== end, (title, kind, onCalendar) => {
+		const t = this.strings();
+		new AddEntryModal(this.app, t, range, hint, kinds, settings.lastKind, start !== end, refuseTitle(t, start, end), (title, kind, onCalendar) => {
 			settings.lastKind = kind;
 			void this.saveData(settings);
+			view?.showDay(start);
 			void this.addEntry({ title, start, end }, kind, onCalendar);
 		}).open();
 	}
@@ -297,10 +369,12 @@ export default class SidebarCalendarPlugin extends Plugin {
 	/**
 	 * Adds an entry's items to a context menu, which a long press opens on touch: "Open note" when
 	 * `open` is given (the editor's own menu is already in the note), "Mark done" or "Mark not done"
-	 * for a task, "Change duration…" for an entry on the calendar (a to-do is meant for its one day)
-	 * and "Move to date…" for either.
+	 * for a task, "Change dates…" (its start and end) for an entry on the calendar (a to-do is
+	 * meant for its one day), "Move to date…" for either, and "Change category…" when there is
+	 * another category to move it to. A menu opened in a calendar (`from`) has its moves shown there;
+	 * see `moveEntry`. One opened in a note has none.
 	 */
-	addEntryItems(menu: Menu, entry: EntryRef, open?: (evt: MouseEvent | KeyboardEvent) => void): void {
+	addEntryItems(menu: Menu, entry: EntryRef, open?: (evt: MouseEvent | KeyboardEvent) => void, from?: EditOrigin): void {
 		const t = this.strings();
 		if (open) menu.addItem((item) => item.setTitle(t.openNote).setIcon('file-text').onClick(open));
 		if (entry.task !== null) {
@@ -314,30 +388,77 @@ export default class SidebarCalendarPlugin extends Plugin {
 		if (entry.onCalendar) {
 			menu.addItem((item) =>
 				item.setTitle(t.changeDuration).setIcon('calendar-range').onClick(() => {
-					new DurationModal(this.app, entry, this.strings(), this.dateLocale(), (end) => void this.setEntryEnd(entry, end)).open();
+					new DurationModal(this.app, entry, this.strings(), this.dateLocale(), (start, end) => void this.changeEntryDates(entry, start, end, from)).open();
 				}),
 			);
 		}
 		menu.addItem((item) =>
 			item.setTitle(t.moveToDate).setIcon('calendar-days').onClick(() => {
-				new MoveModal(this.app, entry, this.strings(), this.dateLocale(), (to) => void this.moveEntry(entry, to)).open();
+				new MoveModal(this.app, entry, this.strings(), this.dateLocale(), (to) => void this.moveEntry(entry, to, from)).open();
 			}),
 		);
+		const others = this.activeKinds().filter((kind) => kind.name !== entry.kind);
+		if (others.length > 0) {
+			menu.addItem((item) =>
+				item.setTitle(t.changeCategory).setIcon('folder-input').onClick(() => {
+					new KindModal(this.app, others, this.strings().chooseCategory, (kind) => void this.changeEntryKind(entry, kind, from)).open();
+				}),
+			);
+		}
+	}
+
+	/**
+	 * Moves `entry`, with its indented lines, under the `# kind` section of its own note, keeping
+	 * its dates and whether it is a to-do (see `changeEntryKind`), by the same queue and editor-first
+	 * write as a move, and says where it went. A change made in a calendar (`from`) is shown there, as
+	 * a move is (see `moveEntry`).
+	 */
+	async changeEntryKind(entry: EntryRef, kind: string, from?: EditOrigin): Promise<void> {
+		if (kind === entry.kind) return;
+		await this.queue((m) => m.couldNotMove(entry.title), async () => {
+			const rules = this.scheduleRules();
+			const changed = await rewriteNote(this.app, entry.path, (text) =>
+				this.holds(text, entry)
+					? changeEntryKind(assertEditable(entry.path, text), entry.start, rules, entry.line, kind, this.template.subheadings ?? [], this.settings.subheadingLevel, this.subheadingLevel(kind))
+					: null,
+			);
+			const m = this.messages();
+			if (!changed) {
+				new Notice(m.changedBeforeMove(entry.title));
+				return;
+			}
+			this.follow(from, entry.start, entry.end);
+			if (!this.confirmedOnScreen(from, entry.start, entry.end)) new Notice(m.kindChanged(entry.title, kind));
+		});
+	}
+
+	/**
+	 * Makes `entry` run from `start` to `end`, as its start or end handle or its duration dialog
+	 * asks. A new end alone rewrites its line (`setEntryEnd`). A new start moves it to that day's
+	 * note, where an entry lives, ending on `end` (`moveEntry`).
+	 */
+	async changeEntryDates(entry: EntryRef, start: DayKey, end: DayKey, from?: EditOrigin): Promise<void> {
+		if (start !== entry.start) await this.moveEntry(entry, start, from, end);
+		else if (end !== entry.end) await this.setEntryEnd(entry, end);
 	}
 
 	/**
 	 * Moves `entry`, with its indented lines, to the daily note of `to` (created if missing), keeping
-	 * its length, its kind, and whether it is a to-do, and says where it went: it may now be out of
-	 * view. The new note gets it first, so a failure between the two writes leaves a copy rather than
+	 * its length (or ending on `end` when given), its kind, and whether it is a to-do, and says where
+	 * it went: it may now be out of view. A move made in a calendar (`from`: a drop, its menu, Move
+	 * to today, a start handle) is shown there: that view keeps a selected day the entry now covers,
+	 * as a drop's, or else selects and shows `to`, and on a phone or tablet the notice is then left
+	 * out, as it is for a move from Overdue to a day in the weeks shown (`confirmedOnScreen`).
+	 * The new note gets it first, so a failure between the two writes leaves a copy rather than
 	 * nothing; a note made for a move that is then refused is removed again (`withNote`).
 	 */
-	async moveEntry(entry: EntryRef, to: DayKey): Promise<void> {
+	async moveEntry(entry: EntryRef, to: DayKey, from?: EditOrigin, end?: DayKey): Promise<void> {
 		if (to === entry.start) return;
 		await this.queue((m) => m.couldNotMove(entry.title), async () => {
 			const rules = this.scheduleRules();
 			const subheadings = this.template.subheadings ?? [];
 			const take = (text: string) =>
-				this.holds(text, entry) ? takeEntry(text, entry.start, rules, entry.line, to, subheadings, this.settings.subheadingLevel) : null;
+				this.holds(text, entry) ? takeEntry(text, entry.start, rules, entry.line, to, subheadings, this.settings.subheadingLevel, end) : null;
 			const source = await noteText(this.app, entry.path);
 			const taken = source === null ? null : take(source);
 			if (!taken) {
@@ -361,10 +482,15 @@ export default class SidebarCalendarPlugin extends Plugin {
 			if (!copied) return;
 			const removed = await rewriteNote(this.app, entry.path, (text) => take(text)?.text ?? null);
 			const m = this.messages();
-			const range = formatRange(to, addDays(to, diffDays(entry.start, entry.end)), this.dateLocale());
-			// On a phone a notice lies over the calendar's header buttons, so the one that only confirms goes quickly.
-			if (removed) new Notice(m.moved(entry.title, range), Platform.isPhone ? 1500 : undefined);
-			else new Notice(m.copiedTwice(entry.title, targetPath, entry.path));
+			const until = end ?? addDays(to, diffDays(entry.start, entry.end));
+			if (!removed) {
+				new Notice(m.copiedTwice(entry.title, targetPath, entry.path));
+				return;
+			}
+			this.follow(from, to, until);
+			if (this.confirmedOnScreen(from, to, until)) return;
+			const range = formatRange(to, until, this.dateLocale());
+			new Notice(end === undefined ? m.moved(entry.title, range) : m.datesChanged(entry.title, range));
 		});
 	}
 
@@ -401,6 +527,13 @@ export default class SidebarCalendarPlugin extends Plugin {
 	/** Whether `text` still has `entry` on its line; a stale line may now hold another entry or none. */
 	private holds(text: string, entry: EntryRef): boolean {
 		return parseSchedule(text, entry.start, this.scheduleRules()).some((e) => e.line === entry.line && e.title === entry.title);
+	}
+
+	/** How many sub-headings named `name` the daily notes have, by the metadata cache (see `countSubheadings`). */
+	countSubheadings(name: string): number {
+		let count = 0;
+		for (const file of this.dailyNotes.all()) count += countSubheadings(this.app.metadataCache.getFileCache(file)?.headings ?? [], name);
+		return count;
 	}
 
 	/** The level a new to-do sub-heading under `# kind` gets: the template's, or else the setting's. */
@@ -492,6 +625,19 @@ export default class SidebarCalendarPlugin extends Plugin {
 			.getLeavesOfType(VIEW_TYPE_SIDEBAR_CALENDAR)
 			.map((leaf) => leaf.view)
 			.filter((view): view is CalendarView => view instanceof CalendarView);
+	}
+
+	/**
+	 * Has the calendar an edit was made in show the entry, now on the days from `start` to `end`: a
+	 * selected day it covers, or else `start`, selected and in view. One that stays where it is does not.
+	 */
+	private follow(from: EditOrigin | undefined, start: DayKey, end: DayKey): void {
+		if (from && !from.stays && !from.view.shows(start, end)) from.view.showDay(start);
+	}
+
+	/** Whether the calendar an edit was made in already shows it on the days from `start` to `end`; see `confirmedOnScreen`. */
+	private confirmedOnScreen(from: EditOrigin | undefined, start: DayKey, end: DayKey): boolean {
+		return confirmedOnScreen(Platform.isMobile, from?.view, start, end);
 	}
 }
 

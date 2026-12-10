@@ -1,8 +1,8 @@
 import type { Weekday } from './date/dayKey';
 import { namesDay } from './data/dailyNotePath';
-import type { TemplateSubheading } from './data/parseSchedule';
+import { sameSubheading, TemplateSubheading } from './data/parseSchedule';
 import { isListSort, ListSort } from './data/sortEntries';
-import { isSettingsLanguage, SettingsLanguage } from './i18n';
+import { isSettingsLanguage, SettingsLanguage, SettingsStrings } from './i18n';
 import { KindColor, NamedColor, NEW_KIND_COLORS, parseKindColor } from './kindColor';
 
 /** How the grid draws an entry: a filled bar with its title, or a thin line. */
@@ -83,8 +83,6 @@ export interface SidebarCalendarSettings {
 	 * their dates.
 	 */
 	previousDailyNoteFormat: string;
-	/** The calendar has been opened once; later it opens only when the user asks. */
-	viewOpened: boolean;
 }
 
 export const DEFAULT_SETTINGS: SidebarCalendarSettings = {
@@ -106,7 +104,6 @@ export const DEFAULT_SETTINGS: SidebarCalendarSettings = {
 	templateSubheadings: [],
 	dailyNoteFormat: '',
 	previousDailyNoteFormat: '',
-	viewOpened: false,
 };
 
 export const MIN_LANES = 1;
@@ -160,7 +157,6 @@ export function sanitizeSettings(raw: unknown): SidebarCalendarSettings {
 		// Earlier versions recorded every format they saw, including ones caught while the user typed.
 		dailyNoteFormat: dayFormat(data.dailyNoteFormat),
 		previousDailyNoteFormat: dayFormat(data.previousDailyNoteFormat),
-		viewOpened: data.viewOpened === true,
 	};
 }
 
@@ -220,6 +216,24 @@ export function sanitizeSubheadingLevel(raw: unknown): number {
 export function sanitizeSubheading(raw: unknown): string {
 	const name = typeof raw === 'string' ? raw.trim().replace(/^#+/, '').trim() : '';
 	return name === '' ? DEFAULT_SETTINGS.hiddenSubheading : name;
+}
+
+/**
+ * A rename of the to-do sub-heading made in the settings tab: its name when the tab opened, and how
+ * many sub-headings in the daily notes still have that name.
+ */
+export interface SubheadingRename {
+	from: string;
+	count: number;
+}
+
+/**
+ * The warning that sub-headings in the daily notes still have the to-do sub-heading's old name,
+ * now that it is `name`, in the language of `t`; null when there is nothing to warn about. Made
+ * when shown, so it is in the language set then.
+ */
+export function renameWarning(t: Pick<SettingsStrings, 'subheadingRenamed'>, rename: SubheadingRename | null, name: string): string | null {
+	return rename && rename.count > 0 && !sameSubheading(rename.from, name) ? t.subheadingRenamed(rename.count, rename.from, name) : null;
 }
 
 function sanitizeTemplateSubheadings(raw: unknown): TemplateSubheading[] {

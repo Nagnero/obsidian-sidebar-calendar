@@ -23,7 +23,7 @@ Preconditions:
 - **Bar.** Run `node $V snapshot c-one-day/baseline`. `bars` has exactly one entry whose `event` starts with `D(3).md`, and it is `D(3).md:3`. Its `column` is `k / k+1` (one column wide), `lane: 0`, and `continuedBefore` and `continuedAfter` are both `false`.
 - **Right day.** Run `node $V eval "const b=document.querySelector('.sidebar-calendar__bar[data-event=\"$(node $V day 3).md:3\"]'); return [...b.parentElement.querySelectorAll('.sidebar-calendar__day')].find(c=>c.style.gridColumn===b.style.gridColumn.split(' / ')[0]).dataset.date"`. It prints `D(3)`.
 - **Day list.** Run `node $V click ".sidebar-calendar__day[data-date=\"$(node $V day 3)\"]"` and `node $V snapshot c-one-day/selected`. `selected` is `D(3)`, and `dayList.items` is `[{ "title": "Dentist", "done": false, "range": null }]`.
-- **Proof.** Run `node $V screenshot c-one-day/selected`. The bar sits under the 3rd, the list below reads `Dentist`, and the editor shows `D(3).md` because a click on a day with a daily note opens it.
+- **Proof.** Run `node $V screenshot c-one-day/selected`. The bar sits under the 3rd, the list below reads `Dentist`, and the editor still shows what it did before, because a click on a day only selects it.
 
 ## Gotchas
 

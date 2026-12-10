@@ -3,10 +3,13 @@ import type { DayKey } from '../date/dayKey';
 import type { DayListStrings } from '../i18n';
 import { LIST_SORTS, ListSort } from '../data/sortEntries';
 import type { CalendarEvent } from '../types';
-import { formatLongDay, formatRange, KindPaint } from './renderMonth';
+import { formatLongDay, formatRange } from '../date/formatDay';
+import { dialogOpen, KindPaint } from './renderMonth';
 
 export interface DayListModel {
 	day: DayKey;
+	/** What the button beside the day's name does: open its daily note, or make one; null without daily notes. */
+	note: 'open' | 'create' | null;
 	/** Already in `sort` order. */
 	events: readonly CalendarEvent[];
 	sort: ListSort;
@@ -23,9 +26,11 @@ export interface DayListModel {
 }
 
 export interface DayListHandlers {
+	/** The day's note button: open its note, made first when it has none. */
+	onOpenNote: (evt: MouseEvent) => void;
 	onOpenEvent: (event: CalendarEvent, evt: MouseEvent | KeyboardEvent) => void;
-	/** The entry's menu, at the pointer or, from the keyboard, at its row. */
-	onEventMenu: (event: CalendarEvent, at: MouseEvent | { x: number; y: number }) => void;
+	/** The entry's menu, at the pointer or, from the keyboard, at its row; `overdue` for a row of the Overdue group. */
+	onEventMenu: (event: CalendarEvent, at: MouseEvent | { x: number; y: number }, overdue: boolean) => void;
 	onToggleTask: (event: CalendarEvent, done: boolean) => void;
 	/**
 	 * A press on a row, which may become a drag onto a day of the calendar. `onMenu` opens the
@@ -38,8 +43,8 @@ export interface DayListHandlers {
 	onShowDone: (showDone: boolean) => void;
 }
 
-/** The selected day's events, shown under the calendar. */
-export function renderDayList(parent: HTMLElement, model: DayListModel, handlers: DayListHandlers): void {
+/** The selected day's events, shown under the calendar; returns the list. */
+export function renderDayList(parent: HTMLElement, model: DayListModel, handlers: DayListHandlers): HTMLElement {
 	const list = parent.createDiv({ cls: 'sidebar-calendar__day-list' });
 
 	const header = list.createDiv({ cls: 'sidebar-calendar__day-list-header' });
@@ -48,7 +53,17 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 		text: formatLongDay(model.day, model.locale),
 		attr: { role: 'heading', 'aria-level': '2' },
 	});
-	const sortButton = header.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': model.strings.sortAndFilter, 'data-focus': 'list:sort' } });
+	const actions = header.createDiv({ cls: 'sidebar-calendar__day-list-actions' });
+	// A click on a day only selects it, so its note opens from here, next to its name.
+	if (model.note !== null) {
+		const note = actions.createEl('button', {
+			cls: 'clickable-icon sidebar-calendar__day-note',
+			text: model.note === 'open' ? model.strings.openNote : model.strings.createNote,
+			attr: { 'data-focus': 'list:note' },
+		});
+		note.addEventListener('click', (evt) => handlers.onOpenNote(evt));
+	}
+	const sortButton = actions.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': model.strings.sortAndFilter, 'data-focus': 'list:sort' } });
 	setIcon(sortButton, 'arrow-up-down');
 	sortButton.addEventListener('click', (evt) => {
 		const menu = new Menu();
@@ -83,6 +98,7 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 		}
 	}
 	list.addEventListener('keydown', (evt) => stepRows(list, evt));
+	return list;
 }
 
 /** Where a menu opened from the keyboard goes: under the start of `el`. */
@@ -93,6 +109,7 @@ function below(el: HTMLElement): { x: number; y: number } {
 
 /** The up and down arrows move the focus from row to row, across the groups. */
 function stepRows(list: HTMLElement, evt: KeyboardEvent): void {
+	if (dialogOpen(evt)) return;
 	const step = evt.key === 'ArrowDown' ? 1 : evt.key === 'ArrowUp' ? -1 : 0;
 	if (step === 0) return;
 	const rows = Array.from(list.querySelectorAll<HTMLElement>('.sidebar-calendar__event-item'));
@@ -177,7 +194,7 @@ function renderItems(
 		if (range !== null) text.createDiv({ cls: 'sidebar-calendar__event-range', text: range });
 		item.addEventListener('click', (evt) => handlers.onOpenEvent(event, evt));
 		item.addEventListener('keydown', (evt) => {
-			if (evt.target !== item) return;
+			if (evt.target !== item || dialogOpen(evt)) return;
 			if (evt.key === 'Enter') {
 				evt.preventDefault();
 				handlers.onOpenEvent(event, evt);
@@ -187,7 +204,7 @@ function renderItems(
 			} else if (evt.key === 'F10' && evt.shiftKey) {
 				// Windows and Linux would also fire `contextmenu` for it; macOS fires nothing.
 				evt.preventDefault();
-				handlers.onEventMenu(event, below(item));
+				handlers.onEventMenu(event, below(item), overdue);
 			}
 		});
 		if (overdue) {
@@ -198,11 +215,13 @@ function renderItems(
 			setIcon(toToday, 'arrow-down-to-line');
 			toToday.addEventListener('click', (evt) => {
 				evt.stopPropagation();
+				// Enter on it would click it; a pointer cannot reach it under a dialog.
+				if (dialogOpen(evt)) return;
 				handlers.onMoveToToday(event);
 			});
 			toToday.addEventListener('pointerdown', (evt) => evt.stopPropagation());
 		}
-		item.addEventListener('contextmenu', (evt) => handlers.onEventMenu(event, evt));
-		item.addEventListener('pointerdown', (evt) => handlers.onStartMove(event, evt, (at) => handlers.onEventMenu(event, at)));
+		item.addEventListener('contextmenu', (evt) => handlers.onEventMenu(event, evt, overdue));
+		item.addEventListener('pointerdown', (evt) => handlers.onStartMove(event, evt, (at) => handlers.onEventMenu(event, at, overdue)));
 	}
 }

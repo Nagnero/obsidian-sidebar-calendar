@@ -234,11 +234,12 @@ export function putEntry(text: string, block: EntryBlock, hiddenSubheading: stri
 
 /**
  * `text` without the entry on 0-based `line` of the note dated `day`, and that entry's lines with
- * its range rewritten to start on `to` and last as many days. Taking the last to-do under the
- * hidden sub-heading takes that heading too when it looks like one `putEntry` wrote: the template
- * does not have it under the entry's H1 (`templateSubheadings`), and it is at `subheadingLevel`,
- * the level the calendar writes it at. A heading every note is meant to have stays, and so does
- * one the user wrote at another level. Null when the line is not an entry.
+ * its range rewritten to run from `to` to `end`, or without an `end`, to start on `to` and last as
+ * many days. Taking the last to-do under the hidden sub-heading takes that heading too when it
+ * looks like one `putEntry` wrote: the template does not have it under the entry's H1
+ * (`templateSubheadings`), and it is at `subheadingLevel`, the level the calendar writes it at. A
+ * heading every note is meant to have stays, and so does one the user wrote at another level.
+ * Null when the line is not an entry, or `end` is before `to`.
  */
 export function takeEntry(
 	text: string,
@@ -248,22 +249,52 @@ export function takeEntry(
 	to: DayKey,
 	templateSubheadings: readonly TemplateSubheading[] = [],
 	subheadingLevel = 6,
+	end?: DayKey,
 ): { text: string; block: EntryBlock } | null {
 	const entry = parseSchedule(text, day, rules).find((e) => e.line === line);
 	if (!entry) return null;
+	const until = end ?? addDays(to, diffDays(day, entry.end));
+	if (until < to) return null;
 	const { lines, breaks } = splitLines(text);
 	const { classes } = classify(lines);
-	let end = line + 1;
-	while (end < lines.length && classes[end]?.kind === 'text' && CONTINUATION_RE.test(lines[end] ?? '')) end++;
-	const taken = lines.splice(line, end - line);
-	breaks.splice(line, end - line);
+	let after = line + 1;
+	while (after < lines.length && classes[after]?.kind === 'text' && CONTINUATION_RE.test(lines[after] ?? '')) after++;
+	const taken = lines.splice(line, after - line);
+	breaks.splice(line, after - line);
 	// Taking the note's last lines leaves the line before them last, without a break.
 	if (line === lines.length) breaks[line - 1] = '';
 	if (!entry.onCalendar && templateSubheadingLevel(templateSubheadings, entry.kind, rules.hiddenSubheading) === null) {
 		dropEmptySubheading(lines, breaks, line, rules.hiddenSubheading, subheadingLevel);
 	}
-	taken[0] = withRange(taken[0] ?? '', to, addDays(to, diffDays(day, entry.end)));
+	// An entry keeping its days keeps its range as written.
+	if (to !== day || until !== entry.end) taken[0] = withRange(taken[0] ?? '', day, to, until);
 	return { text: joinLines(lines, breaks), block: { lines: taken, kind: entry.kind, onCalendar: entry.onCalendar } };
+}
+
+/**
+ * `text` with the entry on 0-based `line` of the note dated `day`, and its indented lines, moved
+ * into the first `# kind` section: an event stays an event and a to-do goes under that section's
+ * hidden sub-heading, made at `level` when it has none (`putEntry`). The old section loses a
+ * sub-heading the calendar wrote once its last to-do leaves, as a move does (`takeEntry`). The
+ * entry's line is not rewritten. Null when the line is not an entry.
+ */
+export function changeEntryKind(
+	text: string,
+	day: DayKey,
+	rules: ScheduleRules,
+	line: number,
+	kind: string,
+	templateSubheadings: readonly TemplateSubheading[],
+	subheadingLevel: number,
+	level: number,
+): string | null {
+	const taken = takeEntry(text, day, rules, line, day, templateSubheadings, subheadingLevel);
+	return taken && putEntry(taken.text, { ...taken.block, kind }, rules.hiddenSubheading, level);
+}
+
+/** How many of a note's `headings` (from the metadata cache) below H1 are named `name`, in any case. */
+export function countSubheadings(headings: readonly { level: number; heading: string }[], name: string): number {
+	return headings.filter((h) => h.level > 1 && sameSubheading(h.heading, name)).length;
 }
 
 /**
@@ -297,20 +328,31 @@ export function setEntryEnd(text: string, day: DayKey, rules: ScheduleRules, lin
 	if (!parseSchedule(text, day, rules).some((entry) => entry.line === line)) return null;
 	// Odd indexes hold the line breaks, so every other line keeps its own.
 	const parts = text.split(/(\r?\n)/);
-	parts[2 * line] = withRange(parts[2 * line] ?? '', day, end);
+	parts[2 * line] = withRange(parts[2 * line] ?? '', day, day, end);
 	return parts.join('');
 }
 
 /**
- * An entry's `line` with its range token rewritten for an entry from `start` to `end`. A token
- * just before trailing parentheses is rewritten in place.
+ * An entry's `line`, read on `day`, with its range token rewritten for an entry from `start` to
+ * `end`. A token just before trailing parentheses is rewritten in place. A `~` date that names no
+ * day, such as `~02-30` or `~30-40`, is part of the title (see `parseItem`) and stays: the new
+ * token, if any, goes after it.
  */
-function withRange(line: string, start: DayKey, end: DayKey): string {
+function withRange(line: string, day: DayKey, start: DayKey, end: DayKey): string {
 	const body = line.trimEnd();
-	const paren = RANGE_RE.test(body) ? null : PAREN_RE.exec(body);
-	const tail = paren && RANGE_RE.test(body.slice(0, paren.index)) ? paren[0] : '';
-	const head = body.slice(0, body.length - tail.length).replace(RANGE_RE, '');
-	return head + rangeToken(start, end) + tail + line.slice(body.length);
+	const token = (text: string) => {
+		const range = RANGE_RE.exec(text);
+		return range && namedEnd(range, day) !== null ? range : null;
+	};
+	const paren = token(body) ? null : PAREN_RE.exec(body);
+	const tail = paren && token(body.slice(0, paren.index)) ? paren[0] : '';
+	const rest = body.slice(0, body.length - tail.length);
+	const found = token(rest);
+	const head = found ? rest.slice(0, found.index) : rest;
+	// `~02-29` names no day from a start with no Feb 29 in the year ahead, but may from a new start:
+	// a one-day end written after it keeps it title text there.
+	const range = rangeToken(start, end) || (titleEnd(head + tail, start)?.end ? ` ~${end.slice(5)}` : '');
+	return head + range + tail + line.slice(body.length);
 }
 
 /**
@@ -365,7 +407,7 @@ export function sameName(a: string, b: string): boolean {
 }
 
 /** The hidden sub-heading matches in any case, ignoring spaces around the setting. */
-function sameSubheading(text: string, name: string): boolean {
+export function sameSubheading(text: string, name: string): boolean {
 	return text.normalize('NFC').toLowerCase() === name.trim().normalize('NFC').toLowerCase();
 }
 
@@ -451,15 +493,18 @@ function parseItem(content: string, day: DayKey): Omit<ParsedEntry, 'line' | 'ki
 	}
 
 	let end: DayKey = day;
+	// A `~…` date that names no day, such as `~02-30`, stays in the title, where it shows.
 	const range = RANGE_RE.exec(rest);
 	if (range) {
-		end = resolveEnd(range, day);
-		rest = rest.slice(0, range.index);
+		if (namedEnd(range, day) !== null) {
+			end = resolveEnd(range, day);
+			rest = rest.slice(0, range.index);
+		}
 	} else {
 		// `부산 출장 ~10-23 (회의)`: the range still counts and the parentheses stay in the title.
 		const paren = PAREN_RE.exec(rest);
 		const beforeParen = paren ? RANGE_RE.exec(rest.slice(0, paren.index)) : null;
-		if (paren && beforeParen) {
+		if (paren && beforeParen && namedEnd(beforeParen, day) !== null) {
 			end = resolveEnd(beforeParen, day);
 			rest = rest.slice(0, beforeParen.index) + paren[0];
 		}
@@ -469,18 +514,36 @@ function parseItem(content: string, day: DayKey): Omit<ParsedEntry, 'line' | 'ki
 	return title === '' ? null : { title, end, task };
 }
 
-/** The end date a `~…` token names, or `start` when it is invalid or before `start`. */
+/** The end date a `~…` token naming a day gives, or `start` when that day is before `start`. */
 function resolveEnd(match: RegExpExecArray, start: DayKey): DayKey {
-	const [, y, m, d, shortM, shortD] = match;
-	let end: DayKey | null;
-	if (y !== undefined) {
-		end = dayKey(Number(y), Number(m), Number(d));
-	} else {
-		const { year } = yearMonth(start);
-		end = dayKey(year, Number(shortM), Number(shortD));
-		if (end !== null && end < start) end = dayKey(year + 1, Number(shortM), Number(shortD));
-	}
+	const end = namedEnd(match, start);
 	return end !== null && end >= start ? end : start;
+}
+
+/**
+ * The date a `~…` token names, or null when it is no real date. `~MM-DD` is in `start`'s year, or
+ * the next when it comes before `start` in the year. The year is chosen before the day is checked:
+ * `~02-29` from a December is the next February's 29th, a day in a leap year.
+ */
+function namedEnd(match: RegExpExecArray, start: DayKey): DayKey | null {
+	const [, y, m, d, shortM = '', shortD = ''] = match;
+	if (y !== undefined) return dayKey(Number(y), Number(m), Number(d));
+	const { year } = yearMonth(start);
+	const before = `${shortM.padStart(2, '0')}-${shortD.padStart(2, '0')}` < start.slice(5);
+	return dayKey(before ? year + 1 : year, Number(shortM), Number(shortD));
+}
+
+/**
+ * The `~…` token at the end of `title`, for an entry starting on `start`, as its line will be read
+ * (see `parseItem`): the day it names, before one that is not after `start` is dropped, or null
+ * when it names none and stays title text; and whether its year is written out. Null when there
+ * is no token.
+ */
+export function titleEnd(title: string, start: DayKey): { end: DayKey | null; dated: boolean } | null {
+	const text = title.trim();
+	const paren = PAREN_RE.exec(text);
+	const range = RANGE_RE.exec(text) ?? (paren ? RANGE_RE.exec(text.slice(0, paren.index)) : null);
+	return range ? { end: namedEnd(range, start), dated: range[1] !== undefined } : null;
 }
 
 function dayKey(year: number, month: number, day: number): DayKey | null {

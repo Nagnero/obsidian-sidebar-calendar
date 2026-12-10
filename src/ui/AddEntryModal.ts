@@ -1,5 +1,9 @@
 import { App, Modal } from 'obsidian';
+import { titleEnd } from '../data/parseSchedule';
+import type { DayKey } from '../date/dayKey';
 import type { CalendarStrings } from '../i18n';
+import { FIRST_YEAR, inBounds, LAST_DAY, LAST_YEAR } from './durationDates';
+import { trapFocus } from './trapFocus';
 import { kindColorCss } from '../kindColor';
 import type { Kind } from '../settingsData';
 
@@ -10,7 +14,32 @@ import type { Kind } from '../settingsData';
  * the arrow keys on a row of buttons selects it, and a kind shows chosen in its own color, the one
  * its entry will have. A to-do is meant for one day, so a range of days can only be an event.
  * The placeholder and `hint` show what a title can say besides its name: a time, and a range.
+ * A title `refuse` has a word against, such as a range ending in a year typed wrong, is not added.
  */
+/**
+ * What the add dialog says against a title for an entry from `start` to `end`, or null. Only one
+ * day takes its end from a `~` date ending the title: a range dragged across has its own written
+ * after the title, which leaves the typed one title text. That end must be a day on the calendar
+ * (`~02-30` is none, and would only show in the title), within the dialogs' years, and not before
+ * the start: one with its year written out that comes before it is a year typed wrong, which would
+ * otherwise be read as no range at all and stay unseen in the note. A short `~MM-DD` before the
+ * start is the next year's, so it never comes before; past the dialogs' last year it is the entry
+ * that would end too late, as a number of days in Change dates would make it, not a year typed.
+ */
+export function refuseTitle(t: CalendarStrings, start: DayKey, end: DayKey): (title: string) => string | null {
+	return (title) => {
+		if (start !== end) return null;
+		const token = titleEnd(title, start);
+		if (token === null) return null;
+		const typed = token.end;
+		if (typed === null) return t.titleEndNoDay;
+		if (typed === start) return null;
+		const late = !token.dated && typed > LAST_DAY;
+		if (!inBounds(typed)) return late ? t.endsAfter(LAST_YEAR) : t.datesOutOfRange(FIRST_YEAR, LAST_YEAR);
+		return typed < start ? t.titleEndBeforeStart : null;
+	};
+}
+
 export class AddEntryModal extends Modal {
 	constructor(
 		app: App,
@@ -21,18 +50,25 @@ export class AddEntryModal extends Modal {
 		private kinds: readonly Kind[],
 		private kind: string,
 		private multiDay: boolean,
+		/** Why a title cannot be added as it stands, or null. */
+		private refuse: (title: string) => string | null,
 		private onSubmit: (title: string, kind: string, onCalendar: boolean) => void,
 	) {
 		super(app);
 	}
 
+	/** Lets the focus out again; see `trapFocus`. */
+	private releaseFocus = () => {};
+
 	onOpen(): void {
+		this.releaseFocus = trapFocus(this.modalEl);
 		this.setTitle(this.range);
 		const input = this.contentEl.createEl('input', {
 			type: 'text',
 			cls: 'sidebar-calendar__entry-input',
 			attr: { placeholder: this.t.titlePlaceholder },
 		});
+		const problem = this.contentEl.createDiv({ cls: 'sidebar-calendar__entry-problem', attr: { 'aria-live': 'polite' } });
 		if (this.hint) renderHint(this.contentEl.createDiv({ cls: 'sidebar-calendar__entry-hint' }), this.t.rangeHint(this.hint.token, this.hint.until), this.hint.token);
 		const kindIndex = Math.max(0, this.kinds.findIndex((k) => k.name === this.kind));
 		// With no kind remembered yet, or one that is gone, the first is the one shown as chosen.
@@ -57,7 +93,7 @@ export class AddEntryModal extends Modal {
 
 		const submit = () => {
 			const title = input.value.trim();
-			if (!title) return;
+			if (!title || this.refuse(title) !== null) return;
 			this.close();
 			this.onSubmit(title, this.kind, onCalendar);
 		};
@@ -71,7 +107,10 @@ export class AddEntryModal extends Modal {
 		const add = buttons.createEl('button', { cls: 'mod-cta', text: this.t.add });
 		add.addEventListener('click', submit);
 		const update = () => {
-			add.disabled = input.value.trim() === '';
+			const title = input.value.trim();
+			const refused = title === '' ? null : this.refuse(title);
+			problem.setText(refused ?? '');
+			add.disabled = title === '' || refused !== null;
 		};
 		input.addEventListener('input', update);
 		update();
@@ -79,6 +118,7 @@ export class AddEntryModal extends Modal {
 	}
 
 	onClose(): void {
+		this.releaseFocus();
 		this.contentEl.empty();
 	}
 }
@@ -109,7 +149,8 @@ let captions = 0;
 /**
  * A captioned row of buttons of which one is selected, by click or by the arrow keys on the row.
  * The one selected is marked by `aria-pressed`, in its own color when it has one; the dialog's
- * accent color is for its Add button alone.
+ * accent color is for its Add button alone. The row is one stop for the Tab key, on the button
+ * selected, so a category and a type are each a Tab and an arrow away from the title.
  */
 function buttonRow(parent: HTMLElement, label: string, specs: ButtonSpec[], initial: number, onSelect: (index: number) => void): void {
 	const id = `sidebar-calendar-caption-${++captions}`;
@@ -125,7 +166,10 @@ function buttonRow(parent: HTMLElement, label: string, specs: ButtonSpec[], init
 	});
 	const enabled = buttons.map((_, i) => i).filter((i) => !specs[i]?.disabled);
 	const select = (index: number) => {
-		buttons.forEach((button, i) => button.setAttr('aria-pressed', String(i === index)));
+		buttons.forEach((button, i) => {
+			button.setAttr('aria-pressed', String(i === index));
+			button.tabIndex = i === index ? 0 : -1;
+		});
 	};
 	select(initial);
 	buttons.forEach((button, i) => {
