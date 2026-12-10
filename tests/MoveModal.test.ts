@@ -130,6 +130,35 @@ test('one date typed is read out once, after the typing pauses, as the preview t
 	}
 });
 
+test('a second after a date typed or a refusal is read out, the unseen line is empty again, so the dialog holds the preview once', () => {
+	// g6-final re-check 6 AX-dup: kept in the unseen line, the preview was read twice by a screen reader reading the dialog through.
+	mock.timers.enable({ apis: ['setTimeout'] });
+	try {
+		const { content, date, preview } = dialog('ko');
+		const field = chromeDateField(date);
+		const heard = liveRegions(content);
+		const copies = () => content.querySelectorAll().filter((el) => el.text === preview.text).length;
+		for (const typed of ['20250203', '19']) {
+			field.click(YEAR);
+			field.type(typed);
+			mock.timers.tick(700);
+			heard.check();
+			assert.equal(heard.said.at(-1), preview.text, typed);
+			assert.equal(copies(), 2, `${typed}, while it is read out`);
+			mock.timers.tick(1000);
+			heard.check();
+			assert.equal(copies(), 1, typed);
+		}
+		// A digit that leaves the refusal as it was reads nothing out again, though the line is empty.
+		field.type('7');
+		mock.timers.tick(2000);
+		heard.check();
+		assert.deepEqual([heard.said.length, copies()], [2, 1]);
+	} finally {
+		mock.timers.reset();
+	}
+});
+
 test('nothing is read out after the dialog closes by Enter before the typing paused, nor on open', () => {
 	mock.timers.enable({ apis: ['setTimeout'] });
 	try {

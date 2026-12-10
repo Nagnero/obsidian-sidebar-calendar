@@ -184,6 +184,28 @@ test('one date typed into Starts is read out once, after the typing pauses, as t
 	}
 });
 
+test('a second after a date typed is read out, the unseen line is empty again, so the dialog holds the preview and the line under it once', () => {
+	// g6-final re-check 6 AX-dup: kept in the unseen line, both were read twice by a screen reader reading the dialog through.
+	mock.timers.enable({ apis: ['setTimeout'] });
+	try {
+		const { content, starts, preview, note } = dialog('ko');
+		const field = chromeDateField(starts);
+		const heard = liveRegions(content);
+		const copies = (text: string) => content.querySelectorAll().filter((el) => el.text === text).length;
+		field.click(YEAR);
+		field.type('20250203');
+		mock.timers.tick(700);
+		heard.check();
+		assert.deepEqual(heard.said, [`${preview.text}\n${note.text}`]);
+		assert.deepEqual([copies(preview.text), copies(note.text)], [2, 2], 'while it is read out');
+		mock.timers.tick(1000);
+		heard.check();
+		assert.deepEqual([copies(preview.text), copies(note.text), heard.said.length], [1, 1, 1]);
+	} finally {
+		mock.timers.reset();
+	}
+});
+
 test('a refusal that stays is read out once the typing pauses; a click on + too; the same words twice in a row are read once', () => {
 	mock.timers.enable({ apis: ['setTimeout'] });
 	try {
