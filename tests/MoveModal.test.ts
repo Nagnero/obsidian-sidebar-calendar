@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import type { App } from 'obsidian';
+import { chromeDateField, YEAR } from './helpers/chromeDateField';
+import { liveRegions } from './helpers/liveRegions';
 import type * as Mock from './helpers/obsidian-mock';
 
 // `obsidian` exists only inside the app; map it to the test double before loading the code under test.
@@ -26,7 +28,7 @@ function dialog(lang: 'en' | 'ko' = 'en', entry = { title: 'Trip', start: '2026-
 		fire('input');
 	};
 	const enter = () => fire('keydown', { key: 'Enter' });
-	return { date, preview, button, type, enter, moved };
+	return { content: (modal as unknown as Mock.Modal).contentEl, date, preview, button, type, enter, moved };
 }
 
 test('the date starts its picker at 1970 and takes a four-digit year at most, so a year never runs into the month', () => {
@@ -82,8 +84,69 @@ test('a start in another year than the entry\'s shows its year in the preview, e
 	assert.ok(preview.text.includes(String(year + 1)), preview.text);
 });
 
-test('the preview is read out as it changes, politely', () => {
-	// g6-final re-check 4 A1.
-	const { preview } = dialog();
-	assert.equal(preview.attrs['aria-live'], 'polite');
+test('one unseen line is read out, politely and whole; the preview is not read out itself', () => {
+	// g6-final re-check 5 A1-noise: the preview was live, and spoke on almost every digit.
+	const { content, preview } = dialog();
+	const live = liveRegions(content).regions();
+	assert.equal(live.length, 1);
+	assert.deepEqual([live[0]?.cls, live[0]?.attrs['aria-live'], live[0]?.attrs['aria-atomic']], ['sidebar-calendar__sr-only', 'polite', 'true']);
+	assert.equal(preview.attrs['aria-live'], undefined);
+});
+
+test('one date typed is read out once, after the typing pauses, as the preview then shows it; a refusal that stays too', () => {
+	// g6-final re-check 5 A1-noise.
+	mock.timers.enable({ apis: ['setTimeout'] });
+	try {
+		const { content, date, preview } = dialog('ko');
+		const field = chromeDateField(date);
+		const heard = liveRegions(content);
+		field.click(YEAR);
+		const shown: string[] = [];
+		for (const digit of '20250203') {
+			field.type(digit);
+			shown.push(preview.text);
+			heard.check();
+			mock.timers.tick(200);
+			heard.check();
+		}
+		assert.ok(new Set(shown).size >= 4, 'the preview still shows each step at once');
+		assert.ok(preview.text.startsWith('2025년 2월 3일 (월) – '), preview.text);
+		assert.deepEqual(heard.said, [], 'nothing while typing goes on');
+		mock.timers.tick(500);
+		heard.check();
+		assert.deepEqual(heard.said, [preview.text]);
+		field.click(YEAR);
+		field.type('19');
+		heard.check();
+		assert.equal(heard.said.length, 1);
+		mock.timers.tick(700);
+		heard.check();
+		assert.deepEqual(heard.said.slice(1), ['날짜는 1970년부터 2099년까지만 쓸 수 있습니다. 연도를 확인하세요.']);
+		mock.timers.tick(5000);
+		heard.check();
+		assert.equal(heard.said.length, 2);
+	} finally {
+		mock.timers.reset();
+	}
+});
+
+test('nothing is read out after the dialog closes by Enter before the typing paused, nor on open', () => {
+	mock.timers.enable({ apis: ['setTimeout'] });
+	try {
+		const { content, date, enter, moved } = dialog();
+		const field = chromeDateField(date);
+		const heard = liveRegions(content);
+		mock.timers.tick(5000);
+		heard.check();
+		assert.deepEqual(heard.said, [], 'on open');
+		field.click(YEAR);
+		field.type('2027');
+		enter();
+		assert.deepEqual(moved, ['2027-12-20']);
+		mock.timers.tick(5000);
+		heard.check();
+		assert.deepEqual(heard.said, []);
+	} finally {
+		mock.timers.reset();
+	}
 });

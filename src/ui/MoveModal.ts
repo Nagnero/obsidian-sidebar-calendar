@@ -1,6 +1,7 @@
 import { App, Modal } from 'obsidian';
 import { addDays, DayKey, diffDays, parseDayKey, todayKey } from '../date/dayKey';
 import type { CalendarStrings } from '../i18n';
+import { announcer } from './announcer';
 import { trapFocus } from './trapFocus';
 import type { EntryRange } from './DurationModal';
 import { formatRange } from '../date/formatDay';
@@ -26,6 +27,8 @@ export class MoveModal extends Modal {
 
 	/** Lets the focus out again; see `trapFocus`. */
 	private releaseFocus = () => {};
+	/** Drops a reading out that waits, so none comes after the dialog; see `announcer`. */
+	private hush = () => {};
 
 	onOpen(): void {
 		this.releaseFocus = trapFocus(this.modalEl);
@@ -38,8 +41,10 @@ export class MoveModal extends Modal {
 		row.createSpan({ cls: 'sidebar-calendar__duration-label', text: t.starts });
 		const date = row.createEl('input', { type: 'date', cls: 'sidebar-calendar__duration-date', attr: { min: FIRST_DAY, max: DATE_FIELD_MAX } });
 		date.value = entry.start;
-		// Read out as it changes: the dates are what Enter writes, and a year typed wrong shows only here.
-		const preview = contentEl.createDiv({ cls: 'sidebar-calendar__duration-preview', attr: { 'aria-live': 'polite' } });
+		const preview = contentEl.createDiv({ cls: 'sidebar-calendar__duration-preview' });
+		// Read out once typing pauses: the dates are what Enter writes, and a year typed wrong shows only here.
+		const live = announcer(contentEl);
+		this.hush = live.stop;
 		const buttons = contentEl.createDiv({ cls: 'modal-button-container' });
 		buttons.createEl('button', { text: t.cancel }).addEventListener('click', () => this.close());
 		const move = buttons.createEl('button', { cls: 'mod-cta', text: t.move });
@@ -48,12 +53,13 @@ export class MoveModal extends Modal {
 			const typed = parseDayKey(date.value);
 			start = inBounds(typed) && inBounds(addDays(typed, length)) ? typed : null;
 			move.disabled = start === null;
-			preview.setText(
+			const shown =
 				typed === null ? t.chooseDate
 				: !inBounds(typed) ? t.datesOutOfRange(FIRST_YEAR, LAST_YEAR)
 				: start === null ? t.endsAfter(LAST_YEAR)
-				: formatRange(start, addDays(start, length), this.locale, todayKey(), entry),
-			);
+				: formatRange(start, addDays(start, length), this.locale, todayKey(), entry);
+			preview.setText(shown);
+			live.say([shown]);
 		};
 		const submit = () => {
 			if (start === null) return;
@@ -69,10 +75,13 @@ export class MoveModal extends Modal {
 		});
 		move.addEventListener('click', submit);
 		update();
+		// Only a change is read out: on open a screen reader reads the title and the field with the focus.
+		live.stop();
 		date.focus();
 	}
 
 	onClose(): void {
+		this.hush();
 		this.releaseFocus();
 		this.contentEl.empty();
 	}

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
-import { afterEach, test } from 'node:test';
+import { afterEach, mock, test } from 'node:test';
 import type { App } from 'obsidian';
+import { chromeDateField, YEAR } from './helpers/chromeDateField';
+import { liveRegions } from './helpers/liveRegions';
 import type * as Mock from './helpers/obsidian-mock';
 
 // `obsidian` exists only inside the app; map it to the test double before loading the code under test.
@@ -57,15 +59,19 @@ function dialog(lang: 'en' | 'ko' = 'en', entry = { title: 'Family dinner', star
 		days: find((el) => el.type === 'number'),
 		ends: find((el) => el.cls.includes('duration-end')),
 		preview: find((el) => el.cls === 'sidebar-calendar__duration-preview'),
+		note: find((el) => el.cls === 'sidebar-calendar__duration-note'),
+		plus: find((el) => el.attrs['aria-label'] === CALENDAR_STRINGS[lang].oneDayLonger),
+		cancel: find((el) => el.text === CALENDAR_STRINGS[lang].cancel),
 		apply: find((el) => el.cls === 'mod-cta'),
 	};
+	const content = (modal as unknown as Mock.Modal).contentEl;
 	/** Types `value` into `field`, as a date picker or the keyboard leaves it. */
 	const type = (field: Mock.FakeElement, value: string) => {
 		field.value = value;
 		fire(field, 'input');
 	};
 	const enter = (field: Mock.FakeElement) => fire(field, 'keydown', { key: 'Enter' });
-	return { ...fields, type, enter, applied };
+	return { ...fields, content, fire, type, enter, applied };
 }
 
 test('both date fields start their picker at 1970, and take a four-digit year at most, so a year never runs into the month', () => {
@@ -138,12 +144,94 @@ test('a start or end in another year than the entry\'s shows its year in the pre
 	assert.ok(preview.text.endsWith(`, ${year}`), preview.text);
 });
 
-test('the preview and the line on the note it moves to are read out as they change, politely', () => {
-	// g6-final re-check 4 A1: the preview, the one place a year typed wrong shows before Enter, was plain text.
-	const { preview, starts, type } = dialog();
-	assert.equal(preview.attrs['aria-live'], 'polite');
-	type(starts, '2026-12-18');
-	const note = (preview.parent?.children ?? []).find((el) => el.cls === 'sidebar-calendar__duration-note');
-	assert.equal(note?.attrs['aria-live'], 'polite');
-	assert.notEqual(note?.text, '');
+test('one unseen line is read out, politely and whole; the preview and the line under it are not read out themselves', () => {
+	// g6-final re-check 5 A1-noise: both were live, and spoke on almost every digit.
+	const { content, preview, note } = dialog();
+	const live = liveRegions(content).regions();
+	assert.equal(live.length, 1);
+	assert.deepEqual([live[0]?.cls, live[0]?.attrs['aria-live'], live[0]?.attrs['aria-atomic']], ['sidebar-calendar__sr-only', 'polite', 'true']);
+	assert.deepEqual([preview.attrs['aria-live'], note.attrs['aria-live']], [undefined, undefined]);
+});
+
+test('one date typed into Starts is read out once, after the typing pauses, as the preview and the line under it then show it', () => {
+	// g6-final re-check 5 A1-noise: "2025", "02", "03" after a click on the year queued 9 sentences, 7 about dates only passed through.
+	mock.timers.enable({ apis: ['setTimeout'] });
+	try {
+		const { content, starts, preview, note } = dialog('ko');
+		const field = chromeDateField(starts);
+		const heard = liveRegions(content);
+		field.click(YEAR);
+		const shown: string[] = [];
+		for (const digit of '20250203') {
+			field.type(digit);
+			shown.push(preview.text);
+			heard.check();
+			mock.timers.tick(200);
+			heard.check();
+		}
+		assert.ok(new Set(shown).size >= 4, 'the preview still shows each step at once');
+		assert.ok(preview.text.startsWith('2025년 2월 3일 (월) – '), preview.text);
+		assert.deepEqual(heard.said, [], 'nothing while typing goes on');
+		mock.timers.tick(500);
+		heard.check();
+		assert.deepEqual(heard.said, [`${preview.text}\n${note.text}`]);
+		assert.ok(note.text.includes('2025년 2월 3일 (월)'), note.text);
+		mock.timers.tick(5000);
+		heard.check();
+		assert.equal(heard.said.length, 1);
+	} finally {
+		mock.timers.reset();
+	}
+});
+
+test('a refusal that stays is read out once the typing pauses; a click on + too; the same words twice in a row are read once', () => {
+	mock.timers.enable({ apis: ['setTimeout'] });
+	try {
+		const { content, starts, plus, preview, note, fire } = dialog();
+		const field = chromeDateField(starts);
+		const heard = liveRegions(content);
+		field.click(YEAR);
+		field.type('19');
+		heard.check();
+		assert.deepEqual([preview.text, heard.said], ['Dates go from 1970 to 2099. Check the year.', []]);
+		mock.timers.tick(700);
+		heard.check();
+		assert.deepEqual(heard.said, ['Dates go from 1970 to 2099. Check the year.']);
+		field.type('7');
+		mock.timers.tick(700);
+		heard.check();
+		assert.equal(heard.said.length, 1, '0197 is refused the same way');
+		field.type('5');
+		fire(plus, 'click');
+		mock.timers.tick(700);
+		heard.check();
+		assert.deepEqual(heard.said.slice(1), [`${preview.text}\n${note.text}`]);
+		assert.ok(preview.text.startsWith('Sat, Dec 20, 1975 – '), preview.text);
+	} finally {
+		mock.timers.reset();
+	}
+});
+
+test('nothing is read out after the dialog closes, by Enter or Cancel, before the typing paused, nor on open', () => {
+	mock.timers.enable({ apis: ['setTimeout'] });
+	try {
+		for (const close of ['Enter', 'Cancel'] as const) {
+			const { content, ends, cancel, fire, enter, applied } = dialog();
+			const field = chromeDateField(ends);
+			const heard = liveRegions(content);
+			mock.timers.tick(5000);
+			heard.check();
+			assert.deepEqual(heard.said, [], 'on open');
+			field.click(YEAR);
+			field.type('2027');
+			if (close === 'Enter') enter(ends);
+			else fire(cancel, 'click');
+			assert.deepEqual(applied, close === 'Enter' ? ['2026-12-20..2027-12-20'] : [], close);
+			mock.timers.tick(5000);
+			heard.check();
+			assert.deepEqual(heard.said, [], close);
+		}
+	} finally {
+		mock.timers.reset();
+	}
 });

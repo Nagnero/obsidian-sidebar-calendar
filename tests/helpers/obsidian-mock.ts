@@ -118,6 +118,10 @@ export class FakeElement {
 	createSpan(opts?: ElementOptions): FakeElement {
 		return this.createEl('span', opts);
 	}
+	/** The window the element is in, whose timers are the test's own, so `mock.timers` drives them. */
+	get win() {
+		return { setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms), clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id) };
+	}
 	setText(text: string): void {
 		this.text = text;
 	}

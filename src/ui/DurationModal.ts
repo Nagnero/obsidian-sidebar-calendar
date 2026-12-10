@@ -1,6 +1,7 @@
 import { App, Modal, Platform } from 'obsidian';
 import { DayKey, diffDays, parseDayKey, todayKey } from '../date/dayKey';
 import type { CalendarStrings } from '../i18n';
+import { announcer } from './announcer';
 import { trapFocus } from './trapFocus';
 import type { CalendarEvent } from '../types';
 import { formatRange } from '../date/formatDay';
@@ -35,6 +36,8 @@ export class DurationModal extends Modal {
 
 	/** Lets the focus out again; see `trapFocus`. */
 	private releaseFocus = () => {};
+	/** Drops a reading out that waits, so none comes after the dialog; see `announcer`. */
+	private hush = () => {};
 
 	onOpen(): void {
 		this.releaseFocus = trapFocus(this.modalEl);
@@ -75,9 +78,11 @@ export class DurationModal extends Modal {
 			attr: { min: FIRST_DAY, max: DATE_FIELD_MAX },
 		});
 
-		// Read out as they change: the dates are what Enter writes, and a year typed wrong shows only here.
-		const preview = contentEl.createDiv({ cls: 'sidebar-calendar__duration-preview', attr: { 'aria-live': 'polite' } });
-		const moves = contentEl.createDiv({ cls: 'sidebar-calendar__duration-note', attr: { 'aria-live': 'polite' } });
+		const preview = contentEl.createDiv({ cls: 'sidebar-calendar__duration-preview' });
+		const moves = contentEl.createDiv({ cls: 'sidebar-calendar__duration-note' });
+		// Both read out once typing pauses: the dates are what Enter writes, and a year typed wrong shows only here.
+		const live = announcer(contentEl);
+		this.hush = live.stop;
 		const buttons = contentEl.createDiv({ cls: 'modal-button-container' });
 		buttons.createEl('button', { text: t.cancel }).addEventListener('click', () => this.close());
 		const apply = buttons.createEl('button', { cls: 'mod-cta', text: t.apply });
@@ -104,15 +109,17 @@ export class DurationModal extends Modal {
 				chip.disabled = from === null;
 				chip.setAttr('aria-pressed', String(preset === days));
 			}
-			preview.setText(
+			const shown =
 				start === null ? t.chooseDate
 				: !inBounds(start) ? t.datesOutOfRange(FIRST_YEAR, LAST_YEAR)
 				: end === null ? (endTyped ? t.chooseDate : t.invalidDuration)
 				: !inBounds(end) ? (pushedPast ? t.endsAfter(LAST_YEAR) : t.datesOutOfRange(FIRST_YEAR, LAST_YEAR))
 				: days === null ? t.invalidDuration
-				: formatRange(start, end, this.locale, todayKey(), entry),
-			);
-			moves.setText(start !== null && days !== null && start !== entry.start ? t.startMoves(formatRange(start, start, this.locale, todayKey(), entry)) : '');
+				: formatRange(start, end, this.locale, todayKey(), entry);
+			const moving = start !== null && days !== null && start !== entry.start ? t.startMoves(formatRange(start, start, this.locale, todayKey(), entry)) : '';
+			preview.setText(shown);
+			moves.setText(moving);
+			live.say([shown, moving]);
 		};
 		/** The number of days now plus `by`, when the dates are a range and that is at least one day. */
 		const step = (by: number) => {
@@ -145,6 +152,8 @@ export class DurationModal extends Modal {
 		}
 
 		edit({ start: entry.start });
+		// Only a change is read out: on open a screen reader reads the title and the field with the focus.
+		live.stop();
 		// Obsidian focuses a dialog's first control once `onOpen` returns, here the start date, where
 		// typed digits would change the year; the number of days stays the field typed in first. On a
 		// phone or tablet a focused field would raise the keyboard over the dialog before it is read,
@@ -162,6 +171,7 @@ export class DurationModal extends Modal {
 	}
 
 	onClose(): void {
+		this.hush();
 		this.releaseFocus();
 		this.contentEl.empty();
 	}
