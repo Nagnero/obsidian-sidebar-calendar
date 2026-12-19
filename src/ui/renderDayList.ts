@@ -18,6 +18,8 @@ export interface DayListModel {
 	overdue: readonly CalendarEvent[];
 	/** How many more overdue to-dos there are than `overdue` lists. */
 	moreOverdue: number;
+	/** The entry deleted last, with its Undo, shown under the day's name until it is undone or dismissed; null for none. */
+	deleted: string | null;
 	/** Whether entries are added by a long press, rather than by a double-click or a drag. */
 	touch: boolean;
 	strings: DayListStrings;
@@ -39,6 +41,8 @@ export interface DayListHandlers {
 	onStartMove: (event: CalendarEvent, evt: PointerEvent, onMenu: (evt: MouseEvent) => void) => void;
 	onMoveToToday: (event: CalendarEvent) => void;
 	onShowAllOverdue: () => void;
+	onUndoDelete: () => void;
+	onDismissDeleted: () => void;
 	onSort: (sort: ListSort) => void;
 	onShowDone: (showDone: boolean) => void;
 }
@@ -80,6 +84,17 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 		if (evt.detail === 0) menu.showAtPosition(below(sortButton));
 		else menu.showAtMouseEvent(evt);
 	});
+
+	// A row in the list rather than a notice, which on a phone would cover the calendar's header.
+	if (model.deleted !== null) {
+		const row = list.createDiv({ cls: 'sidebar-calendar__day-list-undo', attr: { role: 'status' } });
+		row.createSpan({ cls: 'sidebar-calendar__day-list-undo-text', text: model.deleted });
+		const undo = row.createEl('button', { cls: 'sidebar-calendar__day-list-undo-button', text: model.strings.undo, attr: { 'data-focus': 'list:undo' } });
+		undo.addEventListener('click', handlers.onUndoDelete);
+		const dismiss = row.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': model.strings.dismiss, 'data-focus': 'list:dismiss' } });
+		setIcon(dismiss, 'x');
+		dismiss.addEventListener('click', handlers.onDismissDeleted);
+	}
 
 	// A day with nothing to list says how to add to it, the one place a gesture can be taught.
 	if (model.events.length === 0) {

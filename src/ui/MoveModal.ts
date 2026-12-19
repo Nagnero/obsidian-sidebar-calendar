@@ -10,7 +10,7 @@ import { FIRST_DAY, FIRST_YEAR, inBounds, LAST_YEAR } from './durationDates';
 
 /**
  * Asks which day an entry should start on, previewing its new range at the same length. Move or
- * Enter moves it; Cancel or Escape closes. The same start moves nothing, and neither does one that
+ * Enter moves it (or, as a `copy`, copies it); Cancel or Escape closes. The same start moves nothing (a copy there adds a second line), and neither does one that
  * puts the entry out of bounds (see `inBounds`), however it was typed. Typing in the date changes
  * nothing but the dialog; only Move or Enter does.
  */
@@ -21,6 +21,8 @@ export class MoveModal extends Modal {
 		private t: CalendarStrings,
 		private locale: string,
 		private onSubmit: (start: DayKey) => void,
+		/** A copy: the button says so, and the entry's own day is allowed, since the original stays. */
+		private copy = false,
 	) {
 		super(app);
 	}
@@ -47,7 +49,7 @@ export class MoveModal extends Modal {
 		this.hush = live.stop;
 		const buttons = contentEl.createDiv({ cls: 'modal-button-container' });
 		buttons.createEl('button', { text: t.cancel }).addEventListener('click', () => this.close());
-		const move = buttons.createEl('button', { cls: 'mod-cta', text: t.move });
+		const move = buttons.createEl('button', { cls: 'mod-cta', text: this.copy ? t.copy : t.move });
 
 		const update = () => {
 			const typed = parseDayKey(date.value);
@@ -64,7 +66,7 @@ export class MoveModal extends Modal {
 		const submit = () => {
 			if (start === null) return;
 			this.close();
-			if (start !== entry.start) this.onSubmit(start);
+			if (this.copy || start !== entry.start) this.onSubmit(start);
 		};
 		date.addEventListener('input', update);
 		startYearsOver(date);

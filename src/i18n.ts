@@ -248,6 +248,10 @@ export interface DayListStrings {
 	/** The button beside the day's name: its daily note, opened, or made when it has none. */
 	openNote: string;
 	createNote: string;
+	/** The row that says what was deleted, with its Undo and dismiss buttons. */
+	deleted: (title: string) => string;
+	undo: string;
+	dismiss: string;
 }
 
 export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
@@ -266,6 +270,9 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		showCompleted: 'Show completed',
 		openNote: 'Open note',
 		createNote: 'Create note',
+		deleted: (title) => `Deleted "${title}"`,
+		undo: 'Undo',
+		dismiss: 'Dismiss',
 	},
 	ko: {
 		events: '일정',
@@ -282,6 +289,9 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		showCompleted: '끝낸 항목 표시',
 		openNote: '노트 열기',
 		createNote: '노트 만들기',
+		deleted: (title) => `"${title}" 항목을 지웠습니다`,
+		undo: '되돌리기',
+		dismiss: '닫기',
 	},
 };
 
@@ -357,6 +367,21 @@ export interface CalendarStrings {
 	/** The entry menu's item that turns an event into a to-do, and a to-do into an event. */
 	makeTodo: string;
 	makeEvent: string;
+	/** The entry menu's other items: edit the title, copy to another day, delete. */
+	editTitle: string;
+	copyToDate: string;
+	deleteEntry: string;
+	/** The edit-title dialog: its heading, its Save button, and why a title is refused. */
+	editTitleHeading: string;
+	save: string;
+	titleEmpty: string;
+	titleReadsDifferently: string;
+	/** The copy dialog's button. */
+	copy: string;
+	/** The delete dialog: its heading, what it asks naming the entry and its days, and its button. */
+	deleteHeading: string;
+	deleteMessage: (title: string, range: string) => string;
+	delete: string;
 	/** The prompt of the list of categories an entry can be moved to. */
 	chooseCategory: string;
 	titlePlaceholder: string;
@@ -416,6 +441,17 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		changeCategory: 'Change category…',
 		makeTodo: 'Make it a to-do',
 		makeEvent: 'Make it an event',
+		editTitle: 'Edit title…',
+		copyToDate: 'Copy to date…',
+		deleteEntry: 'Delete…',
+		editTitleHeading: 'Edit title',
+		save: 'Save',
+		titleEmpty: 'Write a title.',
+		titleReadsDifferently: 'Written like this, the line would be read with other dates or another checkbox. Take the ~ date or [x] out of the title.',
+		copy: 'Copy',
+		deleteHeading: 'Delete entry',
+		deleteMessage: (title, range) => `Delete "${title}" (${range})? Its line and the lines indented under it are removed from the note. The note and its headings stay.`,
+		delete: 'Delete',
 		chooseCategory: 'Move to which category?',
 		titlePlaceholder: 'Title, e.g. 10:00 Standup',
 		rangeHint: (token, until) => `End the title with ${token} to make it last until ${until}.`,
@@ -465,6 +501,17 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		changeCategory: '분류 바꾸기…',
 		makeTodo: '할 일로 바꾸기',
 		makeEvent: '일정으로 바꾸기',
+		editTitle: '제목 고치기…',
+		copyToDate: '다른 날짜로 복사…',
+		deleteEntry: '지우기…',
+		editTitleHeading: '제목 고치기',
+		save: '저장',
+		titleEmpty: '제목을 입력하세요.',
+		titleReadsDifferently: '이렇게 쓰면 줄이 다른 날짜나 다른 체크박스로 읽힙니다. 제목에서 ~ 날짜나 [x]를 빼세요.',
+		copy: '복사',
+		deleteHeading: '항목 지우기',
+		deleteMessage: (title, range) => `"${title}" 항목(${range})을 지울까요? 노트에서 그 줄과 아래에 들여쓴 줄이 지워집니다. 노트와 제목은 그대로 남습니다.`,
+		delete: '지우기',
 		chooseCategory: '어느 분류로 옮길까요?',
 		titlePlaceholder: '제목 (예: 10:00 회의)',
 		rangeHint: (token, until) => `제목 끝에 ${token}처럼 적으면 ${until}까지 이어지는 일정이 됩니다.`,
@@ -515,6 +562,15 @@ export interface MessageStrings {
 	/** An event made a to-do, or a to-do an event, in the same category. */
 	madeTodo: (title: string) => string;
 	madeEvent: (title: string) => string;
+	couldNotDelete: (title: string) => string;
+	couldNotCopy: (title: string) => string;
+	couldNotRestore: (title: string) => string;
+	/** A deletion that cannot be undone because the note changed around the entry. */
+	cannotUndo: (title: string) => string;
+	/** An entry copied; `range` is the days of the copy. */
+	copied: (title: string, range: string) => string;
+	/** The notice after a delete from a note's own menu, with its Undo button. */
+	undo: string;
 	couldNotCreateNote: (day: string) => string;
 	coreOffOpen: string;
 	coreOffMove: string;
@@ -560,6 +616,12 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		kindChanged: (title, kind) => `Moved "${title}" to # ${kind}.`,
 		madeTodo: (title) => `"${title}" is now a to-do.`,
 		madeEvent: (title) => `"${title}" is now an event.`,
+		couldNotDelete: (title) => `Could not delete "${title}"`,
+		couldNotCopy: (title) => `Could not copy "${title}"`,
+		couldNotRestore: (title) => `Could not undo the deletion of "${title}"`,
+		cannotUndo: (title) => `"${title}" was not put back: the note changed around it since. Nothing was written.`,
+		copied: (title, range) => `Copied "${title}" to ${range}.`,
+		undo: 'Undo',
 		couldNotCreateNote: (day) => `Could not create the note for ${day}`,
 		coreOffOpen: 'Turn on the core Daily notes plugin to open daily notes.',
 		coreOffMove: 'Turn on the core Daily notes plugin to move entries.',
@@ -610,6 +672,12 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		kindChanged: (title, kind) => `"${title}" 항목을 # ${kind} 분류에 옮겼습니다.`,
 		madeTodo: (title) => `"${title}" 항목을 할 일로 바꿨습니다.`,
 		madeEvent: (title) => `"${title}" 항목을 일정으로 바꿨습니다.`,
+		couldNotDelete: (title) => `"${title}" 항목을 지우지 못했습니다`,
+		couldNotCopy: (title) => `"${title}" 항목을 복사하지 못했습니다`,
+		couldNotRestore: (title) => `"${title}" 항목을 되돌리지 못했습니다`,
+		cannotUndo: (title) => `그 사이 노트가 바뀌어 "${title}" 항목을 되돌리지 않았습니다. 아무것도 쓰지 않았습니다.`,
+		copied: (title, range) => `"${title}" 항목을 ${range}에 복사했습니다.`,
+		undo: '되돌리기',
 		couldNotCreateNote: (day) => `${day} 노트를 만들지 못했습니다`,
 		coreOffOpen: "일일 노트를 열려면 코어 플러그인 '일일 노트'를 켜세요.",
 		coreOffMove: "일정을 옮기려면 코어 플러그인 '일일 노트'를 켜세요.",

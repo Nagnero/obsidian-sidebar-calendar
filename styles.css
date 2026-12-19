@@ -604,6 +604,34 @@ body.sidebar-calendar-is-moving * {
 	text-wrap: pretty;
 }
 
+/* What was deleted last, with its Undo: a row of the list, so it never covers the header. */
+.sidebar-calendar__day-list-undo {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-4-1) var(--size-4-2);
+	font-size: var(--font-ui-small);
+	line-height: var(--line-height-tight);
+	color: var(--text-muted);
+	background: var(--background-modifier-hover);
+	border-radius: var(--radius-s);
+}
+
+.sidebar-calendar__day-list-undo-text {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.sidebar-calendar__day-list-undo-button {
+	flex: none;
+}
+
+.sidebar-calendar__delete-message {
+	margin: 0 0 var(--size-4-2);
+	overflow-wrap: anywhere;
+}
+
 /* "Show N more" under the overdue to-dos: a row of its own, its text in line with the titles. */
 .sidebar-calendar__day-list-more {
 	display: flex;

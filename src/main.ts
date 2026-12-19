@@ -4,18 +4,20 @@ import { VIEW_TYPE_SIDEBAR_CALENDAR } from './constants';
 import { sanitizeSettings, SidebarCalendarSettings, SidebarCalendarSettingTab } from './settings';
 import { activeKinds, confirmFormat, Kind, kindsTemplate, previousFormat, reconcileKinds } from './settingsData';
 import { addDays, DayKey, diffDays, todayKey } from './date/dayKey';
-import { CALENDAR_STRINGS, CalendarStrings, dateLocale, defaultSettingsLanguage, errorText, MESSAGE_STRINGS, MessageStrings } from './i18n';
+import { CALENDAR_STRINGS, CalendarStrings, DAY_LIST_STRINGS, dateLocale, defaultSettingsLanguage, errorText, MESSAGE_STRINGS, MessageStrings } from './i18n';
 import { DailyNotes, TemplateHeadings } from './data/DailyNotes';
 import { assertEditable, createEditQueue } from './data/editQueue';
 import { EventStore } from './data/EventStore';
 import { noteText, openEditor, rewriteLine, rewriteNote } from './data/noteWrites';
-import { appendScheduleLine, changeEntryKind, convertEntry, countSubheadings, NewEntry, parseSchedule, putEntry, rangeToken, ScheduleRules, setEntryEnd, setEntryTask, takeEntry, templateSubheadingLevel } from './data/parseSchedule';
+import { appendScheduleLine, changeEntryKind, convertEntry, copyEntry, countSubheadings, DeletedEntry, deleteEntry, NewEntry, parseSchedule, putEntry, rangeToken, restoreEntry, retitleEntry, retitleLine, ScheduleRules, setEntryEnd, setEntryTask, takeEntry, templateSubheadingLevel } from './data/parseSchedule';
 import type { CalendarEvent } from './types';
 import { AddEntryModal, refuseTitle } from './ui/AddEntryModal';
 import { appLocale, CalendarView } from './ui/CalendarView';
+import { DeleteModal } from './ui/DeleteModal';
 import { DurationModal } from './ui/DurationModal';
 import { KindModal } from './ui/KindModal';
 import { MoveModal } from './ui/MoveModal';
+import { TitleModal } from './ui/TitleModal';
 import { formatRange } from './date/formatDay';
 import { firstRunOpens, OPENED_KEY, openFirstTime } from './deviceState';
 import { confirmedOnScreen } from './notices';
@@ -32,7 +34,16 @@ export interface EditOrigin {
 	stays?: boolean;
 }
 
+/** The entry deleted last: what its note had, so `undoDelete` can put it back. */
+export interface DeletedRecord {
+	path: string;
+	title: string;
+	lines: DeletedEntry;
+}
+
 export default class SidebarCalendarPlugin extends Plugin {
+	/** Shown in the calendars' day lists with an Undo, until it is undone, dismissed or replaced. */
+	deleted: DeletedRecord | null = null;
 	settings!: SidebarCalendarSettings;
 	eventStore!: EventStore;
 	dailyNotes!: DailyNotes;
@@ -398,6 +409,14 @@ export default class SidebarCalendarPlugin extends Plugin {
 			}),
 		);
 		menu.addItem((item) =>
+			item.setTitle(t.copyToDate).setIcon('copy').onClick(() => {
+				new MoveModal(this.app, entry, this.strings(), this.dateLocale(), (to) => void this.copyEntryTo(entry, to, from), true).open();
+			}),
+		);
+		menu.addItem((item) =>
+			item.setTitle(t.editTitle).setIcon('pencil').onClick(() => void this.promptTitle(entry)),
+		);
+		menu.addItem((item) =>
 			item.setTitle(entry.onCalendar ? t.makeTodo : t.makeEvent).setIcon(entry.onCalendar ? 'list-todo' : 'calendar').onClick(() => {
 				void this.convertEntry(entry, entry.onCalendar, from);
 			}),
@@ -410,6 +429,11 @@ export default class SidebarCalendarPlugin extends Plugin {
 				}),
 			);
 		}
+		menu.addItem((item) =>
+			item.setTitle(t.deleteEntry).setIcon('trash').onClick(() => {
+				new DeleteModal(this.app, this.strings(), entry.title, formatRange(entry.start, entry.end, this.dateLocale()), () => void this.removeEntry(entry, from)).open();
+			}),
+		);
 	}
 
 	/**
@@ -455,6 +479,112 @@ export default class SidebarCalendarPlugin extends Plugin {
 			}
 			this.follow(from, entry.start, entry.end);
 			if (!this.confirmedOnScreen(from, entry.start, entry.end)) new Notice(toDo ? m.madeTodo(entry.title) : m.madeEvent(entry.title));
+		});
+	}
+
+	/**
+	 * Deletes `entry`, its line and its indented lines, from its note by the same queue and
+	 * editor-first write as the other edits, so it can also be undone in an open note with Ctrl+Z. No
+	 * note and no heading goes, even when this leaves a note or a sub-heading empty. What was taken
+	 * out is kept in `deleted`, which the calendars' day lists show with an Undo; a delete made from
+	 * a note's own menu also gets a notice with the button, as no calendar shows it. The selected day stays.
+	 */
+	async removeEntry(entry: EntryRef, from?: EditOrigin): Promise<void> {
+		await this.queue((m) => m.couldNotDelete(entry.title), async () => {
+			const rules = this.scheduleRules();
+			const taken: { lines?: DeletedEntry } = {};
+			const changed = await rewriteNote(this.app, entry.path, (text) => {
+				if (!this.holds(text, entry)) return null;
+				const out = deleteEntry(assertEditable(entry.path, text), entry.start, rules, entry.line);
+				taken.lines = out?.deleted;
+				return out?.text ?? null;
+			});
+			if (!changed || !taken.lines) {
+				new Notice(this.messages().changedBeforeConvert(entry.title));
+				return;
+			}
+			this.deleted = { path: entry.path, title: entry.title, lines: taken.lines };
+			this.refreshViews();
+			if (from) return;
+			const note = new Notice(
+				createFragment((frag) => {
+					frag.createSpan({ text: DAY_LIST_STRINGS[this.settings.settingsLanguage].deleted(entry.title) });
+					frag.createEl('button', { text: this.messages().undo }).addEventListener('click', () => {
+						note.hide();
+						void this.undoDelete();
+					});
+				}),
+				10000,
+			);
+		});
+	}
+
+	/**
+	 * Puts the entry deleted last back exactly where it was, when the text around its place is still
+	 * there; otherwise says so and writes nothing. Either way it is no longer offered.
+	 */
+	async undoDelete(): Promise<void> {
+		const record = this.deleted;
+		if (!record) return;
+		this.dismissDeleted();
+		await this.queue((m) => m.couldNotRestore(record.title), async () => {
+			const restored = await rewriteNote(this.app, record.path, (text) => restoreEntry(assertEditable(record.path, text), record.lines));
+			if (!restored) new Notice(this.messages().cannotUndo(record.title));
+		});
+	}
+
+	dismissDeleted(): void {
+		this.deleted = null;
+		this.refreshViews();
+	}
+
+	/**
+	 * Asks for a new title for `entry`, in a dialog that has the title as written in its note, and
+	 * writes it into the line (see `retitleLine`).
+	 */
+	async promptTitle(entry: EntryRef): Promise<void> {
+		const text = await noteText(this.app, entry.path);
+		const line = text?.split(/\r?\n/)[entry.line];
+		if (text === null || line === undefined || !this.holds(text, entry)) {
+			new Notice(this.messages().changedBeforeConvert(entry.title));
+			return;
+		}
+		new TitleModal(this.app, this.strings(), entry.title, (title) => retitleLine(line, entry.start, title) !== null, (title) => void this.setEntryTitle(entry, title)).open();
+	}
+
+	/** Replaces the title of `entry`'s line, and nothing else of the note, by the same write path as `setEntryEnd`. */
+	async setEntryTitle(entry: EntryRef, title: string): Promise<void> {
+		await this.queue((m) => m.couldNotChange(entry.title), () =>
+			rewriteLine(this.app, entry.path, entry.line, (text) => this.holds(text, entry) ? retitleEntry(assertEditable(entry.path, text), entry.start, this.scheduleRules(), entry.line, title) : null),
+		);
+	}
+
+	/**
+	 * Copies `entry`, with its indented lines, to the day `to`: under the same category of that day's
+	 * note, as the same kind (a to-do under the to-do sub-heading), made from the template when there
+	 * is none, as adding does. The original stays; the copy's checkbox starts open and its range keeps
+	 * its length. Copying to the entry's own day adds a second line. The calendar's selected day
+	 * stays, and a notice says where the copy went, except on a phone whose calendar shows those days.
+	 */
+	async copyEntryTo(entry: EntryRef, to: DayKey, from?: EditOrigin): Promise<void> {
+		await this.queue((m) => m.couldNotCopy(entry.title), async () => {
+			const rules = this.scheduleRules();
+			const source = await noteText(this.app, entry.path);
+			const copy = source !== null && this.holds(source, entry) ? copyEntry(source, entry.start, rules, entry.line, to) : null;
+			if (!copy) {
+				new Notice(this.messages().changedBeforeConvert(entry.title));
+				return;
+			}
+			const level = this.subheadingLevel(copy.block.kind);
+			const written = await this.dailyNotes.withNote(to, async (target) => {
+				// Checked before anything is written, so a note that cannot take the copy never gets a made one.
+				const targetText = await noteText(this.app, target.path);
+				if (targetText !== null) assertEditable(target.path, targetText);
+				return rewriteNote(this.app, target.path, (text) => putEntry(assertEditable(target.path, text), copy.block, rules.hiddenSubheading, level));
+			});
+			if (written === null) new Notice(this.messages().coreOffAdd);
+			if (!written || this.confirmedOnScreen(from, to, copy.end)) return;
+			new Notice(this.messages().copied(entry.title, formatRange(to, copy.end, this.dateLocale())));
 		});
 	}
 

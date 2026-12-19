@@ -318,6 +318,165 @@ export function convertEntry(text: string, day: DayKey, rules: ScheduleRules, li
 	return putEntry(joinLines(lines, breaks), { lines: taken, kind: entry.kind, onCalendar: !toDo }, rules.hiddenSubheading, level, line);
 }
 
+/** What deleting an entry took out of a note, and where, so that it can be put back (`restoreEntry`). */
+export interface DeletedEntry {
+	/** The text taken out: the entry's line and its indented lines, with their line breaks. */
+	text: string;
+	/** Some of the note's text just before and just after the place it was taken from. */
+	before: string;
+	after: string;
+}
+
+/** How much of the note around a deleted entry is kept to find its place again. */
+const CONTEXT = 80;
+
+/**
+ * `text` without the entry on 0-based `line` of the note dated `day` and its indented lines, and
+ * what was taken out. Nothing else changes: no heading goes, not even a to-do sub-heading the entry
+ * was the last of, and the note stays even when it is left with nothing but its template. An entry
+ * on the note's last line, which has no line break, takes the one before it along, so the note
+ * does not end with a stray empty line; `restoreEntry` puts it back as it was. Null when the line
+ * is not an entry. Check `editBlocker` first.
+ */
+export function deleteEntry(text: string, day: DayKey, rules: ScheduleRules, line: number): { text: string; deleted: DeletedEntry } | null {
+	if (!parseSchedule(text, day, rules).some((e) => e.line === line)) return null;
+	const { lines, breaks } = splitLines(text);
+	const { classes } = classify(lines);
+	let after = line + 1;
+	while (after < lines.length && classes[after]?.kind === 'text' && CONTINUATION_RE.test(lines[after] ?? '')) after++;
+	const offset = (n: number) => lines.slice(0, n).reduce((sum, l, i) => sum + l.length + (breaks[i] ?? '').length, 0);
+	let from = offset(line);
+	const to = offset(after);
+	// The note's last line has no break of its own, so the break before it goes with it.
+	if (to === text.length && breaks[after - 1] === '' && line > 0) from -= (breaks[line - 1] ?? '').length;
+	return {
+		text: text.slice(0, from) + text.slice(to),
+		deleted: { text: text.slice(from, to), before: text.slice(Math.max(0, from - CONTEXT), from), after: text.slice(to, to + CONTEXT) },
+	};
+}
+
+/**
+ * `text` with a `deleted` entry put back exactly where it was, or null when that cannot be done
+ * safely: the text around its place is no longer there, or is there more than once. Edits elsewhere
+ * in the note, even above, do not stop it.
+ */
+export function restoreEntry(text: string, deleted: DeletedEntry): string | null {
+	const key = deleted.before + deleted.after;
+	if (key === '') return text === '' ? deleted.text : null;
+	const at = text.indexOf(key);
+	if (at < 0 || text.indexOf(key, at + 1) >= 0) return null;
+	const place = at + deleted.before.length;
+	return text.slice(0, place) + deleted.text + text.slice(place);
+}
+
+/** An item line cut into the parts `retitleLine` keeps and the one it replaces. */
+interface LineParts {
+	/** The marker and task box, with the spaces after them. */
+	lead: string;
+	/** What the entry's title is made of, as the calendar shows it: its text before the `~` end, then any trailing parentheses. */
+	head: string;
+	/** The `~` end that gives the entry its days, with the space before it, or ''. */
+	token: string;
+	/** Parentheses after the token, which the parser reads as part of the title. */
+	tail: string;
+	/** Spaces at the end of the line. */
+	trailing: string;
+}
+
+/**
+ * Cuts an item `line` of the note dated `day` as `parseItem` reads it. The title is everything
+ * after the marker and box except the `~` end, so a time, links, tags and markup in it are the
+ * title; a `~` date that names no day stays in the title, and so do parentheses after the end.
+ */
+function lineParts(line: string, day: DayKey): LineParts | null {
+	const lead = /^[-*+][ \t]+(?:\[[^\]]\](?:[ \t]+|$))?/.exec(line)?.[0];
+	if (lead === undefined) return null;
+	const body = line.slice(lead.length);
+	const rest = body.trimEnd();
+	const trailing = body.slice(rest.length);
+	const range = RANGE_RE.exec(rest);
+	if (range) {
+		if (namedEnd(range, day) !== null) return { lead, head: rest.slice(0, range.index), token: range[0], tail: '', trailing };
+		return { lead, head: rest, token: '', tail: '', trailing };
+	}
+	const paren = PAREN_RE.exec(rest);
+	const before = paren ? RANGE_RE.exec(rest.slice(0, paren.index)) : null;
+	if (paren && before && namedEnd(before, day) !== null) {
+		return { lead, head: rest.slice(0, before.index), token: before[0], tail: paren[0], trailing };
+	}
+	return { lead, head: rest, token: '', tail: '', trailing };
+}
+
+/** The title of an item `line` as written in the note, the text `retitleLine` replaces. Null when it is no item. */
+export function lineTitle(line: string, day: DayKey): string | null {
+	const parts = lineParts(line, day);
+	return parts && (parts.head + parts.tail).trim();
+}
+
+const NO_HEADING = '\u0000';
+
+/**
+ * An item `line` of the note dated `day` with its title replaced by `title` (trimmed), and the
+ * marker, task box, `~` end, trailing parentheses and trailing spaces as they were. Null when
+ * `title` is empty or has a line break, or when the new line would not be read back as that title,
+ * with the same days and task state: a title ending in `~12-24` where the entry has no `~` end
+ * would become a range, and one starting with `[x] ` on a plain item a checked task.
+ */
+export function retitleLine(line: string, day: DayKey, title: string): string | null {
+	const parts = lineParts(line, day);
+	const typed = title.trim();
+	if (!parts || typed === '' || /[\r\n]/.test(title)) return null;
+	let head = typed;
+	let tail = '';
+	if (parts.token !== '') {
+		const paren = PAREN_RE.exec(typed);
+		if (paren) {
+			head = typed.slice(0, paren.index);
+			tail = paren[0];
+		}
+	}
+	const next = parts.lead + head + parts.token + tail + parts.trailing;
+	const read = (item: string) => parseSchedule(`# k\n${item}\n`, day, { kinds: ['k'], hiddenSubheading: NO_HEADING, plainItems: true })[0];
+	const before = read(line);
+	const after = read(next);
+	return before && after && after.title === typed && after.end === before.end && after.task === before.task ? next : null;
+}
+
+/**
+ * `text` with the title of the entry on 0-based `line` of the note dated `day` replaced (see
+ * `retitleLine`); only that line changes. Null when the line is not an entry or the title cannot be written.
+ */
+export function retitleEntry(text: string, day: DayKey, rules: ScheduleRules, line: number, title: string): string | null {
+	if (!parseSchedule(text, day, rules).some((entry) => entry.line === line)) return null;
+	const parts = text.split(/(\r?\n)/);
+	const next = retitleLine(parts[2 * line] ?? '', day, title);
+	if (next === null) return null;
+	parts[2 * line] = next;
+	return parts.join('');
+}
+
+/**
+ * The lines of the entry on 0-based `line` of the note dated `day`, ready to be put into the note
+ * of `to` as a new entry of its own kind and category: the item and its indented lines as written,
+ * except that a task box starts open and the `~` end is rewritten for the days from `to` on, of
+ * the same length (as `takeEntry` does for a move). The note is not changed. Null when the line is
+ * not an entry.
+ */
+export function copyEntry(text: string, day: DayKey, rules: ScheduleRules, line: number, to: DayKey): { block: EntryBlock; end: DayKey } | null {
+	const entry = parseSchedule(text, day, rules).find((e) => e.line === line);
+	if (!entry) return null;
+	const { lines } = splitLines(text);
+	const { classes } = classify(lines);
+	let after = line + 1;
+	while (after < lines.length && classes[after]?.kind === 'text' && CONTINUATION_RE.test(lines[after] ?? '')) after++;
+	const copied = lines.slice(line, after);
+	const end = addDays(to, diffDays(day, entry.end));
+	let first = (copied[0] ?? '').replace(BOX_RE, '$1[ ]');
+	if (to !== day || end !== entry.end) first = withRange(first, day, to, end);
+	copied[0] = first;
+	return { block: { lines: copied, kind: entry.kind, onCalendar: entry.onCalendar }, end };
+}
+
 /** How many of a note's `headings` (from the metadata cache) below H1 are named `name`, in any case. */
 export function countSubheadings(headings: readonly { level: number; heading: string }[], name: string): number {
 	return headings.filter((h) => h.level > 1 && sameSubheading(h.heading, name)).length;

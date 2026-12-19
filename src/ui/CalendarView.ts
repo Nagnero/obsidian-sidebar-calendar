@@ -339,6 +339,7 @@ export class CalendarView extends ItemView {
 				showDone: settings.showDone,
 				overdue: overdue.shown,
 				moreOverdue: overdue.more,
+				deleted: this.plugin.deleted ? DAY_LIST_STRINGS[settings.settingsLanguage].deleted(this.plugin.deleted.title) : null,
 				touch: Platform.isMobile,
 				strings: DAY_LIST_STRINGS[settings.settingsLanguage],
 				locale,
@@ -352,6 +353,8 @@ export class CalendarView extends ItemView {
 				// The list is what a thumb scrolls on a phone, so picking a row up takes a longer hold.
 				onStartMove: (event, evt, onMenu) => this.drag.startMove(event, evt, onMenu, LIST_HOLD_MS),
 				onMoveToToday: (event) => void this.plugin.moveEntry(event, today, { view: this }),
+				onUndoDelete: () => void this.plugin.undoDelete(),
+				onDismissDeleted: () => this.plugin.dismissDeleted(),
 				onShowAllOverdue: () => {
 					this.allOverdue = true;
 					// The focus goes on to the first row it brings.
