@@ -630,6 +630,11 @@ body.sidebar-calendar-is-moving * {
 }
 
 .sidebar-calendar__day-list-undo-text {
+	/* At most two lines on every screen, whatever the title and the day; the whole text is the tooltip and the row's label. */
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
 	overflow-wrap: anywhere;
 }
 

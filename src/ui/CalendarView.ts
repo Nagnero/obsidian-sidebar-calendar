@@ -225,15 +225,17 @@ export class CalendarView extends ItemView {
 	 */
 	say(text: string): void {
 		this.sayQueue.push(text);
-		// A burst (many deletes in a script) does not read on for minutes: only the newest few wait their turn.
-		while (this.sayQueue.length > 3) this.sayQueue.shift();
 		if (!this.saying) this.sayNext();
 	}
 
-	/** One announcement at a time, each left in the region for a few seconds, so a later one never cuts an earlier one short. */
+	/**
+	 * One announcement at a time, each left in the region long enough to be read whole, so a later one never
+	 * cuts an earlier one short. Whatever came while one was read is joined into the next, in order, so a burst
+	 * is read once, completely, and no text in it is dropped.
+	 */
 	private sayNext(): void {
-		const text = this.sayQueue.shift();
-		if (text === undefined) {
+		const text = this.sayQueue.splice(0).join(' ');
+		if (text === '') {
 			this.saying = false;
 			return;
 		}
@@ -245,7 +247,7 @@ export class CalendarView extends ItemView {
 		win.setTimeout(() => {
 			region.setText('');
 			this.sayNext();
-		}, 4000);
+		}, Math.max(4000, 1500 + 70 * text.length));
 	}
 
 	async onClose(): Promise<void> {

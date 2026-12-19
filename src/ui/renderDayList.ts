@@ -103,7 +103,7 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 		const row = list.createDiv({ cls: 'sidebar-calendar__day-list-undo', attr: { role: 'group', 'aria-label': deleted.label } });
 		// The words and, when the row cannot be undone now, the reason, one above the other, so the buttons keep their line.
 		const body = row.createDiv({ cls: 'sidebar-calendar__day-list-undo-body' });
-		body.createSpan({ cls: 'sidebar-calendar__day-list-undo-text', text: deleted.text });
+		body.createSpan({ cls: 'sidebar-calendar__day-list-undo-text', text: deleted.text, attr: { title: deleted.label } });
 		const why = { blocked: model.strings.undoNewerFirst, changed: model.strings.notPutBack, missing: model.strings.noteMissing, live: '', back: '' }[deleted.state];
 		const long = { blocked: model.strings.whyNewerFirst, changed: model.strings.whyChanged, missing: model.strings.whyMissing, live: '', back: '' }[deleted.state];
 		if (why !== '') body.createDiv({ cls: 'sidebar-calendar__day-list-undo-note', text: why, attr: { title: long, role: 'note', 'aria-description': long } });
