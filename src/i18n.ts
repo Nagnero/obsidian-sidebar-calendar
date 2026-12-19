@@ -252,9 +252,11 @@ export interface DayListStrings {
 	openNote: string;
 	createNote: string;
 	/** The row that says what was deleted, with its Undo and dismiss buttons. */
-	deleted: (title: string) => string;
+	deleted: (title: string, day: string) => string;
 	undo: string;
-	dismiss: string;
+	/** What each of that row's buttons is called to a screen reader. */
+	undoLabel: (title: string) => string;
+	dismissLabel: (title: string) => string;
 }
 
 export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
@@ -274,9 +276,10 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		showCompleted: 'Show completed',
 		openNote: 'Open note',
 		createNote: 'Create note',
-		deleted: (title) => `Deleted "${title}"`,
+		deleted: (title, day) => `Deleted "${title}" (${day})`,
 		undo: 'Undo',
-		dismiss: 'Dismiss',
+		undoLabel: (title) => `Undo deleting "${title}"`,
+		dismissLabel: (title) => `Dismiss the Undo for "${title}"`,
 	},
 	ko: {
 		events: '일정',
@@ -286,7 +289,7 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		overdue: '지난 할 일',
 		moveToToday: '오늘로 옮기기',
 		moreOverdue: (count) => `${count}개 더 보기`,
-		until: (end) => `~${end.showYear ? `${end.year}/` : ''}${end.month}/${end.day}까지`,
+		until: (end) => `${end.text}까지`,
 		done: '완료',
 		notDone: '미완료',
 		sortAndFilter: '정렬과 필터',
@@ -294,9 +297,10 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		showCompleted: '끝낸 항목 표시',
 		openNote: '노트 열기',
 		createNote: '노트 만들기',
-		deleted: (title) => `"${title}" 항목을 지웠습니다`,
+		deleted: (title, day) => `"${title}" 항목을 지웠습니다 (${day})`,
 		undo: '되돌리기',
-		dismiss: '닫기',
+		undoLabel: (title) => `"${title}" 항목 삭제 되돌리기`,
+		dismissLabel: (title) => `"${title}" 항목의 되돌리기 닫기`,
 	},
 };
 
@@ -357,6 +361,9 @@ export interface CalendarStrings {
 	commandAddToday: string;
 	commandAddSelected: string;
 	commandOpenSelected: string;
+	commandUndoDelete: string;
+	/** The copy dialog's heading, before the entry's title. */
+	copyHeading: string;
 	month: NavStrings;
 	week: NavStrings;
 	/** What a day of the calendar holds, read out with its date: its daily note, its unchecked tasks, its events. */
@@ -433,6 +440,8 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		commandAddToday: 'Add entry to today',
 		commandAddSelected: 'Add entry to the selected day',
 		commandOpenSelected: "Open the selected day's note",
+		commandUndoDelete: 'Undo the last deletion',
+		copyHeading: 'Copy to date',
 		month: { previous: 'Previous month', current: 'Current month', next: 'Next month' },
 		week: { previous: 'Previous week', current: 'This week', next: 'Next week' },
 		dayNote: 'daily note',
@@ -493,6 +502,8 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		commandAddToday: '오늘에 일정 추가',
 		commandAddSelected: '선택한 날짜에 일정 추가',
 		commandOpenSelected: '선택한 날짜의 노트 열기',
+		commandUndoDelete: '마지막 삭제 되돌리기',
+		copyHeading: '다른 날짜로 복사',
 		month: { previous: '이전 달', current: '이번 달', next: '다음 달' },
 		week: { previous: '이전 주', current: '이번 주', next: '다음 주' },
 		dayNote: '일일 노트 있음',
@@ -618,13 +629,13 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		changedBeforeConvert: (title) => `"${title}" changed in the note first. Try again.`,
 		moved: (title, range) => `Moved "${title}" to ${range}.`,
 		datesChanged: (title, range) => `"${title}" now runs ${range}. It moved to the daily note of its first day.`,
-		kindChanged: (title, kind) => `Moved "${title}" to # ${kind}.`,
+		kindChanged: (title, kind) => `Moved "${title}" to the ${kind} category.`,
 		madeTodo: (title) => `"${title}" is now a to-do.`,
 		madeEvent: (title) => `"${title}" is now an event.`,
 		couldNotDelete: (title) => `Could not delete "${title}"`,
 		couldNotCopy: (title) => `Could not copy "${title}"`,
 		couldNotRestore: (title) => `Could not undo the deletion of "${title}"`,
-		cannotUndo: (title) => `"${title}" was not put back: the note changed around it since. Nothing was written.`,
+		cannotUndo: (title) => `"${title}" was not put back: the lines around its place changed or are no longer unique. Nothing was written. Ctrl+Z in the note may still bring it back.`,
 		copied: (title, range) => `Copied "${title}" to ${range}.`,
 		undo: 'Undo',
 		couldNotCreateNote: (day) => `Could not create the note for ${day}`,
@@ -674,13 +685,13 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		changedBeforeConvert: (title) => `그 사이 노트에서 "${title}" 항목이 바뀌었습니다. 다시 시도하세요.`,
 		moved: (title, range) => `"${title}" 항목을 ${range}에 옮겼습니다.`,
 		datesChanged: (title, range) => `"${title}" 항목의 기간을 바꿨습니다(${range}). 항목은 첫날 일일 노트로 옮겼습니다.`,
-		kindChanged: (title, kind) => `"${title}" 항목을 # ${kind} 분류에 옮겼습니다.`,
+		kindChanged: (title, kind) => `"${title}" 항목을 ${kind} 분류에 옮겼습니다.`,
 		madeTodo: (title) => `"${title}" 항목을 할 일로 바꿨습니다.`,
 		madeEvent: (title) => `"${title}" 항목을 일정으로 바꿨습니다.`,
 		couldNotDelete: (title) => `"${title}" 항목을 지우지 못했습니다`,
 		couldNotCopy: (title) => `"${title}" 항목을 복사하지 못했습니다`,
 		couldNotRestore: (title) => `"${title}" 항목을 되돌리지 못했습니다`,
-		cannotUndo: (title) => `그 사이 노트가 바뀌어 "${title}" 항목을 되돌리지 않았습니다. 아무것도 쓰지 않았습니다.`,
+		cannotUndo: (title) => `"${title}" 항목이 있던 자리 주변이 바뀌었거나 같은 줄이 여럿이라 되돌리지 않았습니다. 아무것도 쓰지 않았습니다. 노트에서 Ctrl+Z로 되돌릴 수 있을 수도 있습니다.`,
 		copied: (title, range) => `"${title}" 항목을 ${range}에 복사했습니다.`,
 		undo: '되돌리기',
 		couldNotCreateNote: (day) => `${day} 노트를 만들지 못했습니다`,

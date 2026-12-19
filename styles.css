@@ -631,6 +631,17 @@ body.sidebar-calendar-is-moving * {
 	flex: none;
 }
 
+/* A thumb's size for both buttons of an Undo row. */
+.is-mobile .sidebar-calendar__day-list-undo button {
+	min-width: 44px;
+	min-height: 44px;
+}
+
+/* The button of the notice a delete from a note's menu shows, set apart from its words. */
+.sidebar-calendar__notice-button {
+	margin-inline-start: var(--size-4-2);
+}
+
 .sidebar-calendar__delete-message {
 	margin: 0 0 var(--size-4-2);
 	overflow-wrap: anywhere;

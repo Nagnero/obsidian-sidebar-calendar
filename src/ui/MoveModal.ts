@@ -35,7 +35,7 @@ export class MoveModal extends Modal {
 	onOpen(): void {
 		this.releaseFocus = trapFocus(this.modalEl);
 		const { contentEl, entry, t } = this;
-		this.setTitle(entry.title);
+		this.setTitle(this.copy ? `${t.copyHeading}: ${entry.title}` : entry.title);
 		const length = diffDays(entry.start, entry.end);
 		let start: DayKey | null = entry.start;
 

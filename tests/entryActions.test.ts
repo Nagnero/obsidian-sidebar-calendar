@@ -51,7 +51,8 @@ test('undo is refused when the note changed around the entry, and allowed when i
 	const text = '# 업무\n- [ ] 회의\n- [ ] 보고\n';
 	const out = del(text, 1);
 	assert.ok(out);
-	assert.equal(restoreEntry(out.text.replace('보고', '보고서'), out.deleted), null, 'the next line was edited');
+	assert.equal(restoreEntry(out.text.replace('보고', '보고서'), out.deleted), '# 업무\n- [ ] 회의\n- [ ] 보고서\n', 'the next line was edited, the one before it was not');
+	assert.equal(restoreEntry(out.text.replace('보고', '보고서').replace('# 업무', '# 업무 목록'), out.deleted), null, 'both neighbours were edited');
 	assert.equal(restoreEntry('', out.deleted), null, 'the note was emptied');
 	assert.equal(restoreEntry('# 업무\n- [ ] 보고\n# 업무\n- [ ] 보고\n', out.deleted), null, 'no unique place');
 	assert.equal(restoreEntry('메모\n' + out.text + '- [ ] 새\n', out.deleted), '메모\n# 업무\n- [ ] 회의\n- [ ] 보고\n- [ ] 새\n');
@@ -159,4 +160,44 @@ test('a copy into a day without a note, with two categories, CRLF and a note wit
 	assert.equal(copy(text, 3, '2026-10-21', '').text, '# 개인\n- [ ] b\n  - c\n', 'a note without the category gets it');
 	assert.equal(copy('# 업무\r\n- [ ] 회의\r\n  - 안건\r\n', 1, '2026-10-21', '# 업무\n- [ ] x\n').text, '# 업무\n- [ ] x\n- [ ] 회의\n  - 안건\n');
 	assert.equal(copy(text, 3, '2026-10-21', '# 업무\r\n- [ ] x\r\n# 개인\r\n').text, '# 업무\r\n- [ ] x\r\n# 개인\r\n- [ ] b\r\n  - c\r\n');
+});
+
+test('undo after a small edit to a neighbouring line puts the entry back in its place, and refuses when the place is in doubt', () => {
+	const text = '# 업무\n- [ ] 발표 준비\n  - 자료 수집\n- [ ] 팀 점심\n\n# 개인\n- [ ] 운동\n';
+	const out = del(text, 3);
+	assert.ok(out);
+	// The line before was edited at its end: the line after, which is unique, still marks the place.
+	assert.equal(restoreEntry(out.text.replace('자료 수집', '자료 수집 수정'), out.deleted), '# 업무\n- [ ] 발표 준비\n  - 자료 수집 수정\n- [ ] 팀 점심\n\n# 개인\n- [ ] 운동\n');
+	// The line after was edited: the line before marks it.
+	assert.equal(restoreEntry(out.text.replace('# 개인', '# 개인 일'), out.deleted), '# 업무\n- [ ] 발표 준비\n  - 자료 수집\n- [ ] 팀 점심\n\n# 개인 일\n- [ ] 운동\n');
+	// A heading moved above the place: another section, so no.
+	const moved = '# 업무\n# 휴가\n  - 자료 수집 수정\n\n# 개인\n- [ ] 운동\n';
+	assert.equal(restoreEntry(moved, out.deleted), null);
+	// Both lines edited, or one edit that puts the line in a different section: refused.
+	assert.equal(restoreEntry('# 업무\n- [ ] 발표 준비\n  - 자료 수집 수정\n\n# 개인 일\n- [ ] 운동\n', out.deleted), null);
+	assert.equal(restoreEntry('# 업무\n- [ ] 발표 준비\n  - 자료 수집 수정\n# 개인 일\n\n- [ ] 운동\n', out.deleted), null, 'the line after is no longer next to the line before, in the same section only by chance');
+});
+
+test('undo of an entry that was last in a section, last in the note, or under a to-do sub-heading, after a neighbour changed', () => {
+	const todo = '# 업무\n## To do\n- [ ] 사기\n- [ ] 팔기\n\n# 개인\n';
+	const out = del(todo, 3);
+	assert.ok(out);
+	assert.equal(restoreEntry(out.text.replace('사기', '사기 2'), out.deleted), '# 업무\n## To do\n- [ ] 사기 2\n- [ ] 팔기\n\n# 개인\n');
+	const last = del('# 업무\n- [ ] 앞\n- [ ] 끝', 2);
+	assert.ok(last);
+	assert.equal(restoreEntry('# 업무\n- [ ] 앞 수정', last.deleted), null, 'the note\'s end is no anchor when the line before changed');
+	assert.equal(restoreEntry(last.text, last.deleted), '# 업무\n- [ ] 앞\n- [ ] 끝');
+	const fenced = del('# 업무\n- [ ] a\n- [ ] b\n', 1);
+	assert.ok(fenced);
+	assert.equal(restoreEntry('# 업무\n```\n- [ ] b\n```\n', fenced.deleted), null, 'inside a code block');
+});
+
+test('an unindented line or a blank-separated child stays when an entry is deleted, as when it is moved', () => {
+	assert.equal(del('# 업무\n- [ ] a\n  - 자식\n\n  - 떨어진 자식\n- [ ] b\n', 1)?.text, '# 업무\n\n  - 떨어진 자식\n- [ ] b\n');
+});
+
+test('parentheses typed into a title stay in the title, before the ~ end, unless the line already had them after it', () => {
+	assert.equal(retitleLine('- [ ] 중간고사 공부 ~12-26', DAY, '중간고사 공부 (2장)'), '- [ ] 중간고사 공부 (2장) ~12-26');
+	assert.equal(retitleLine('- [ ] 부산 출장 ~10-23 (회의)', DAY, '대구 출장 (미팅)'), '- [ ] 대구 출장 ~10-23 (미팅)');
+	assert.equal(retitleLine('- [ ] 공부 (1장) ~12-26', DAY, '공부 (2장)'), '- [ ] 공부 (2장) ~12-26');
 });

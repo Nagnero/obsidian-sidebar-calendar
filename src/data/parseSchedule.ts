@@ -324,21 +324,25 @@ export function convertEntry(text: string, day: DayKey, rules: ScheduleRules, li
 export interface DeletedEntry {
 	/** The text taken out: the entry's line and its indented lines, with their line breaks. */
 	text: string;
-	/** Some of the note's text just before and just after the place it was taken from. */
+	/** The two whole lines just before and just after the place it was taken from, as the note was left. */
 	before: string;
 	after: string;
+	/** Only the line just before and the line just after, for when the other one was edited. */
+	prev: string;
+	next: string;
+	/** The heading line the entry was under, or null when it was above every heading. */
+	heading: string | null;
 }
-
-/** How much of the note around a deleted entry is kept to find its place again. */
-const CONTEXT = 80;
 
 /**
  * `text` without the entry on 0-based `line` of the note dated `day` and its indented lines, and
  * what was taken out. Nothing else changes: no heading goes, not even a to-do sub-heading the entry
- * was the last of, and the note stays even when it is left with nothing but its template. An entry
- * on the note's last line, which has no line break, takes the one before it along, so the note
- * does not end with a stray empty line; `restoreEntry` puts it back as it was. Null when the line
- * is not an entry. Check `editBlocker` first.
+ * was the last of, and the note stays even when it is left with nothing but its template. Only
+ * what `takeEntry` calls the entry's lines goes (the item and the lines indented under it): a
+ * child set apart by a blank line stays, as it stays when the entry is moved. An entry on the
+ * note's last line, which has no line break, takes the one before it along, so the note does not
+ * end with a stray empty line; `restoreEntry` puts it back as it was. Null when the line is not an
+ * entry. Check `editBlocker` first.
  */
 export function deleteEntry(text: string, day: DayKey, rules: ScheduleRules, line: number): { text: string; deleted: DeletedEntry } | null {
 	if (!parseSchedule(text, day, rules).some((e) => e.line === line)) return null;
@@ -351,24 +355,91 @@ export function deleteEntry(text: string, day: DayKey, rules: ScheduleRules, lin
 	const to = offset(after);
 	// The note's last line has no break of its own, so the break before it goes with it.
 	if (to === text.length && breaks[after - 1] === '' && line > 0) from -= (breaks[line - 1] ?? '').length;
+	const rest = text.slice(0, from) + text.slice(to);
+	let heading: string | null = null;
+	for (let i = line - 1; i >= 0 && heading === null; i--) if (classes[i]?.kind === 'heading') heading = (lines[i] ?? '').trimEnd();
 	return {
-		text: text.slice(0, from) + text.slice(to),
-		deleted: { text: text.slice(from, to), before: text.slice(Math.max(0, from - CONTEXT), from), after: text.slice(to, to + CONTEXT) },
+		text: rest,
+		deleted: {
+			text: text.slice(from, to),
+			before: rest.slice(linesBack(rest, from, 2), from),
+			after: rest.slice(from, linesForward(rest, from, 2)),
+			prev: rest.slice(linesBack(rest, from, 1), from),
+			next: rest.slice(from, linesForward(rest, from, 1)),
+			heading,
+		},
 	};
 }
 
+/** The start of the `count` lines that end at `at`: a line that ends at `at` without a break counts as one. */
+function linesBack(text: string, at: number, count: number): number {
+	let i = at;
+	for (let n = 0; n < count && i > 0; n++) {
+		const searchFrom = text[i - 1] === '\n' ? i - 2 : i - 1;
+		i = searchFrom < 0 ? 0 : text.lastIndexOf('\n', searchFrom) + 1;
+	}
+	return i;
+}
+
+/** The end of the `count` lines that start at `at`, their line breaks included. */
+function linesForward(text: string, at: number, count: number): number {
+	let i = at;
+	for (let n = 0; n < count && i < text.length; n++) {
+		const end = text.indexOf('\n', i);
+		i = end < 0 ? text.length : end + 1;
+	}
+	return i;
+}
+
 /**
- * `text` with a `deleted` entry put back exactly where it was, or null when that cannot be done
- * safely: the text around its place is no longer there, or is there more than once. Edits elsewhere
- * in the note, even above, do not stop it.
+ * Where `needle`, whole lines, is in `text` when it is there exactly once; else -1. It starts a
+ * line and ends one, so a line that only begins like one the needle ends with is not it.
+ */
+function onlyLine(text: string, needle: string): number {
+	if (needle.trim() === '') return -1;
+	const at = text.indexOf(needle);
+	if (at < 0 || text.indexOf(needle, at + 1) >= 0) return -1;
+	const startsLine = at === 0 || text[at - 1] === '\n';
+	return startsLine && (needle.endsWith('\n') || at + needle.length === text.length) ? at : -1;
+}
+
+/**
+ * `text` with a `deleted` entry put back where it was, or null when that cannot be done safely.
+ * Its place is found by the two lines on each side of it, which must be there together exactly
+ * once: the entry goes back byte for byte, whatever else changed in the note. When one of those
+ * lines was edited, the lines on the other side may stand alone: the lines after it, or the line
+ * before, as long as they occur only once, all of them that are found agree on the place, and the
+ * entry would be under the same heading as before. Otherwise, or when the place is inside a code
+ * block, the answer is null. Edits elsewhere in the note, even above, do not matter.
  */
 export function restoreEntry(text: string, deleted: DeletedEntry): string | null {
 	const key = deleted.before + deleted.after;
 	if (key === '') return text === '' ? deleted.text : null;
-	const at = text.indexOf(key);
-	if (at < 0 || text.indexOf(key, at + 1) >= 0) return null;
-	const place = at + deleted.before.length;
-	return text.slice(0, place) + deleted.text + text.slice(place);
+	const exact = onlyLine(text, key);
+	if (exact >= 0) return put(text, exact + deleted.before.length, deleted.text);
+	const places = new Set<number>();
+	for (const anchor of [deleted.after, deleted.next]) {
+		const at = onlyLine(text, anchor);
+		if (at >= 0) places.add(at);
+	}
+	// A line before the place with no break ends the note, as when the last line was deleted.
+	for (const anchor of [deleted.before, deleted.prev]) {
+		const at = onlyLine(text, anchor);
+		if (at >= 0) places.add(at + anchor.length);
+	}
+	const [place, other] = [...places];
+	if (place === undefined || other !== undefined) return null;
+	const all = splitLines(text).lines;
+	const { classes } = classify(all);
+	const at = text.slice(0, place).split('\n').length - 1;
+	if (classes[at]?.kind === 'code' || classes[at - 1]?.kind === 'code') return null;
+	let heading: string | null = null;
+	for (let i = at - 1; i >= 0 && heading === null; i--) if (classes[i]?.kind === 'heading') heading = (all[i] ?? '').trimEnd();
+	return heading === deleted.heading ? put(text, place, deleted.text) : null;
+}
+
+function put(text: string, at: number, inserted: string): string {
+	return text.slice(0, at) + inserted + text.slice(at);
 }
 
 /** An item line cut into the parts `retitleLine` keeps and the one it replaces. */
@@ -430,7 +501,8 @@ export function retitleLine(line: string, day: DayKey, title: string): string | 
 	if (!parts || typed === '' || /[\r\n]/.test(title)) return null;
 	let head = typed;
 	let tail = '';
-	if (parts.token !== '') {
+	// Parentheses stay after the end only where the line already had them there; else they are the title's.
+	if (parts.tail !== '') {
 		const paren = PAREN_RE.exec(typed);
 		if (paren) {
 			head = typed.slice(0, paren.index);

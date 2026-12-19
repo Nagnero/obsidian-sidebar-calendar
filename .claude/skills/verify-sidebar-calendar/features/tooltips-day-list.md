@@ -1,6 +1,6 @@
 # Tooltips and day list
 
-Hovering a bar shows a tooltip with the entry's title and its date range. Clicking a date selects it and lists that day's entries below the calendar, each with a box (a task: square for an event, round for a to-do) or a color swatch (a plain item), its title, and its range when it spans several days. Done tasks (`- [x]`) have faded bars (opacity 0.45, in either bar style) and struck-through list items. **Show completed** in the list header's sort and filter menu (on by default) hides them from both the list and the bars when unchecked, and the `+N` counts follow. Clicking a bar or a list item opens the entry's daily note with the cursor on the entry's line.
+Hovering a bar shows a tooltip with the entry's title and its date range. Clicking a date selects it and lists that day's entries below the calendar, each with a box (a task: square for an event, round for a to-do) or a color swatch (a plain item), its title, and its range when it spans several days. Done tasks (`- [x]`) have faded bars (opacity 0.45, in either bar style) and struck-through list items. **Show completed** in the list header's sort and filter menu (on by default) hides them from both the list and the bars when unchecked, and the `+N` counts follow. A to-do with a `~` end shows `until Sat, Dec 26` (`12월 26일 (토)까지`) under its title, the date in the form of an event's range (see [todo-end-label.md](./todo-end-label.md)). Clicking a bar or a list item opens the entry's daily note with the cursor on the entry's line.
 
 ## Sub-features
 

@@ -59,15 +59,16 @@ export interface UntilDate {
 	day: number;
 	/** Whether the year is part of `text`: it is not `today`'s, or not the start's. */
 	showYear: boolean;
-	/** "Dec 26", or "Dec 26, 2027" with the year, in the date locale. */
+	/** "Sat, Dec 26", or "Sat, Dec 26, 2027" with the year, as an event's range shows its days. */
 	text: string;
 }
 
-/** "~12/26까지" or "until Dec 26" for a to-do from `start` to `end`: `say` puts the words around the date. */
+/** "12월 26일 (토)까지" or "until Sat, Dec 26" for a to-do from `start` to `end`: `say` puts the words around the date. */
 export function formatUntil(end: DayKey, start: DayKey, locale: string, today: DayKey, say: (end: UntilDate) => string): string {
 	const { year, month, day } = ymd(end);
 	const showYear = year !== yearMonth(today).year || year !== yearMonth(start).year;
-	const text = dateFormat(locale, { ...(showYear ? { year: 'numeric' as const } : {}), month: 'short', day: 'numeric', timeZone: 'UTC' }).format(utcDate(end));
+	// The same form as the range of an event beside it, with the weekday.
+	const text = formatRange(end, end, locale, today, { start, end: start });
 	return say({ year, month, day, showYear, text });
 }
 

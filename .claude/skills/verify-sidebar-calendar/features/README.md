@@ -62,6 +62,9 @@ Each feature file starts with an H1 title and one paragraph of user-visible beha
 - [Day list groups and tasks](./day-list-tasks.md) (`n-*`) covers the Events and To-dos groups, the empty-day hint, dates, the circle, that a double-click checks nothing, the overdue cap, and the plain-items setting.
 - [Moving entries](./move-entries.md) (`p-*`) covers dragging bars and day-list rows to another day, **Move to date…**, the notice after a move, and which menu items events and to-dos get.
 - [Event and to-do](./convert-entry.md) (`c-*`) covers **Make it a to-do** and **Make it an event** in the entry menu: same note and category, the line kept as written, a plain item getting a task box.
+- [Checkbox marks](./checkbox-marks.md) (`m-*`) covers which marks read as done (`x`, `X`, `-`) and that every other mark is open and kept as written.
+- [Month title language](./month-title.md) (`t-*`) covers the header's month and year in the plugin's language, year first in Korean.
+- [A to-do's end on its row](./todo-end-label.md) (`u-*`) covers the `until Sat, Dec 26` / `12월 26일 (토)까지` line and the days the to-do is listed on.
 - [Edit title, copy, delete](./entry-actions.md) (`e-*`) covers **Edit title…**, **Copy to date…** and **Delete…** in the entry menu: the title as written, copies as the same kind, the confirm dialog and the Undo row, and the refusals.
 - [One-week view and weeks shown](./compact-week.md) (`o-*`) covers the one-week calendar in a short pane, moving it a week per wheel gesture, and a set number of weeks that never folds.
 - [Keyboard](./keyboard.md) (`q-*`) covers the Tab stops, moving through the days with the keys, selecting, opening and adding from a day, the rows' keys and menus, the focus kept across renders, and the commands.

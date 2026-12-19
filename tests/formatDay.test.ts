@@ -38,7 +38,7 @@ test('the month title is in the given language, in that language\'s order', () =
 
 test('a to-do\'s end is shown as "until", with the year when it is not today\'s or the start\'s', () => {
 	const say = (e: { month: number; day: number; year: number; showYear: boolean; text: string }) => `${e.showYear ? `${e.year}/` : ''}${e.month}/${e.day} ${e.text}`;
-	assert.equal(formatUntil('2026-12-26', '2026-12-23', 'en', '2026-12-24', say), '12/26 Dec 26');
-	assert.equal(formatUntil('2027-01-02', '2026-12-23', 'en', '2026-12-24', say), '2027/1/2 Jan 2, 2027');
-	assert.equal(formatUntil('2026-12-26', '2026-12-23', 'ko', '2026-12-24', say), '12/26 12월 26일');
+	assert.equal(formatUntil('2026-12-26', '2026-12-23', 'en', '2026-12-24', say), '12/26 Sat, Dec 26');
+	assert.equal(formatUntil('2027-01-02', '2026-12-23', 'en', '2026-12-24', say), '2027/1/2 Sat, Jan 2, 2027');
+	assert.equal(formatUntil('2026-12-26', '2026-12-23', 'ko', '2026-12-24', say), '12/26 12월 26일 (토)');
 });

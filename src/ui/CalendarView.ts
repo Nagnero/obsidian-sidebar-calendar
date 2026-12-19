@@ -65,6 +65,8 @@ export class CalendarView extends ItemView {
 	private revealFocus = false;
 	/** What gets the focus after the next render instead of what has it now; see `restoreFocus`. */
 	private nextFocus: string | null = null;
+	/** The unseen line `say` reads from, once made. */
+	private live: HTMLElement | null = null;
 	/** Bar text colors by bar color, for the theme shown now; see `barText`. */
 	private barTexts = new Map<string, string>();
 	private canvas: CanvasRenderingContext2D | null = null;
@@ -185,7 +187,21 @@ export class CalendarView extends ItemView {
 		this.render();
 	}
 
+	/**
+	 * Has a screen reader say `text` politely. The region is made once and never rebuilt, since one
+	 * made along with its text is often not read out; the text is cleared after a moment.
+	 */
+	say(text: string): void {
+		const region = (this.live ??= this.containerEl.createDiv({ cls: 'sidebar-calendar__sr-only', attr: { 'aria-live': 'polite', 'aria-atomic': 'true' } }));
+		region.setText('');
+		const win = this.containerEl.win;
+		win.setTimeout(() => region.setText(text), 100);
+		win.setTimeout(() => region.setText(''), 4000);
+	}
+
 	async onClose(): Promise<void> {
+		this.live?.remove();
+		this.live = null;
 		this.resizeObserver?.disconnect();
 		this.drag.cancel();
 		this.contentEl.empty();
@@ -246,6 +262,20 @@ export class CalendarView extends ItemView {
 			// with the list where it was, for the next one: a notice says where it went instead, unless
 			// the calendar shows that day.
 			this.plugin.addEntryItems(menu, event, (evt) => void this.openEvent(event, evt), { view: this, stays: overdue });
+			// Escape closes a menu and leaves the focus on the page body; it goes back to where the menu was opened.
+			const doc = this.contentEl.doc;
+			const origin = ('preventDefault' in at ? (at.target as HTMLElement | null) : doc.activeElement?.instanceOf(HTMLElement) ? doc.activeElement : null)?.closest<HTMLElement>('[data-focus]');
+			const key = origin?.dataset.focus;
+			if (key !== undefined) {
+				menu.onHide(() => {
+					// After the menu's own choice has run: a dialog it opened has the focus by then.
+					this.contentEl.win.setTimeout(() => {
+						if (doc.activeElement && doc.activeElement !== doc.body) return;
+						if (doc.querySelector('.modal-container')) return;
+						this.contentEl.querySelector<HTMLElement>(`[data-focus="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+					}, 0);
+				});
+			}
 			if ('preventDefault' in at) {
 				at.preventDefault();
 				menu.showAtMouseEvent(at);
@@ -339,7 +369,10 @@ export class CalendarView extends ItemView {
 				showDone: settings.showDone,
 				overdue: overdue.shown,
 				moreOverdue: overdue.more,
-				deleted: this.plugin.deleted ? DAY_LIST_STRINGS[settings.settingsLanguage].deleted(this.plugin.deleted.title) : null,
+				deleted: this.plugin.deletions.list().map((d) => {
+					const words = DAY_LIST_STRINGS[settings.settingsLanguage];
+					return { id: d.id, text: words.deleted(d.title, formatRange(d.day, d.day, locale)), undoLabel: words.undoLabel(d.title), dismissLabel: words.dismissLabel(d.title) };
+				}),
 				touch: Platform.isMobile,
 				strings: DAY_LIST_STRINGS[settings.settingsLanguage],
 				locale,
@@ -353,8 +386,8 @@ export class CalendarView extends ItemView {
 				// The list is what a thumb scrolls on a phone, so picking a row up takes a longer hold.
 				onStartMove: (event, evt, onMenu) => this.drag.startMove(event, evt, onMenu, LIST_HOLD_MS),
 				onMoveToToday: (event) => void this.plugin.moveEntry(event, today, { view: this }),
-				onUndoDelete: () => void this.plugin.undoDelete(),
-				onDismissDeleted: () => this.plugin.dismissDeleted(),
+				onUndoDelete: (id) => void this.plugin.undoDelete(id),
+				onDismissDeleted: (id) => this.plugin.dismissDeleted(id),
 				onShowAllOverdue: () => {
 					this.allOverdue = true;
 					// The focus goes on to the first row it brings.

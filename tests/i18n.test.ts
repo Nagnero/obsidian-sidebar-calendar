@@ -126,10 +126,10 @@ test('dates are written in a form of the language set, keeping Obsidian\'s own f
 	assert.equal(dateLocale('ko', 'ko-KR'), 'ko-KR');
 });
 
-test('a to-do\'s end reads "~12/26까지" in Korean and "until Dec 26" in English, with the year when shown', () => {
-	const end = { year: 2026, month: 12, day: 26, showYear: false, text: 'Dec 26' };
-	assert.equal(DAY_LIST_STRINGS.ko.until(end), '~12/26까지');
-	assert.equal(DAY_LIST_STRINGS.ko.until({ ...end, year: 2027, month: 1, day: 2, showYear: true }), '~2027/1/2까지');
-	assert.equal(DAY_LIST_STRINGS.en.until(end), 'until Dec 26');
-	assert.equal(DAY_LIST_STRINGS.en.until({ ...end, text: 'Jan 2, 2027', showYear: true }), 'until Jan 2, 2027');
+test('a to-do\'s end reads in the form of an event\'s dates: "12월 26일 (토)까지" in Korean and "until Sat, Dec 26" in English, with the year when shown', () => {
+	const end = { year: 2026, month: 12, day: 26, showYear: false, text: 'Sat, Dec 26' };
+	assert.equal(DAY_LIST_STRINGS.ko.until({ ...end, text: '12월 26일 (토)' }), '12월 26일 (토)까지');
+	assert.equal(DAY_LIST_STRINGS.ko.until({ ...end, year: 2027, month: 1, day: 2, showYear: true, text: '2027년 1월 2일 (토)' }), '2027년 1월 2일 (토)까지');
+	assert.equal(DAY_LIST_STRINGS.en.until(end), 'until Sat, Dec 26');
+	assert.equal(DAY_LIST_STRINGS.en.until({ ...end, text: 'Sat, Jan 2, 2027', showYear: true }), 'until Sat, Jan 2, 2027');
 });

@@ -18,8 +18,8 @@ export interface DayListModel {
 	overdue: readonly CalendarEvent[];
 	/** How many more overdue to-dos there are than `overdue` lists. */
 	moreOverdue: number;
-	/** The entry deleted last, with its Undo, shown under the day's name until it is undone or dismissed; null for none. */
-	deleted: string | null;
+	/** The deletions that can be undone, newest first: each is a row under the day's name with its own Undo. */
+	deleted: readonly { id: number; text: string; undoLabel: string; dismissLabel: string }[];
 	/** Whether entries are added by a long press, rather than by a double-click or a drag. */
 	touch: boolean;
 	strings: DayListStrings;
@@ -41,8 +41,9 @@ export interface DayListHandlers {
 	onStartMove: (event: CalendarEvent, evt: PointerEvent, onMenu: (evt: MouseEvent) => void) => void;
 	onMoveToToday: (event: CalendarEvent) => void;
 	onShowAllOverdue: () => void;
-	onUndoDelete: () => void;
-	onDismissDeleted: () => void;
+	/** Undo of the deletion `id`, which that row names. */
+	onUndoDelete: (id: number) => void;
+	onDismissDeleted: (id: number) => void;
 	onSort: (sort: ListSort) => void;
 	onShowDone: (showDone: boolean) => void;
 }
@@ -85,15 +86,20 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 		else menu.showAtMouseEvent(evt);
 	});
 
-	// A row in the list rather than a notice, which on a phone would cover the calendar's header.
-	if (model.deleted !== null) {
-		const row = list.createDiv({ cls: 'sidebar-calendar__day-list-undo', attr: { role: 'status' } });
-		row.createSpan({ cls: 'sidebar-calendar__day-list-undo-text', text: model.deleted });
-		const undo = row.createEl('button', { cls: 'sidebar-calendar__day-list-undo-button', text: model.strings.undo, attr: { 'data-focus': 'list:undo' } });
-		undo.addEventListener('click', handlers.onUndoDelete);
-		const dismiss = row.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': model.strings.dismiss, 'data-focus': 'list:dismiss' } });
+	// Rows in the list rather than a notice, which on a phone would cover the calendar's header. Each
+	// names its deletion and undoes only that one; the view announces a new one (`CalendarView.say`).
+	for (const deleted of model.deleted) {
+		const row = list.createDiv({ cls: 'sidebar-calendar__day-list-undo', attr: { role: 'group', 'aria-label': deleted.text } });
+		row.createSpan({ cls: 'sidebar-calendar__day-list-undo-text', text: deleted.text });
+		const undo = row.createEl('button', {
+			cls: 'sidebar-calendar__day-list-undo-button',
+			text: model.strings.undo,
+			attr: { 'aria-label': deleted.undoLabel, 'data-focus': `list:undo:${deleted.id}` },
+		});
+		undo.addEventListener('click', () => handlers.onUndoDelete(deleted.id));
+		const dismiss = row.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': deleted.dismissLabel, 'data-focus': `list:dismiss:${deleted.id}` } });
 		setIcon(dismiss, 'x');
-		dismiss.addEventListener('click', handlers.onDismissDeleted);
+		dismiss.addEventListener('click', () => handlers.onDismissDeleted(deleted.id));
 	}
 
 	// A day with nothing to list says how to add to it, the one place a gesture can be taught.

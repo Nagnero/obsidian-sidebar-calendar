@@ -8,7 +8,7 @@ The calendar works without a pointer. **Tab** stops at the header's buttons (`â€
 - `q-arrows` on a day, Left/Right move the selection a day, Up/Down a week, Home/End to the week's ends, Page Up/Page Down a month; the list follows, and the calendar follows into the next month (whole month) or slides a week at a time (a number of weeks, or the one-week view).
 - `q-select` Space selects the day without opening anything; Enter opens its daily note (creating it as **Create note** does); Shift+Enter opens the add dialog for that day, and the focus returns to the day after adding. **Add entry to the selected day** adds to the day the arrows moved to.
 - `q-dialog` in the add, Move and Duration dialogs Tab and Shift+Tab wrap inside the dialog, however fast they are pressed, and no key reaches the calendar behind; in the add dialog each row of buttons is one Tab stop.
-- `q-rows` on a row, Up/Down move between rows across the groups, Enter opens the entry, Space checks or unchecks a task, Shift+F10 or the menu key opens the entry's menu once, under the row; the focus stays on the row after each.
+- `q-rows` on a row, Up/Down move between rows across the groups, Enter opens the entry, Space checks or unchecks a task, Shift+F10 or the menu key opens the entry's menu once, under the row (Escape closes it and the focus returns to that row); the focus stays on the row after each.
 - `q-more` Enter on **Show N more** lists the rest and moves the focus to the first row it brings.
 - `q-commands` **Go to today** (reveals a collapsed sidebar and focuses today's day), **Show previous month or week**, **Show next month or week**, **Add entry to today**, **Add entry to the selected day**, **Open the selected day's note**, named in the language setting.
 
