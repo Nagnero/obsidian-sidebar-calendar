@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { assertEditable } from '../src/data/editQueue';
-import { undoText } from '../src/data/deletions';
+import { DeletionLog, undoText } from '../src/data/deletions';
 import { copyEntry, deleteEntry, lineTitle, parseSchedule, putEntry, retitleEntry, retitleLine } from '../src/data/parseSchedule';
 
 const DAY = '2026-10-20';
@@ -13,7 +13,7 @@ const del = (text: string, line: number, rules = RULES) => deleteEntry(text, DAY
 const undone = (text: string, line: number) => {
 	const out = del(text, line);
 	assert.ok(out, 'an entry');
-	assert.equal(undoText({ before: text, after: out.text }, out.text), text, 'undo gives the note back byte for byte');
+	{ const rec = new DeletionLog().add({ path: 'x', title: 'x', day: DAY, before: text, after: out.text, offset: out.offset, removed: out.removed }).record; assert.equal(undoText(rec, out.text), text, 'undo gives the note back byte for byte'); }
 	assert.equal(out.text.length + out.removed.length, text.length, 'only the removed lines are gone');
 	return out.text;
 };

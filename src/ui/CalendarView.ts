@@ -402,7 +402,8 @@ export class CalendarView extends ItemView {
 			? overdueEntries(events, today, this.allOverdue)
 			: { shown: [], more: 0 };
 		// With a single row nothing is folded; the next time there are several they start folded again.
-		if (this.plugin.deletions.list().length <= 1) this.deletedOpen = false;
+		const folded = Platform.isPhone ? 1 : 3;
+		if (this.plugin.deletions.list().length <= folded) this.deletedOpen = false;
 		const list = renderDayList(
 			root,
 			{
@@ -415,10 +416,10 @@ export class CalendarView extends ItemView {
 				moreOverdue: overdue.more,
 				deleted: this.plugin.deletions.list().map((d) => {
 					const words = DAY_LIST_STRINGS[settings.settingsLanguage];
-					return { id: d.id, text: words.deleted(d.title, formatRange(d.day, d.day, locale)), undoLabel: words.undoLabel(d.title), dismissLabel: words.dismissLabel(d.title), copyLabel: words.copyLinesLabel(d.title), refused: d.refused, blocked: this.plugin.deletions.blockedBy(d.id) !== null };
+					return { id: d.id, text: words.deleted(d.title, formatRange(d.day, d.day, locale)), undoLabel: words.undoLabel(d.title), dismissLabel: words.dismissLabel(d.title), copyLabel: words.copyLinesLabel(d.title), state: this.plugin.deletions.state(d.id) };
 				}),
 				touch: Platform.isMobile,
-				foldDeleted: Platform.isPhone,
+				foldDeleted: folded,
 				deletedOpen: this.deletedOpen,
 				strings: DAY_LIST_STRINGS[settings.settingsLanguage],
 				locale,

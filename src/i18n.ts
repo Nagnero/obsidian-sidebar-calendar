@@ -261,6 +261,8 @@ export interface DayListStrings {
 	notPutBack: string;
 	/** Under a row whose Undo waits for a newer deletion of the same note. */
 	undoNewerFirst: string;
+	/** Under a row whose note was not found. */
+	noteMissing: string;
 	copyLines: string;
 	copyLinesLabel: (title: string) => string;
 	/** On a phone only the newest Undo row shows at first; this opens, and then closes, the rest. */
@@ -289,8 +291,9 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		undo: 'Undo',
 		undoLabel: (title) => `Undo deleting "${title}"`,
 		dismissLabel: (title) => `Dismiss the Undo for "${title}"`,
-		notPutBack: 'The note changed since the delete, so nothing was written. Copy the lines, or dismiss this row.',
-		undoNewerFirst: 'Undo the newer deletion in this note first.',
+		notPutBack: 'The note changed since the delete, so Undo would not be safe and is off. Copy the lines, or dismiss this row. (Undo returns if the note is exactly as the delete left it.)',
+		noteMissing: 'The note was not found (renamed or deleted outside Obsidian). Copy the lines, or dismiss this row.',
+		undoNewerFirst: 'Undo the newer deletion in this note first (or dismiss it, and this one stays off).',
 		copyLines: 'Copy lines',
 		copyLinesLabel: (title) => `Copy the deleted lines of "${title}"`,
 		earlierDeletions: (count) => `${count} earlier ${count === 1 ? 'deletion' : 'deletions'}`,
@@ -316,8 +319,9 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		undo: '되돌리기',
 		undoLabel: (title) => `"${title}" 항목 삭제 되돌리기`,
 		dismissLabel: (title) => `"${title}" 항목의 되돌리기 닫기`,
-		notPutBack: '지운 뒤에 노트가 바뀌어 아무것도 쓰지 않았습니다. 줄을 복사하거나 이 줄을 닫으세요.',
-		undoNewerFirst: '이 노트에서 더 나중에 지운 항목을 먼저 되돌리세요.',
+		notPutBack: '지운 뒤에 노트가 바뀌어 되돌리기를 끕니다. 줄을 복사하거나 이 줄을 닫으세요. (노트가 지운 직후 모습과 똑같아지면 되돌리기가 다시 켜집니다.)',
+		noteMissing: '노트를 찾을 수 없습니다(Obsidian 밖에서 이름이 바뀌었거나 지워짐). 줄을 복사하거나 이 줄을 닫으세요.',
+		undoNewerFirst: '이 노트에서 더 나중에 지운 항목을 먼저 되돌리세요(닫으면 이 항목은 되돌릴 수 없게 됩니다).',
 		copyLines: '줄 복사',
 		copyLinesLabel: (title) => `"${title}" 항목의 지운 줄 복사`,
 		earlierDeletions: (count) => `이전에 지운 항목 ${count}개`,
@@ -606,8 +610,10 @@ export interface MessageStrings {
 	cannotUndo: (title: string) => string;
 	/** Undo of a deletion that has a newer one in the same note to be undone first. */
 	undoNewerFirst: (title: string) => string;
-	/** A delete that waits because `max` deletions are still to be undone or dismissed. */
-	deletionsFull: (max: number) => string;
+	/** The note is exactly as it was before the delete (Ctrl+Z): the row leaves, nothing was written. */
+	alreadyBack: (title: string) => string;
+	/** A record pushed out to make room, whose lines the notice offers to copy. */
+	undoDropped: (title: string) => string;
 	copiedLines: (title: string) => string;
 	/** An entry copied; `range` is the days of the copy. */
 	copied: (title: string, range: string) => string;
@@ -663,7 +669,8 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		couldNotRestore: (title) => `Could not undo the deletion of "${title}"`,
 		cannotUndo: (title) => `"${title}" was not put back: the note changed since it was deleted (Ctrl+Z in the note counts), so nothing was written. Its row stays, with a button to copy the lines.`,
 		undoNewerFirst: (title) => `Undo the newer deletion in this note first, then "${title}".`,
-		deletionsFull: (max) => `${max} deletions are waiting to be undone. Undo or dismiss one in the calendar's list before deleting more.`,
+		alreadyBack: (title) => `"${title}" is already back in the note (as after Ctrl+Z). Nothing was written.`,
+		undoDropped: (title) => `Undo for "${title}" is no longer kept (too many deletions).`,
 		copiedLines: (title) => `Copied the deleted lines of "${title}" to the clipboard.`,
 		copied: (title, range) => `Copied "${title}" to ${range}.`,
 		undo: 'Undo',
@@ -722,7 +729,8 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		couldNotRestore: (title) => `"${title}" 항목을 되돌리지 못했습니다`,
 		cannotUndo: (title) => `"${title}" 항목을 되돌리지 않았습니다. 지운 뒤에 노트가 바뀌었습니다(노트에서 Ctrl+Z를 한 경우도 포함). 아무것도 쓰지 않았고, 그 줄은 남아 있으며 줄을 복사할 수 있습니다.`,
 		undoNewerFirst: (title) => `이 노트에서 더 나중에 지운 항목을 먼저 되돌린 뒤 "${title}" 항목을 되돌리세요.`,
-		deletionsFull: (max) => `되돌리기를 기다리는 삭제가 ${max}개 있습니다. 더 지우기 전에 캘린더 목록에서 하나를 되돌리거나 닫으세요.`,
+		alreadyBack: (title) => `"${title}" 항목은 이미 노트에 돌아와 있습니다(Ctrl+Z로 되돌린 경우 등). 아무것도 쓰지 않았습니다.`,
+		undoDropped: (title) => `"${title}" 항목의 되돌리기는 더 이상 보관하지 않습니다(삭제가 너무 많음).`,
 		copiedLines: (title) => `"${title}" 항목의 지운 줄을 클립보드에 복사했습니다.`,
 		copied: (title, range) => `"${title}" 항목을 ${range}에 복사했습니다.`,
 		undo: '되돌리기',

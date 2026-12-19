@@ -322,7 +322,7 @@ export function convertEntry(text: string, day: DayKey, rules: ScheduleRules, li
 
 /**
  * `text` without the entry on 0-based `line` of the note dated `day` and its indented lines, and
- * the lines taken out (for a copy to the clipboard). Nothing else changes: no heading goes, not even
+ * the lines taken out and where they were (`offset`, in `text`). Nothing else changes: no heading goes, not even
  * a to-do sub-heading the entry was the last of, and the note stays even when it is left with nothing
  * but its template. Only what `takeEntry` calls the entry's lines goes (the item and the lines
  * indented under it): a child set apart by a blank line stays, as it stays when the entry is moved.
@@ -331,7 +331,7 @@ export function convertEntry(text: string, day: DayKey, rules: ScheduleRules, li
  * `editBlocker` first. Undoing is not done from these lines: the caller keeps `text` and the result,
  * and writes the first back only while the note is exactly the second (see `DeletionLog`).
  */
-export function deleteEntry(text: string, day: DayKey, rules: ScheduleRules, line: number): { text: string; removed: string } | null {
+export function deleteEntry(text: string, day: DayKey, rules: ScheduleRules, line: number): { text: string; removed: string; offset: number } | null {
 	if (!parseSchedule(text, day, rules).some((e) => e.line === line)) return null;
 	const { lines, breaks } = splitLines(text);
 	const { classes } = classify(lines);
@@ -342,7 +342,7 @@ export function deleteEntry(text: string, day: DayKey, rules: ScheduleRules, lin
 	const to = offset(after);
 	// The note's last line has no break of its own, so the break before it goes with it.
 	if (to === text.length && breaks[after - 1] === '' && line > 0) from -= (breaks[line - 1] ?? '').length;
-	return { text: text.slice(0, from) + text.slice(to), removed: text.slice(from, to) };
+	return { text: text.slice(0, from) + text.slice(to), removed: text.slice(from, to), offset: from };
 }
 
 /** An item line cut into the parts `retitleLine` keeps and the one it replaces. */

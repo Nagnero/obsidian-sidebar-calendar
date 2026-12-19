@@ -7,7 +7,7 @@ import { addDays, DayKey, diffDays, todayKey } from './date/dayKey';
 import { CALENDAR_STRINGS, CalendarStrings, DAY_LIST_STRINGS, dateLocale, defaultSettingsLanguage, errorText, MESSAGE_STRINGS, MessageStrings } from './i18n';
 import { DailyNotes, TemplateHeadings } from './data/DailyNotes';
 import { assertEditable, createEditQueue } from './data/editQueue';
-import { DeletionLog, DELETIONS_MAX, undoText } from './data/deletions';
+import { DeletionLog, DeletionRecord, hashText, undoText } from './data/deletions';
 import { EventStore } from './data/EventStore';
 import { noteText, openEditor, rewriteLine, rewriteNote } from './data/noteWrites';
 import { appendScheduleLine, changeEntryKind, convertEntry, copyEntry, countSubheadings, deleteEntry, lineTitle, NewEntry, parseSchedule, putEntry, rangeToken, retitleEntry, retitleLine, ScheduleRules, setEntryEnd, setEntryTask, takeEntry, templateSubheadingLevel } from './data/parseSchedule';
@@ -156,6 +156,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 			renderEdit.cancel();
 		});
 		this.registerEvent(this.app.workspace.on('editor-change', (editor, { file }) => {
+			if (file && this.deletions.has(file.path)) void this.deletionNoteChanged(file.path, editor.getValue());
 			const day = file ? this.dailyNotes.dayOf(file) : null;
 			if (file && day !== null && this.eventStore.updateNote(file.path, day, editor.getValue())) renderEdit();
 		}));
@@ -171,8 +172,17 @@ export default class SidebarCalendarPlugin extends Plugin {
 			// A note named by date outside the daily notes gained or lost a category's H1, or was indexed for the first time.
 			else if (day === null && this.dailyNotes.headingsChanged(file)) redraw();
 		}));
-		// A note renamed or moved keeps its deletions to undo.
-		this.registerEvent(this.app.vault.on('rename', (file, oldPath) => this.deletions.rename(oldPath, file.path)));
+		// A note renamed or moved keeps its deletions to undo; one that changes or goes updates every row's state.
+		this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
+			this.deletions.rename(oldPath, file.path);
+			this.refreshViews();
+		}));
+		this.registerEvent(this.app.vault.on('modify', (file) => void this.deletionNoteChanged(file.path)));
+		this.registerEvent(this.app.vault.on('delete', (file) => {
+			if (!this.deletions.has(file.path)) return;
+			this.deletions.noteChanged(file.path, null);
+			this.refreshViews();
+		}));
 		this.registerEvent(this.app.vault.on('create', (file) => vaultChanged(file)));
 		this.registerEvent(this.app.vault.on('delete', (file) => vaultChanged(file)));
 		this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
@@ -252,10 +262,11 @@ export default class SidebarCalendarPlugin extends Plugin {
 		this.addCommand({
 			id: 'undo-delete',
 			name: t.commandUndoDelete,
-			// Only while there is a deletion to undo, so the palette lists it when it can do something.
+			// Only while there is a deletion that can be undone now, so the palette lists it when it can do something.
 			checkCallback: (checking) => {
-				if (this.deletions.list().length === 0) return false;
-				if (!checking) void this.undoDelete();
+				const live = this.deletions.newestLive();
+				if (!live) return false;
+				if (!checking) void this.undoDelete(live.id);
 				return true;
 			},
 		});
@@ -441,10 +452,6 @@ export default class SidebarCalendarPlugin extends Plugin {
 		menu.addSeparator();
 		menu.addItem((item) =>
 			item.setTitle(t.deleteEntry).setIcon('trash').setWarning(true).onClick(() => {
-				if (this.deletions.full) {
-					new Notice(this.messages().deletionsFull(DELETIONS_MAX));
-					return;
-				}
 				new DeleteModal(this.app, this.strings(), entry.title, formatRange(entry.start, entry.end, this.dateLocale()), () => void this.removeEntry(entry, from)).open();
 			}),
 		);
@@ -499,35 +506,32 @@ export default class SidebarCalendarPlugin extends Plugin {
 	/**
 	 * Deletes `entry`, its line and its indented lines, from its note by the same queue and
 	 * editor-first write as the other edits. No note and no heading goes, even when this leaves a note
-	 * or a sub-heading empty. The note's text before and right after is kept in `deletions`, which the
-	 * calendars' day lists show with an Undo each (`undoDelete`), and a screen reader is told of; a
-	 * delete made from a note's own menu also gets a notice with the button, as no calendar may show
-	 * it. Nothing is deleted while `DELETIONS_MAX` deletions wait to be undone or dismissed. The
-	 * selected day stays.
+	 * or a sub-heading empty. Where its lines were, what they were and a hash of the note's text before
+	 * and after go to `deletions`, which the calendars' day lists show with an Undo each
+	 * (`undoDelete`), and a screen reader is told of; a delete made from a note's own menu also gets a
+	 * notice with the button, as no calendar may show it. A delete is never refused for the sake of
+	 * Undo: past `DELETIONS_MAX` the oldest record that can no longer be undone goes, else the oldest,
+	 * and a notice offers its lines. The selected day stays.
 	 */
 	async removeEntry(entry: EntryRef, from?: EditOrigin): Promise<void> {
 		await this.queue((m) => m.couldNotDelete(entry.title), async () => {
-			if (this.deletions.full) {
-				new Notice(this.messages().deletionsFull(DELETIONS_MAX));
-				return;
-			}
 			const rules = this.scheduleRules();
-			const taken: { before?: string; after?: string; removed?: string } = {};
+			const taken: { before?: string; after?: string; removed?: string; offset?: number } = {};
 			const changed = await rewriteNote(this.app, entry.path, (text) => {
 				if (!this.holds(text, entry)) return null;
 				const before = assertEditable(entry.path, text);
 				const out = deleteEntry(before, entry.start, rules, entry.line);
 				if (!out) return null;
-				Object.assign(taken, { before, after: out.text, removed: out.removed });
+				Object.assign(taken, { before, after: out.text, removed: out.removed, offset: out.offset });
 				return out.text;
 			});
-			if (!changed || taken.before === undefined || taken.after === undefined || taken.removed === undefined) {
+			if (!changed || taken.before === undefined || taken.after === undefined || taken.removed === undefined || taken.offset === undefined) {
 				new Notice(this.messages().changedBeforeConvert(entry.title));
 				return;
 			}
-			const record = this.deletions.add({ path: entry.path, title: entry.title, day: entry.start, before: taken.before, after: taken.after, removed: taken.removed });
-			if (!record) return;
+			const { record, dropped } = this.deletions.add({ path: entry.path, title: entry.title, day: entry.start, before: taken.before, after: taken.after, offset: taken.offset, removed: taken.removed });
 			this.refreshViews();
+			if (dropped) this.offerDropped(dropped);
 			const words = DAY_LIST_STRINGS[this.settings.settingsLanguage];
 			const said = words.deleted(entry.title, formatRange(entry.start, entry.start, this.dateLocale()));
 			for (const view of this.calendarViews()) view.say(said);
@@ -548,53 +552,106 @@ export default class SidebarCalendarPlugin extends Plugin {
 	}
 
 	/**
-	 * Puts the deletion `id` back, and only that one; without an `id` the newest. It writes the note's
-	 * text from before the delete, and only while the note is exactly as the delete left it
-	 * (`undoText`); anything else, Ctrl+Z in the note included, writes nothing, says that the note
-	 * changed, and keeps the row with its Copy lines button. In one note the newest deletion goes
-	 * first: an older one says so and waits. A note renamed since is followed (`DeletionLog.rename`);
-	 * one that is gone or cannot be written counts as changed. A deletion leaves the log only once
-	 * it is undone.
+	 * Puts the deletion `id` back, and only that one; without an `id` the newest that can be undone
+	 * now. It writes the lines back into the note only while the note's text is exactly the one the
+	 * delete left (`undoText`, which also proves the result is exactly the text from before); else it
+	 * writes nothing, says why, and keeps the row with Copy lines. A note that is exactly the text from
+	 * before the delete (Ctrl+Z) needs nothing: the row leaves with a notice. In one note the newest
+	 * deletion goes first. A note renamed since is followed (`DeletionLog.rename`).
 	 */
 	async undoDelete(id?: number): Promise<void> {
-		const record = this.deletions.find(id);
+		const record = id === undefined ? this.deletions.newestLive() : this.deletions.find(id);
 		if (!record || this.undoing.has(record.id)) return;
-		if (this.deletions.blockedBy(record.id)) {
+		const state = this.deletions.state(record.id);
+		if (state === 'blocked') {
 			new Notice(this.messages().undoNewerFirst(record.title));
 			return;
 		}
 		this.undoing.add(record.id);
 		try {
 			await this.queue((m) => m.couldNotRestore(record.title), async () => {
-				let restored = false;
+				const seen: { text?: string; back?: boolean } = {};
+				let next: string | null = null;
 				try {
-					restored = await rewriteNote(this.app, record.path, (text) => undoText(record, text));
+					const wrote = await rewriteNote(this.app, record.path, (text) => {
+						seen.text = text;
+						next = undoText(record, text);
+						seen.back = next === null && hashText(text).h === record.before.h && hashText(text).n === record.before.n;
+						return next;
+					});
+					if (!wrote) next = null;
 				} catch (err) {
-					this.deletions.markRefused(record.id);
+					// Not found (renamed or deleted outside Obsidian), or not writable.
+					this.deletions.noteChanged(record.path, null);
 					this.refreshViews();
 					throw err;
 				}
-				if (restored) {
+				if (next !== null) {
+					this.deletions.noteChanged(record.path, next);
 					this.deletions.take(record.id);
-					this.deletions.clearRefused(record.path);
+				} else if (seen.back) {
+					this.deletions.take(record.id);
+					new Notice(this.messages().alreadyBack(record.title));
 				} else {
-					this.deletions.markRefused(record.id);
+					if (seen.text !== undefined) this.deletions.noteChanged(record.path, seen.text);
 					new Notice(this.messages().cannotUndo(record.title));
 				}
-				this.refreshViews();
+				this.reconcileDeletions();
 			});
 		} finally {
 			this.undoing.delete(record.id);
 		}
 	}
 
+	/** Drops the rows whose note is exactly as it was before the delete (Ctrl+Z), saying so, and redraws every row's state. */
+	reconcileDeletions(): void {
+		for (const record of [...this.deletions.list()]) {
+			if (this.deletions.state(record.id) === 'back') {
+				this.deletions.take(record.id);
+				new Notice(this.messages().alreadyBack(record.title));
+			}
+		}
+		this.refreshViews();
+	}
+
+	/** Tells the log what the note `file` holds now, when a deletion of it is kept; `text` is read from its editor if it is open. */
+	private async deletionNoteChanged(path: string, text?: string): Promise<void> {
+		if (!this.deletions.has(path)) return;
+		let now = text ?? openEditor(this.app, path)?.getValue();
+		if (now === undefined) {
+			const file = this.app.vault.getFileByPath(path);
+			now = file ? await this.app.vault.read(file) : undefined;
+		}
+		this.deletions.noteChanged(path, now ?? null);
+		this.reconcileDeletions();
+	}
+
+	/** A record that was pushed out to make room: its lines are offered for 20 s before they go. */
+	private offerDropped(dropped: DeletionRecord): void {
+		const words = DAY_LIST_STRINGS[this.settings.settingsLanguage];
+		const note = new Notice(
+			createFragment((frag) => {
+				frag.createSpan({ text: this.messages().undoDropped(dropped.title) });
+				const copy = frag.createEl('button', { cls: 'sidebar-calendar__notice-button', text: words.copyLines, attr: { 'aria-label': words.copyLinesLabel(dropped.title) } });
+				copy.addEventListener('click', () => {
+					note.hide();
+					void this.copyRemoved(dropped);
+				});
+			}),
+			20000,
+		);
+	}
+
 	/** Puts the lines of the deletion `id` on the clipboard, for lines that cannot go back where they were. */
 	async copyDeleted(id: number): Promise<void> {
 		const record = this.deletions.find(id);
-		if (!record) return;
+		if (record) await this.copyRemoved(record);
+	}
+
+	private async copyRemoved(record: DeletionRecord): Promise<void> {
 		const m = this.messages();
 		try {
-			await navigator.clipboard.writeText(record.removed.replace(/^\r?\n/, ''));
+			await navigator.clipboard.writeText(record.removed.replace(/^\n/, ''));
 			new Notice(m.copiedLines(record.title));
 		} catch (err) {
 			console.error(err);
@@ -604,7 +661,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 
 	dismissDeleted(id: number): void {
 		this.deletions.take(id);
-		this.refreshViews();
+		this.reconcileDeletions();
 	}
 
 	/**

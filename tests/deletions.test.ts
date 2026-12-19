@@ -1,225 +1,272 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DELETIONS_MAX, DeletionLog, undoText } from '../src/data/deletions';
+import { DELETIONS_MAX, DeletionLog, hashText, lineBreaks, undoText } from '../src/data/deletions';
 import { deleteEntry } from '../src/data/parseSchedule';
 import { DAY_LIST_STRINGS, MESSAGE_STRINGS } from '../src/i18n';
 
 const RULES = { kinds: ['업무'], hiddenSubheading: 'To do', plainItems: true };
 const DAY = '2026-10-20';
 
-/** A note kept in memory, by its path. */
-type Notes = Record<string, string>;
+/** The notes of a vault in memory and the log, kept as the plugin keeps them: every write tells the log (`noteChanged`). */
+class Vault {
+	log = new DeletionLog();
+	notes: Record<string, string> = {};
+	back: string[] = [];
 
-/** Deletes the entry on `line` of the note `path`, and logs it, as `removeEntry` does. */
-function remove(log: DeletionLog, notes: Notes, line: number, title: string, path = 'a.md') {
-	const before = notes[path] ?? '';
-	const out = deleteEntry(before, DAY, RULES, line);
-	assert.ok(out);
-	notes[path] = out.text;
-	const record = log.add({ path, title, day: DAY, before, after: out.text, removed: out.removed });
-	assert.ok(record);
-	return record;
-}
-
-/** What pressing Undo on the row `id` does (`undoDelete`): 'blocked', 'refused' (kept) or 'undone'. */
-function undo(log: DeletionLog, notes: Notes, id: number): 'blocked' | 'refused' | 'undone' {
-	const record = log.find(id);
-	assert.ok(record);
-	if (log.blockedBy(record.id)) return 'blocked';
-	const next = undoText(record, notes[record.path] ?? '');
-	if (next === null) {
-		log.markRefused(record.id);
-		return 'refused';
+	constructor(notes: Record<string, string>) {
+		for (const [path, text] of Object.entries(notes)) this.notes[path] = text;
 	}
-	notes[record.path] = next;
-	log.take(record.id);
-	log.clearRefused(record.path);
-	return 'undone';
+
+	/** A change to a note by anybody (the user, a sync, the editor's Ctrl+Z): as `modify` and `editor-change` report it. */
+	write(path: string, text: string) {
+		this.notes[path] = text;
+		this.log.noteChanged(path, text);
+		this.reconcile();
+	}
+
+	/** As `reconcileDeletions`: rows whose note is exactly as before the delete leave. */
+	reconcile() {
+		for (const record of [...this.log.list()]) {
+			if (this.log.state(record.id) === 'back') {
+				this.log.take(record.id);
+				this.back.push(record.title);
+			}
+		}
+	}
+
+	/** Deletes the entry on `line` and logs it, as `removeEntry` does. */
+	remove(line: number, title: string, path = 'a.md') {
+		const before = this.notes[path] ?? '';
+		const out = deleteEntry(before, DAY, RULES, line);
+		assert.ok(out);
+		this.notes[path] = out.text;
+		const added = this.log.add({ path, title, day: DAY, before, after: out.text, offset: out.offset, removed: out.removed });
+		return added;
+	}
+
+	/** Pressing Undo on the row `id` (`undoDelete`): 'undone', 'refused' (nothing written, the row stays), 'back' or 'off' (no button). */
+	undo(id: number): 'undone' | 'refused' | 'back' | 'off' {
+		const record = this.log.find(id);
+		assert.ok(record);
+		if (this.log.state(id) !== 'live') return 'off';
+		const text = this.notes[record.path];
+		const next = text === undefined ? null : undoText(record, text);
+		if (next === null) return 'refused';
+		this.write(record.path, next);
+		this.log.take(id);
+		return 'undone';
+	}
+
+	text(path = 'a.md') {
+		return this.notes[path] ?? '';
+	}
 }
 
 const permutations = <T>(items: T[]): T[][] =>
 	items.length <= 1 ? [items] : items.flatMap((item, i) => permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [item, ...rest]));
 
-test('Undo writes the text from before the delete only while the note is exactly the text the delete left', () => {
-	const notes: Notes = { 'a.md': '# 업무\n- [ ] A\n- [ ] B\n- [ ] C\n' };
-	const base = notes['a.md'] ?? '';
-	const b = remove(new DeletionLog(), notes, 2, 'B');
-	assert.equal(undoText(b, notes['a.md'] ?? ''), base);
-	assert.equal(undoText(b, '# 업무\n- [ ] A\n- [ ] C\n '), null, 'one more character');
-	assert.equal(undoText(b, '# 업무\n- [ ] A\n- [ ] C'), null, 'one less');
-	assert.equal(undoText(b, base), null, 'the note is already as it was before');
-	assert.equal(undoText(b, ''), null);
-	// Line breaks: an open note's editor reads \n, the file may hold \r\n; the text written keeps the current breaks.
-	assert.equal(undoText({ before: 'a\nb\n', after: 'a\n' }, 'a\r\n'), 'a\r\nb\r\n');
-	assert.equal(undoText({ before: 'a\r\nb\r\n', after: 'a\r\n' }, 'a\n'), 'a\nb\n');
-	assert.equal(undoText({ before: 'a\r\nb\r\n', after: 'a\r\n' }, 'a\r\n'), 'a\r\nb\r\n', 'the same bytes: the text as it was');
+test('the hash covers the text and its length, whichever line breaks it has', () => {
+	assert.deepEqual(hashText('a\r\nb\r\n'), hashText('a\nb\n'));
+	assert.notEqual(hashText('a\nb\n').h, hashText('a\nc\n').h);
+	assert.notEqual(hashText('ab').n, hashText('abc').n);
+	// Note-sized texts that differ in one character or in order do not collide.
+	const seen = new Set<string>();
+	for (let i = 0; i < 20000; i++) seen.add(hashText(`# 업무\n- [ ] ${i}\n- [ ] ${i * 7 % 1000}\n`).h);
+	assert.equal(seen.size, 20000);
+	assert.equal(hashText('ab\ncd').h === hashText('cd\nab').h, false);
+	assert.equal(lineBreaks('a\nb'), 'lf');
+	assert.equal(lineBreaks('a\r\nb'), 'crlf');
+	assert.equal(lineBreaks('a\r\nb\nc'), 'mixed');
+	assert.equal(lineBreaks('a\rb'), 'mixed');
+	assert.equal(lineBreaks(''), 'lf');
 });
 
-test('three adjacent deletions: every order of pressing Undo leaves only valid notes, and newest first gives the original back', () => {
+test('Undo writes the lines at their offset only into the exact text the delete left, and proves the result is the text from before', () => {
+	const v = new Vault({ 'a.md': '# 업무\n- [ ] A\n- [ ] B\n- [ ] C\n' });
+	const base = v.text();
+	const { record } = v.remove(2, 'B');
+	assert.equal(record.removed, '- [ ] B\n');
+	assert.equal(undoText(record, v.text()), base);
+	for (const other of [v.text() + ' ', v.text().slice(0, -1), v.text().replace('C', 'D'), base, '', '# 업무\n- [ ] A\n- [ ] C\n\n']) assert.equal(undoText(record, other), null, JSON.stringify(other));
+	// The result is checked too: a record whose offset is wrong writes nothing.
+	assert.equal(undoText({ ...record, offset: record.offset + 1 }, v.text()), null);
+	assert.equal(undoText({ ...record, removed: '- [ ] X\n' }, v.text()), null);
+	// An edit of the same length is not the text the delete left.
+	assert.equal(undoText(record, v.text().replace('A', 'Z')), null);
+});
+
+test('line breaks: a CRLF note comes back byte for byte, an editor that reads \\n works on it, a mixed note is left alone', () => {
+	const crlf = '# 업무\r\n- [ ] A\r\n  - 안건\r\n- [ ] B\r\n- [ ] C';
+	for (const line of [1, 3, 4]) {
+		const v = new Vault({ 'a.md': crlf });
+		const { record } = v.remove(line, 'x');
+		assert.equal(undoText(record, v.text()), crlf, `line ${line}, as the file`);
+		assert.equal(undoText(record, v.text().replace(/\r\n/g, '\n')), crlf.replace(/\r\n/g, '\n'), `line ${line}, as the editor reads it`);
+	}
+	const v = new Vault({ 'a.md': '# 업무\n- [ ] A\n- [ ] B\n' });
+	const { record } = v.remove(1, 'A');
+	assert.equal(undoText(record, '# 업무\r\n- [ ] B\n'), null, 'mixed line breaks');
+	v.log.noteChanged('a.md', '# 업무\r\n- [ ] B\n');
+	assert.equal(v.log.state(record.id), 'changed', 'and the row does not offer it');
+});
+
+test('three adjacent deletions: any order of presses writes only valid notes, and rows without Undo cannot be pressed', () => {
 	const base = '# 업무\n- [ ] a1\n- [ ] b1\n- [ ] c1\n- [ ] d1\n- [ ] e1\n';
 	for (const order of permutations([0, 1, 2])) {
-		const log = new DeletionLog();
-		const notes: Notes = { 'a.md': base };
-		const valid = new Set<string>([base]);
-		const records = [remove(log, notes, 2, 'b1'), remove(log, notes, 2, 'c1'), remove(log, notes, 2, 'd1')];
-		for (const r of records) valid.add(r.after);
-		const afterAll = notes['a.md'];
-		assert.equal(afterAll, '# 업무\n- [ ] a1\n- [ ] e1\n');
-		// Each press is tried until it works, as a user would: the others say "newer first" or are refused.
-		const results: string[] = [];
+		const v = new Vault({ 'a.md': base });
+		const ids = [v.remove(2, 'b1').record.id, v.remove(2, 'c1').record.id, v.remove(2, 'd1').record.id];
+		const valid = new Set([base, v.text()]);
+		assert.deepEqual(ids.map((id) => v.log.state(id)), ['blocked', 'blocked', 'live']);
 		for (const i of order) {
-			results.push(undo(log, notes, (records[i] as { id: number }).id));
-			assert.ok(valid.has(notes['a.md'] ?? ''), `a valid note after ${results.join(',')}: ${JSON.stringify(notes['a.md'])}`);
+			const before = v.text();
+			const result = v.undo(ids[i] as number);
+			if (result === 'off') assert.equal(v.text(), before, 'no button, nothing written');
+			valid.add(v.text());
+			assert.ok(valid.has(v.text()));
 		}
-		const newestFirst = order.join() === '2,1,0';
-		if (newestFirst) assert.equal(notes['a.md'], base, 'the original byte for byte');
-		// Pressing again, newest first, always finishes the job.
-		for (const r of [...records].reverse()) if (log.find(r.id)) assert.equal(undo(log, notes, r.id), 'undone');
-		assert.equal(notes['a.md'], base, `after finishing newest first (first presses ${order.join()})`);
-		assert.equal(log.list().length, 0);
+		for (const id of [...ids].reverse()) if (v.log.find(id)) assert.equal(v.undo(id), 'undone');
+		assert.equal(v.text(), base);
+		assert.equal(v.log.list().length, 0);
 	}
 });
 
-test('an older deletion of a note waits for the newer one: no Undo is offered, and the wrong press writes nothing', () => {
-	const log = new DeletionLog();
-	const notes: Notes = { 'a.md': '# 업무\n- [ ] a1\n- [ ] b1\n- [ ] c1\n- [ ] d1\n' };
-	const b = remove(log, notes, 2, 'b1');
-	const c = remove(log, notes, 2, 'c1');
-	assert.equal(log.blockedBy(b.id)?.id, c.id);
-	assert.equal(log.blockedBy(c.id), null, 'the newest can be undone now');
-	const text = notes['a.md'];
-	assert.equal(undo(log, notes, b.id), 'blocked');
-	assert.equal(notes['a.md'], text, 'nothing written');
-	assert.equal(log.find(b.id)?.refused, false, 'blocked is not refused');
-	assert.equal(undo(log, notes, c.id), 'undone');
-	assert.equal(log.blockedBy(b.id), null, 'now b1 can go');
-	assert.equal(undo(log, notes, b.id), 'undone');
-	assert.equal(notes['a.md'], '# 업무\n- [ ] a1\n- [ ] b1\n- [ ] c1\n- [ ] d1\n');
-});
-
-test('repeated lines never make Undo claim a deletion is back, and every one goes back to its own place', () => {
-	// N1: the last of "A B C A B C", whose lines also occur earlier in the note.
+test('repeated lines: every delete goes back to its own place, never "already back", never lost', () => {
 	const same = '# 업무\n- [ ] A\n- [ ] B\n- [ ] C\n- [ ] A\n- [ ] B\n- [ ] C\n';
 	for (const text of [same, same.trimEnd(), '# 업무\r\n- [ ] A\r\n- [ ] B\r\n- [ ] C\r\n- [ ] A\r\n- [ ] B\r\n- [ ] C\r\n']) {
 		for (let line = 1; line <= 6; line++) {
-			const log = new DeletionLog();
-			const notes: Notes = { 'a.md': text };
-			const r = remove(log, notes, line, `line ${line}`);
-			assert.notEqual(notes['a.md'], text);
-			assert.equal(undo(log, notes, r.id), 'undone');
-			assert.equal(notes['a.md'], text, `line ${line} of ${JSON.stringify(text)} back byte for byte`);
+			const v = new Vault({ 'a.md': text });
+			const { record } = v.remove(line, `line ${line}`);
+			assert.equal(v.log.state(record.id), 'live');
+			assert.equal(v.undo(record.id), 'undone');
+			assert.equal(v.text(), text, `line ${line} of ${JSON.stringify(text)}`);
 		}
 	}
-	// R-B: identical entries, from Copy to the same day.
 	for (const count of [4, 6]) {
 		const water = '# 업무\n' + '- [ ] 물 마시기\n'.repeat(count);
 		for (let line = 1; line <= count; line++) {
-			const log = new DeletionLog();
-			const notes: Notes = { 'a.md': water };
-			const r = remove(log, notes, line, '물 마시기');
-			assert.equal((notes['a.md'] ?? '').split('\n').length, water.split('\n').length - 1);
-			assert.equal(undo(log, notes, r.id), 'undone');
-			assert.equal(notes['a.md'], water);
+			const v = new Vault({ 'a.md': water });
+			const { record } = v.remove(line, '물 마시기');
+			assert.equal(v.undo(record.id), 'undone');
+			assert.equal(v.text(), water);
 		}
 	}
-	// A tail that repeats, as in `a x a x a`.
 	const tail = '# 업무\n- [ ] a\n- [ ] x\n- [ ] a\n- [ ] x\n- [ ] a\n';
-	const log = new DeletionLog();
-	const notes: Notes = { 'a.md': tail };
-	const r = remove(log, notes, 5, 'a');
-	assert.equal(undo(log, notes, r.id), 'undone');
-	assert.equal(notes['a.md'], tail);
+	const v = new Vault({ 'a.md': tail });
+	assert.equal(v.undo(v.remove(5, 'a').record.id), 'undone');
+	assert.equal(v.text(), tail);
 });
 
-test('Ctrl+Z in the editor after a delete: the row is refused and keeps its lines, and nothing is written twice', () => {
-	const base = '# 업무\n- [ ] 가\n- [ ] 다\n';
-	const log = new DeletionLog();
-	const notes: Notes = { 'a.md': base };
-	const r = remove(log, notes, 2, '다');
-	notes['a.md'] = base; // the editor's own undo put the lines back
-	assert.equal(undo(log, notes, r.id), 'refused');
-	assert.equal(notes['a.md'], base, 'not written again');
-	assert.equal(log.find(r.id)?.refused, true);
-	assert.equal(log.find(r.id)?.removed, '- [ ] 다\n', 'the lines are kept for Copy lines');
-	assert.equal(undo(log, notes, r.id), 'refused', 'and again');
-	assert.equal(notes['a.md'], base);
-	assert.equal(log.list().length, 1, 'it leaves only when dismissed');
-	assert.equal(log.take(r.id)?.id, r.id);
-});
-
-test('a neighbour edited, or anything else in the note, refuses; the row stays and works again once the note is as the delete left it', () => {
-	const log = new DeletionLog();
-	const notes: Notes = { 'a.md': '# 업무\n- [ ] 앞\n- [ ] 가운데\n- [ ] 뒤\n' };
-	const r = remove(log, notes, 2, '가운데');
-	const left = notes['a.md'] ?? '';
-	for (const edited of [left.replace('앞', '앞 수정'), left.replace('뒤', '뒤 수정'), '메모\n' + left, left + '- [ ] 새\n', left.replace('# 업무', '# 업무 목록')]) {
-		notes['a.md'] = edited;
-		assert.equal(undo(log, notes, r.id), 'refused');
-		assert.equal(notes['a.md'], edited, 'nothing written');
-		assert.equal(log.list().length, 1);
+test('deleting is never refused: eleven deletes all stay, all undoable newest first', () => {
+	const entries = Array.from({ length: 12 }, (_, i) => `- [ ] e${i}\n`);
+	const base = '# 업무\n' + entries.join('');
+	const v = new Vault({ 'a.md': base });
+	const ids: number[] = [];
+	for (let i = 0; i < 11; i++) {
+		const { record, dropped } = v.remove(1, `e${i}`);
+		assert.equal(dropped, null);
+		ids.push(record.id);
 	}
-	assert.equal(log.find(r.id)?.refused, true);
-	notes['a.md'] = left;
-	assert.equal(undo(log, notes, r.id), 'undone');
-	assert.equal(notes['a.md'], '# 업무\n- [ ] 앞\n- [ ] 가운데\n- [ ] 뒤\n');
-	assert.equal(log.find(r.id), null);
+	assert.equal(v.log.list().length, 11, 'none pushed out, none refused');
+	for (const id of ids.reverse()) assert.equal(v.undo(id), 'undone');
+	assert.equal(v.text(), base);
 });
 
-test('deletions of different notes do not wait for each other', () => {
-	const log = new DeletionLog();
-	const notes: Notes = { 'a.md': '# 업무\n- [ ] A1\n- [ ] A2\n', 'b.md': '# 업무\n- [ ] B1\n- [ ] B2\n' };
-	const a = remove(log, notes, 1, 'A1', 'a.md');
-	const b = remove(log, notes, 1, 'B1', 'b.md');
-	assert.equal(log.blockedBy(a.id), null, 'b.md is another note');
-	assert.equal(undo(log, notes, a.id), 'undone');
-	assert.equal(notes['a.md'], '# 업무\n- [ ] A1\n- [ ] A2\n');
-	assert.equal(notes['b.md'], '# 업무\n- [ ] B2\n', 'untouched');
-	assert.equal(undo(log, notes, b.id), 'undone');
-	assert.equal(notes['b.md'], '# 업무\n- [ ] B1\n- [ ] B2\n');
-	// A refusal in one note does not hold up the other.
-	const x = remove(log, notes, 1, 'A1', 'a.md');
-	const y = remove(log, notes, 1, 'B1', 'b.md');
-	notes['a.md'] = 'changed';
-	assert.equal(undo(log, notes, x.id), 'refused');
-	assert.equal(undo(log, notes, y.id), 'undone');
+test('past the cap the oldest record that cannot be undone goes first, else the oldest, and it is handed back to offer its lines', () => {
+	assert.ok(DELETIONS_MAX >= 50);
+	const live = '# 업무\n' + Array.from({ length: DELETIONS_MAX + 5 }, (_, i) => `- [ ] n${i}\n`).join('');
+	const v = new Vault({ 'live.md': live, 'dead.md': '# 업무\n- [ ] dead\n- [ ] keep\n' });
+	const oldest = v.remove(1, 'n0', 'live.md').record;
+	const dead = v.remove(1, 'dead', 'dead.md').record;
+	v.write('dead.md', v.text('dead.md') + 'edited\n');
+	assert.equal(v.log.state(dead.id), 'changed');
+	for (let i = 1; i < DELETIONS_MAX - 1; i++) assert.equal(v.remove(1, `n${i}`, 'live.md').dropped, null);
+	assert.equal(v.log.list().length, DELETIONS_MAX);
+	const first = v.remove(1, `n${DELETIONS_MAX}`, 'live.md');
+	assert.equal(first.dropped?.id, dead.id, 'the dead one, though it is not the oldest');
+	assert.equal(first.dropped?.removed, '- [ ] dead\n', 'with its lines');
+	assert.equal(v.log.find(oldest.id)?.id, oldest.id);
+	const second = v.remove(1, `n${DELETIONS_MAX + 1}`, 'live.md');
+	assert.equal(second.dropped?.id, oldest.id, 'no dead one: the oldest');
+	assert.equal(v.log.list().length, DELETIONS_MAX);
+	// A record still waiting for a newer one in its note is not dead: it is not dropped before one that is.
+	assert.equal(v.log.state(v.log.list()[DELETIONS_MAX - 1]?.id ?? 0), 'blocked');
 });
 
-test('a renamed or moved note is followed, a folder rename too; without the rename the Undo has no note to write', () => {
-	const log = new DeletionLog();
-	const notes: Notes = { 'Daily/2026-12-21.md': '# 업무\n- [ ] 가\n- [ ] 나\n' };
-	const r = remove(log, notes, 2, '나', 'Daily/2026-12-21.md');
-	log.rename('Daily/2026-12-21.md', 'Archive/2026-12-21.md');
-	notes['Archive/2026-12-21.md'] = notes['Daily/2026-12-21.md'] ?? '';
-	delete notes['Daily/2026-12-21.md'];
-	assert.equal(log.find(r.id)?.path, 'Archive/2026-12-21.md');
-	assert.equal(undo(log, notes, r.id), 'undone');
-	assert.equal(notes['Archive/2026-12-21.md'], '# 업무\n- [ ] 가\n- [ ] 나\n');
-	// A folder renamed: the notes inside follow; a folder named alike does not.
-	const other: Notes = { 'Daily/a.md': '# 업무\n- [ ] 가\n- [ ] 나\n', 'Daily2/a.md': '# 업무\n- [ ] 가\n- [ ] 나\n' };
-	const one = remove(log, other, 2, '나', 'Daily/a.md');
-	const two = remove(log, other, 2, '나', 'Daily2/a.md');
-	log.rename('Daily', 'Old');
-	assert.equal(log.find(one.id)?.path, 'Old/a.md');
-	assert.equal(log.find(two.id)?.path, 'Daily2/a.md');
-	// A note nobody renamed through Obsidian is simply not there: the text read is empty, which is no match.
-	assert.equal(undoText(one, ''), null);
+test('Ctrl+Z, or any way the note gets back to the text from before: the row leaves, nothing is written', () => {
+	const base = '# 업무\n- [ ] 가\n- [ ] 나\n- [ ] 다\n';
+	const v = new Vault({ 'a.md': base });
+	const { record } = v.remove(2, '나');
+	assert.equal(v.log.state(record.id), 'live');
+	v.write('a.md', base); // the editor's Ctrl+Z
+	assert.deepEqual(v.back, ['나'], 'told once');
+	assert.equal(v.log.list().length, 0);
+	assert.equal(v.text(), base, 'nothing written');
+	// With a newer deletion of the same note: its Ctrl+Z makes the older one undoable again.
+	const w = new Vault({ 'a.md': base });
+	const older = w.remove(1, '가').record;
+	const newer = w.remove(1, '나').record;
+	assert.equal(w.log.state(older.id), 'blocked');
+	w.write('a.md', '# 업무\n- [ ] 나\n- [ ] 다\n');
+	assert.equal(w.log.state(older.id), 'live');
+	assert.equal(w.log.find(newer.id), null);
+	assert.equal(w.undo(older.id), 'undone');
+	assert.equal(w.text(), base);
+	// The same press when the log was not told yet: the lines are in, the hash of the note says so.
+	assert.equal(undoText(record, base), null);
+	assert.equal(hashText(base).h, record.before.h);
 });
 
-test('the log holds a fixed number and never drops one to make room: a further delete waits for an Undo or a dismiss', () => {
-	const log = new DeletionLog();
-	const notes: Notes = { 'a.md': '# 업무\n' + Array.from({ length: DELETIONS_MAX + 2 }, (_, i) => `- [ ] ${i}\n`).join('') };
-	const first = remove(log, notes, 1, '0');
-	log.markRefused(first.id);
-	for (let i = 1; i < DELETIONS_MAX; i++) remove(log, notes, 1, String(i));
-	assert.equal(log.full, true);
-	assert.equal(log.list().length, DELETIONS_MAX);
-	assert.equal(log.add({ path: 'a.md', title: 'x', day: DAY, before: 'a', after: 'b', removed: 'c' }), null, 'refused, not made at the oldest one\'s cost');
-	assert.equal(log.list().length, DELETIONS_MAX);
-	assert.equal(log.find(first.id)?.refused, true, 'the oldest, refused, is still there with its lines');
-	assert.equal(log.take(first.id)?.id, first.id);
-	assert.equal(log.full, false);
-	assert.ok(log.add({ path: 'a.md', title: 'y', day: DAY, before: 'a', after: 'b', removed: 'c' }));
-	assert.deepEqual(new Set(log.list().map((r) => r.id)).size, DELETIONS_MAX);
+test('rows follow the note: edited, reverted, deleted and found again, and a dismissed newer row', () => {
+	const v = new Vault({ 'a.md': '# 업무\n- [ ] 앞\n- [ ] 가운데\n- [ ] 뒤\n' });
+	const { record } = v.remove(2, '가운데');
+	const left = v.text();
+	assert.equal(v.log.state(record.id), 'live');
+	for (const edited of [left.replace('앞', '앞 수정'), left.replace('뒤', '뒤 수정'), '메모\n' + left, left + '- [ ] 새\n', left.replace('# 업무', '# 업무 목록'), left.replace('앞', '앞.')]) {
+		v.write('a.md', edited);
+		assert.equal(v.log.state(record.id), 'changed', JSON.stringify(edited));
+		assert.equal(v.undo(record.id), 'off', 'no Undo is offered, so none is refused');
+		assert.equal(record.removed, '- [ ] 가운데\n', 'Copy lines has its lines');
+	}
+	v.write('a.md', left);
+	assert.equal(v.log.state(record.id), 'live', 'live again once the note is exactly as the delete left it');
+	v.log.noteChanged('a.md', null);
+	assert.equal(v.log.state(record.id), 'missing');
+	v.write('a.md', left);
+	assert.equal(v.log.state(record.id), 'live');
+	// Dismiss the newer: the older one cannot be undone any more, and says so at once.
+	const w = new Vault({ 'a.md': '# 업무\n- [ ] A\n- [ ] B\n- [ ] C\n' });
+	const older = w.remove(1, 'A').record;
+	const newer = w.remove(1, 'B').record;
+	assert.equal(w.log.state(older.id), 'blocked');
+	assert.equal(w.log.state(newer.id), 'live');
+	w.log.take(newer.id);
+	assert.equal(w.log.state(older.id), 'changed', 'no Undo button that would be refused');
+	assert.equal(w.undo(older.id), 'off');
+	assert.equal(older.removed, '- [ ] A\n');
+});
+
+test('deletions of different notes do not wait for each other; a rename and a folder rename are followed', () => {
+	const v = new Vault({ 'Daily/a.md': '# 업무\n- [ ] A1\n- [ ] A2\n', 'Daily/b.md': '# 업무\n- [ ] B1\n- [ ] B2\n', 'Other/c.md': '# 업무\n- [ ] C1\n- [ ] C2\n' });
+	const a = v.remove(1, 'A1', 'Daily/a.md').record;
+	const b = v.remove(1, 'B1', 'Daily/b.md').record;
+	const c = v.remove(1, 'C1', 'Other/c.md').record;
+	assert.deepEqual([a, b, c].map((r) => v.log.state(r.id)), ['live', 'live', 'live']);
+	assert.equal(v.undo(a.id), 'undone');
+	assert.equal(v.text('Daily/a.md'), '# 업무\n- [ ] A1\n- [ ] A2\n');
+	assert.equal(v.text('Daily/b.md'), '# 업무\n- [ ] B2\n');
+	// Renames: the record and what the log knows of the note move together.
+	v.log.rename('Daily', 'Old');
+	v.notes['Old/b.md'] = v.text('Daily/b.md');
+	assert.equal(v.log.find(b.id)?.path, 'Old/b.md');
+	assert.equal(v.log.find(c.id)?.path, 'Other/c.md');
+	assert.equal(v.log.state(b.id), 'live');
+	assert.equal(v.undo(b.id), 'undone');
+	assert.equal(v.text('Old/b.md'), '# 업무\n- [ ] B1\n- [ ] B2\n');
+	v.log.rename('Other/c.md', 'Other/d.md');
+	assert.equal(v.log.state(c.id), 'live');
+	// A note renamed behind Obsidian's back is not found: the row says so.
+	v.log.noteChanged('Other/d.md', null);
+	assert.equal(v.log.state(c.id), 'missing');
 });
 
 test('the rows and notices say plainly what happened, in both languages', () => {
@@ -229,11 +276,12 @@ test('the rows and notices say plainly what happened, in both languages', () => 
 		assert.match(words.deleted('회의', 'Mon, Dec 21'), /회의.*Mon, Dec 21/);
 		assert.match(words.undoLabel('회의'), /회의/);
 		assert.match(words.dismissLabel('회의'), /회의/);
-		assert.notEqual(words.undoLabel('회의'), words.dismissLabel('회의'));
-		assert.notEqual(words.notPutBack, words.undoNewerFirst);
+		assert.match(words.copyLinesLabel('회의'), /회의/);
+		assert.equal(new Set([words.notPutBack, words.undoNewerFirst, words.noteMissing]).size, 3);
 		assert.match(messages.cannotUndo('x'), /Ctrl\+Z/);
+		assert.match(messages.alreadyBack('x'), /x/);
+		assert.match(messages.undoDropped('x'), /x/);
 		assert.match(messages.undoNewerFirst('x'), /x/);
-		assert.match(messages.deletionsFull(DELETIONS_MAX), new RegExp(String(DELETIONS_MAX)));
 		assert.doesNotMatch(messages.kindChanged('x', '개인'), /#/, 'no Markdown in a notice');
 	}
 });

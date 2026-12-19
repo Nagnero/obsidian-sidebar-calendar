@@ -19,11 +19,11 @@ export interface DayListModel {
 	/** How many more overdue to-dos there are than `overdue` lists. */
 	moreOverdue: number;
 	/** The deletions that can be undone, newest first: each is a row under the day's name with its own Undo. */
-	deleted: readonly { id: number; text: string; undoLabel: string; dismissLabel: string; copyLabel: string; refused: boolean; blocked: boolean }[];
+	deleted: readonly { id: number; text: string; undoLabel: string; dismissLabel: string; copyLabel: string; state: 'live' | 'blocked' | 'changed' | 'missing' | 'back' }[];
 	/** Whether entries are added by a long press, rather than by a double-click or a drag. */
 	touch: boolean;
-	/** On a phone the list pane is small: only the newest of several Undo rows shows, and `deletedOpen` shows the rest. */
-	foldDeleted: boolean;
+	/** How many of the newest Undo rows show before the rest fold behind a button (one on a phone, whose list pane is small); `deletedOpen` shows the rest. */
+	foldDeleted: number;
 	deletedOpen: boolean;
 	strings: DayListStrings;
 	locale: string;
@@ -97,12 +97,12 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 
 	// Rows in the list rather than a notice, which on a phone would cover the calendar's header. Each
 	// names its deletion and undoes only that one; the view announces a new one (`CalendarView.say`).
-	const foldable = model.foldDeleted && model.deleted.length > 1;
-	for (const deleted of foldable && !model.deletedOpen ? model.deleted.slice(0, 1) : model.deleted) {
+	const foldable = model.deleted.length > model.foldDeleted;
+	for (const deleted of foldable && !model.deletedOpen ? model.deleted.slice(0, model.foldDeleted) : model.deleted) {
 		const row = list.createDiv({ cls: 'sidebar-calendar__day-list-undo', attr: { role: 'group', 'aria-label': deleted.text } });
 		row.createSpan({ cls: 'sidebar-calendar__day-list-undo-text', text: deleted.text });
 		// Only a deletion that can be undone now has an Undo: in one note the newest goes first.
-		if (!deleted.blocked) {
+		if (deleted.state === 'live') {
 			const undo = row.createEl('button', {
 				cls: 'sidebar-calendar__day-list-undo-button',
 				text: model.strings.undo,
@@ -110,20 +110,20 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 			});
 			undo.addEventListener('click', () => handlers.onUndoDelete(deleted.id));
 		}
-		if (deleted.refused) {
-			const copy = row.createEl('button', { text: model.strings.copyLines, attr: { 'aria-label': deleted.copyLabel, 'data-focus': `list:copy:${deleted.id}` } });
-			copy.addEventListener('click', () => handlers.onCopyDeleted(deleted.id));
-		}
+		// Copy lines is always there: the lines are never only in the note's history.
+		const copy = row.createEl('button', { text: model.strings.copyLines, attr: { 'aria-label': deleted.copyLabel, 'data-focus': `list:copy:${deleted.id}` } });
+		copy.addEventListener('click', () => handlers.onCopyDeleted(deleted.id));
 		const dismiss = row.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': deleted.dismissLabel, 'data-focus': `list:dismiss:${deleted.id}` } });
 		setIcon(dismiss, 'x');
 		dismiss.addEventListener('click', () => handlers.onDismissDeleted(deleted.id));
-		if (deleted.blocked) row.createDiv({ cls: 'sidebar-calendar__day-list-undo-note', text: model.strings.undoNewerFirst });
-		else if (deleted.refused) row.createDiv({ cls: 'sidebar-calendar__day-list-undo-note', text: model.strings.notPutBack });
+		// A row that cannot be undone now says why, in plain words.
+		const why = { blocked: model.strings.undoNewerFirst, changed: model.strings.notPutBack, missing: model.strings.noteMissing, live: '', back: '' }[deleted.state];
+		if (why !== '') row.createDiv({ cls: 'sidebar-calendar__day-list-undo-note', text: why });
 	}
 	if (foldable) {
 		const toggle = list.createEl('button', { cls: 'clickable-icon sidebar-calendar__day-list-more', attr: { 'data-focus': 'list:deleted-more', 'aria-expanded': String(model.deletedOpen) } });
 		setIcon(toggle.createSpan({ cls: 'sidebar-calendar__day-list-more-icon' }), model.deletedOpen ? 'chevron-up' : 'chevron-down');
-		toggle.createSpan({ text: model.deletedOpen ? model.strings.hideEarlierDeletions : model.strings.earlierDeletions(model.deleted.length - 1) });
+		toggle.createSpan({ text: model.deletedOpen ? model.strings.hideEarlierDeletions : model.strings.earlierDeletions(model.deleted.length - model.foldDeleted) });
 		toggle.addEventListener('click', () => handlers.onToggleDeleted(!model.deletedOpen));
 	}
 
