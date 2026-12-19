@@ -225,6 +225,8 @@ export class CalendarView extends ItemView {
 	 */
 	say(text: string): void {
 		this.sayQueue.push(text);
+		// A burst (many deletes in a script) does not read on for minutes: only the newest few wait their turn.
+		while (this.sayQueue.length > 3) this.sayQueue.shift();
 		if (!this.saying) this.sayNext();
 	}
 
@@ -402,7 +404,8 @@ export class CalendarView extends ItemView {
 			? overdueEntries(events, today, this.allOverdue)
 			: { shown: [], more: 0 };
 		// With a single row nothing is folded; the next time there are several they start folded again.
-		const folded = Platform.isPhone ? 1 : 3;
+		// Only the newest row shows, on every screen, so the day's own entries stay in sight; the rest are behind a button.
+		const folded = 1;
 		if (this.plugin.deletions.list().length <= folded) this.deletedOpen = false;
 		const list = renderDayList(
 			root,
@@ -416,7 +419,9 @@ export class CalendarView extends ItemView {
 				moreOverdue: overdue.more,
 				deleted: this.plugin.deletions.list().map((d) => {
 					const words = DAY_LIST_STRINGS[settings.settingsLanguage];
-					return { id: d.id, text: words.deleted(d.title, formatRange(d.day, d.day, locale)), undoLabel: words.undoLabel(d.title), dismissLabel: words.dismissLabel(d.title), copyLabel: words.copyLinesLabel(d.title), state: this.plugin.deletions.state(d.id) };
+					const full = words.deleted(d.title, formatRange(d.day, d.day, locale));
+					// Under its own day the row is shorter, to leave room for the day's entries; the day stays in its name for a screen reader.
+					return { id: d.id, text: d.day === this.selectedDay ? words.deletedHere(d.title) : full, label: full, undoLabel: words.undoLabel(d.title), dismissLabel: words.dismissLabel(d.title), copyLabel: words.copyLinesLabel(d.title), state: this.plugin.deletions.state(d.id) };
 				}),
 				touch: Platform.isMobile,
 				foldDeleted: folded,

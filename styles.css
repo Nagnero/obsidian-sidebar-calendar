@@ -622,14 +622,20 @@ body.sidebar-calendar-is-moving * {
 	border-radius: var(--radius-s);
 }
 
-.sidebar-calendar__day-list-undo-text {
-	flex: 1 1 auto;
+.sidebar-calendar__day-list-undo-body {
+	display: flex;
+	flex: 1 1 5em;
+	flex-direction: column;
 	min-width: 0;
+}
+
+.sidebar-calendar__day-list-undo-text {
 	overflow-wrap: anywhere;
 }
 
 .sidebar-calendar__day-list-undo-note {
-	flex: 1 0 100%;
+	font-size: var(--font-ui-smaller);
+	line-height: var(--line-height-tight);
 	color: var(--text-error);
 }
 
@@ -1116,4 +1122,12 @@ body.sidebar-calendar-is-moving * {
 	text-align: end;
 	font-variant-numeric: tabular-nums;
 	color: var(--text-normal);
+}
+
+/* The "+N" button in the newest Undo row that opens the rows behind it. */
+.sidebar-calendar__day-list-undo-more {
+	flex: none;
+	min-width: var(--sidebar-calendar-target);
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
 }

@@ -170,6 +170,39 @@ export class DeletionLog {
 		return !note.mixed && same(note.hash, record.after) ? 'live' : 'changed';
 	}
 
+	/** Every row's state now. */
+	states(): Map<number, RowState> {
+		return new Map(this.records.map((r) => [r.id, this.state(r.id)]));
+	}
+
+	/** Whether some row's state differs from `shown`, the states last drawn (or a row came or went). */
+	differs(shown: ReadonlyMap<number, RowState>): boolean {
+		return this.records.length !== shown.size || this.records.some((r) => shown.get(r.id) !== this.state(r.id));
+	}
+
+	/** The rows whose note is exactly the text from before the delete, other than those in `skip`: records being undone, whose own write leads there. */
+	backRows(skip: ReadonlySet<number> = new Set()): DeletionRecord[] {
+		return this.records.filter((r) => !skip.has(r.id) && this.state(r.id) === 'back');
+	}
+
+	/**
+	 * How rows moved since `shown`: those that lost their Undo because the note changed (`off`) and those that got it back
+	 * (`on`). A row that is new, being undone (`skip`), or only waiting for a newer one is not a move.
+	 */
+	moves(shown: ReadonlyMap<number, RowState>, skip: ReadonlySet<number> = new Set()): { off: DeletionRecord[]; on: DeletionRecord[] } {
+		const off: DeletionRecord[] = [];
+		const on: DeletionRecord[] = [];
+		const dead = (x: RowState) => x === 'changed' || x === 'missing';
+		for (const record of this.records) {
+			const was = shown.get(record.id);
+			const now = this.state(record.id);
+			if (was === undefined || was === now || skip.has(record.id)) continue;
+			if (was === 'live' && dead(now)) off.push(record);
+			else if (dead(was) && now === 'live') on.push(record);
+		}
+		return { off, on };
+	}
+
 	/** The newest deletion that can be undone now, for the command; null when none. */
 	newestLive(): DeletionRecord | null {
 		return this.records.find((r) => this.state(r.id) === 'live') ?? null;

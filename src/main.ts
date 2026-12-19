@@ -7,7 +7,7 @@ import { addDays, DayKey, diffDays, todayKey } from './date/dayKey';
 import { CALENDAR_STRINGS, CalendarStrings, DAY_LIST_STRINGS, dateLocale, defaultSettingsLanguage, errorText, MESSAGE_STRINGS, MessageStrings } from './i18n';
 import { DailyNotes, TemplateHeadings } from './data/DailyNotes';
 import { assertEditable, createEditQueue } from './data/editQueue';
-import { DeletionLog, DeletionRecord, hashText, undoText } from './data/deletions';
+import { DeletionLog, DeletionRecord, hashText, RowState, undoText } from './data/deletions';
 import { EventStore } from './data/EventStore';
 import { noteText, openEditor, rewriteLine, rewriteNote } from './data/noteWrites';
 import { appendScheduleLine, changeEntryKind, convertEntry, copyEntry, countSubheadings, deleteEntry, lineTitle, NewEntry, parseSchedule, putEntry, rangeToken, retitleEntry, retitleLine, ScheduleRules, setEntryEnd, setEntryTask, takeEntry, templateSubheadingLevel } from './data/parseSchedule';
@@ -40,6 +40,10 @@ export default class SidebarCalendarPlugin extends Plugin {
 	readonly deletions = new DeletionLog();
 	/** The deletions whose Undo is running, so a second press does not run it again. */
 	private readonly undoing = new Set<number>();
+	/** The state each row was last drawn and announced with, to see which rows changed. */
+	private shownStates = new Map<number, RowState>();
+	/** `reconcileDeletions` a moment after the last change of a note, so a burst of keystrokes redraws once. */
+	private readonly reconcileSoon = debounce(() => this.reconcileDeletions(), 200);
 	settings!: SidebarCalendarSettings;
 	eventStore!: EventStore;
 	dailyNotes!: DailyNotes;
@@ -154,6 +158,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 			refresh.cancel();
 			redraw.cancel();
 			renderEdit.cancel();
+			this.reconcileSoon.cancel();
 		});
 		this.registerEvent(this.app.workspace.on('editor-change', (editor, { file }) => {
 			if (file && this.deletions.has(file.path)) void this.deletionNoteChanged(file.path, editor.getValue());
@@ -530,7 +535,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 				return;
 			}
 			const { record, dropped } = this.deletions.add({ path: entry.path, title: entry.title, day: entry.start, before: taken.before, after: taken.after, offset: taken.offset, removed: taken.removed });
-			this.refreshViews();
+			this.reconcileDeletions();
 			if (dropped) this.offerDropped(dropped);
 			const words = DAY_LIST_STRINGS[this.settings.settingsLanguage];
 			const said = words.deleted(entry.title, formatRange(entry.start, entry.start, this.dateLocale()));
@@ -603,18 +608,34 @@ export default class SidebarCalendarPlugin extends Plugin {
 		}
 	}
 
-	/** Drops the rows whose note is exactly as it was before the delete (Ctrl+Z), saying so, and redraws every row's state. */
+	/**
+	 * Drops the rows whose note is exactly as it was before the delete (Ctrl+Z), saying so, redraws,
+	 * and has a screen reader told of a row that lost its Undo or got it back. A row being undone right
+	 * now is left alone: its own write is what makes the note differ, and it leaves by itself.
+	 */
 	reconcileDeletions(): void {
-		for (const record of [...this.deletions.list()]) {
-			if (this.deletions.state(record.id) === 'back') {
-				this.deletions.take(record.id);
-				new Notice(this.messages().alreadyBack(record.title));
-			}
+		for (const record of this.deletions.backRows(this.undoing)) {
+			this.deletions.take(record.id);
+			new Notice(this.messages().alreadyBack(record.title));
 		}
+		const { off, on } = this.deletions.moves(this.shownStates, this.undoing);
+		const words = this.messages();
+		for (const record of off) this.announce(words.undoOff(record.title));
+		for (const record of on) this.announce(words.undoOn(record.title));
+		this.shownStates = this.deletions.states();
 		this.refreshViews();
 	}
 
-	/** Tells the log what the note `file` holds now, when a deletion of it is kept; `text` is read from its editor if it is open. */
+	/** Has every calendar's screen-reader region say `text`, after what it is already saying. */
+	private announce(text: string): void {
+		for (const view of this.calendarViews()) view.say(text);
+	}
+
+	/**
+	 * Tells the log what the note `path` holds now, when a deletion of it is kept; `text` is read from its
+	 * editor if it is open. The log learns at once, since the check on a press reads the note itself; the
+	 * rows are redrawn, shortly after, only when some row's state changed, so typing stays light.
+	 */
 	private async deletionNoteChanged(path: string, text?: string): Promise<void> {
 		if (!this.deletions.has(path)) return;
 		let now = text ?? openEditor(this.app, path)?.getValue();
@@ -623,7 +644,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 			now = file ? await this.app.vault.read(file) : undefined;
 		}
 		this.deletions.noteChanged(path, now ?? null);
-		this.reconcileDeletions();
+		if (this.deletions.differs(this.shownStates)) this.reconcileSoon();
 	}
 
 	/** A record that was pushed out to make room: its lines are offered for 20 s before they go. */

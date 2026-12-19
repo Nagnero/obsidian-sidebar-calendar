@@ -253,6 +253,8 @@ export interface DayListStrings {
 	createNote: string;
 	/** The row that says what was deleted, with its Undo and dismiss buttons. */
 	deleted: (title: string, day: string) => string;
+	/** The same without the day, for a row under that very day, where it is no news. */
+	deletedHere: (title: string) => string;
 	undo: string;
 	/** What each of that row's buttons is called to a screen reader. */
 	undoLabel: (title: string) => string;
@@ -263,6 +265,10 @@ export interface DayListStrings {
 	undoNewerFirst: string;
 	/** Under a row whose note was not found. */
 	noteMissing: string;
+	/** The longer explanation of each of those three, shown as the note's tooltip and read by a screen reader. */
+	whyChanged: string;
+	whyNewerFirst: string;
+	whyMissing: string;
 	copyLines: string;
 	copyLinesLabel: (title: string) => string;
 	/** On a phone only the newest Undo row shows at first; this opens, and then closes, the rest. */
@@ -288,12 +294,16 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		openNote: 'Open note',
 		createNote: 'Create note',
 		deleted: (title, day) => `Deleted "${title}" (${day})`,
+		deletedHere: (title) => `Deleted "${title}"`,
 		undo: 'Undo',
 		undoLabel: (title) => `Undo deleting "${title}"`,
 		dismissLabel: (title) => `Dismiss the Undo for "${title}"`,
-		notPutBack: 'The note changed since the delete, so Undo would not be safe and is off. Copy the lines, or dismiss this row. (Undo returns if the note is exactly as the delete left it.)',
-		noteMissing: 'The note was not found (renamed or deleted outside Obsidian). Copy the lines, or dismiss this row.',
-		undoNewerFirst: 'Undo the newer deletion in this note first (or dismiss it, and this one stays off).',
+		notPutBack: 'The note changed since the delete.',
+		noteMissing: 'The note was not found.',
+		whyChanged: 'The note changed since the delete, so Undo would not be safe and is off. Copy the lines, or dismiss this row. Undo returns if the note is exactly as the delete left it.',
+		whyNewerFirst: 'In one note the newest deletion is undone first. Undo the newer one, then this one. Dismissing the newer one turns this one off for good.',
+		whyMissing: 'The note was not found: it was renamed or deleted outside Obsidian. Copy the lines, or dismiss this row.',
+		undoNewerFirst: 'Undo the newer one first.',
 		copyLines: 'Copy lines',
 		copyLinesLabel: (title) => `Copy the deleted lines of "${title}"`,
 		earlierDeletions: (count) => `${count} earlier ${count === 1 ? 'deletion' : 'deletions'}`,
@@ -316,12 +326,16 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		openNote: '노트 열기',
 		createNote: '노트 만들기',
 		deleted: (title, day) => `"${title}" 항목을 지웠습니다 (${day})`,
+		deletedHere: (title) => `"${title}" 지움`,
 		undo: '되돌리기',
 		undoLabel: (title) => `"${title}" 항목 삭제 되돌리기`,
 		dismissLabel: (title) => `"${title}" 항목의 되돌리기 닫기`,
-		notPutBack: '지운 뒤에 노트가 바뀌어 되돌리기를 끕니다. 줄을 복사하거나 이 줄을 닫으세요. (노트가 지운 직후 모습과 똑같아지면 되돌리기가 다시 켜집니다.)',
-		noteMissing: '노트를 찾을 수 없습니다(Obsidian 밖에서 이름이 바뀌었거나 지워짐). 줄을 복사하거나 이 줄을 닫으세요.',
-		undoNewerFirst: '이 노트에서 더 나중에 지운 항목을 먼저 되돌리세요(닫으면 이 항목은 되돌릴 수 없게 됩니다).',
+		notPutBack: '지운 뒤 노트가 바뀌었습니다.',
+		noteMissing: '노트를 찾을 수 없습니다.',
+		whyChanged: '지운 뒤에 노트가 바뀌어 되돌리기를 끕니다. 줄을 복사하거나 이 줄을 닫으세요. 노트가 지운 직후 모습과 똑같아지면 되돌리기가 다시 켜집니다.',
+		whyNewerFirst: '한 노트에서는 더 나중에 지운 것부터 되돌립니다. 더 나중 것을 먼저 되돌린 뒤 이 항목을 되돌리세요. 더 나중 것을 닫으면 이 항목은 되돌릴 수 없게 됩니다.',
+		whyMissing: '노트를 찾을 수 없습니다. Obsidian 밖에서 이름이 바뀌었거나 지워졌습니다. 줄을 복사하거나 이 줄을 닫으세요.',
+		undoNewerFirst: '더 나중 것을 먼저 되돌리세요.',
 		copyLines: '줄 복사',
 		copyLinesLabel: (title) => `"${title}" 항목의 지운 줄 복사`,
 		earlierDeletions: (count) => `이전에 지운 항목 ${count}개`,
@@ -612,6 +626,9 @@ export interface MessageStrings {
 	undoNewerFirst: (title: string) => string;
 	/** The note is exactly as it was before the delete (Ctrl+Z): the row leaves, nothing was written. */
 	alreadyBack: (title: string) => string;
+	/** Spoken when a row loses its Undo because the note changed, and when it gets it back. */
+	undoOff: (title: string) => string;
+	undoOn: (title: string) => string;
 	/** A record pushed out to make room, whose lines the notice offers to copy. */
 	undoDropped: (title: string) => string;
 	copiedLines: (title: string) => string;
@@ -670,6 +687,8 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		cannotUndo: (title) => `"${title}" was not put back: the note changed since it was deleted (Ctrl+Z in the note counts), so nothing was written. Its row stays, with a button to copy the lines.`,
 		undoNewerFirst: (title) => `Undo the newer deletion in this note first, then "${title}".`,
 		alreadyBack: (title) => `"${title}" is already back in the note (as after Ctrl+Z). Nothing was written.`,
+		undoOff: (title) => `Undo for "${title}" is off: the note changed.`,
+		undoOn: (title) => `Undo for "${title}" is available again.`,
 		undoDropped: (title) => `Undo for "${title}" is no longer kept (too many deletions).`,
 		copiedLines: (title) => `Copied the deleted lines of "${title}" to the clipboard.`,
 		copied: (title, range) => `Copied "${title}" to ${range}.`,
@@ -730,6 +749,8 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		cannotUndo: (title) => `"${title}" 항목을 되돌리지 않았습니다. 지운 뒤에 노트가 바뀌었습니다(노트에서 Ctrl+Z를 한 경우도 포함). 아무것도 쓰지 않았고, 그 줄은 남아 있으며 줄을 복사할 수 있습니다.`,
 		undoNewerFirst: (title) => `이 노트에서 더 나중에 지운 항목을 먼저 되돌린 뒤 "${title}" 항목을 되돌리세요.`,
 		alreadyBack: (title) => `"${title}" 항목은 이미 노트에 돌아와 있습니다(Ctrl+Z로 되돌린 경우 등). 아무것도 쓰지 않았습니다.`,
+		undoOff: (title) => `"${title}" 항목의 되돌리기가 꺼졌습니다. 노트가 바뀌었습니다.`,
+		undoOn: (title) => `"${title}" 항목을 다시 되돌릴 수 있습니다.`,
 		undoDropped: (title) => `"${title}" 항목의 되돌리기는 더 이상 보관하지 않습니다(삭제가 너무 많음).`,
 		copiedLines: (title) => `"${title}" 항목의 지운 줄을 클립보드에 복사했습니다.`,
 		copied: (title, range) => `"${title}" 항목을 ${range}에 복사했습니다.`,

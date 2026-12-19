@@ -285,3 +285,46 @@ test('the rows and notices say plainly what happened, in both languages', () => 
 		assert.doesNotMatch(messages.kindChanged('x', '개인'), /#/, 'no Markdown in a notice');
 	}
 });
+
+test('a record being undone is not reported back by the note change its own write causes (the false "already back" notice)', () => {
+	const v = new Vault({ 'a.md': '# 업무\n- [ ] 가\n- [ ] 나\n' });
+	const { record } = v.remove(2, '나');
+	// The write of the Undo reaches the editor before the record is taken: the note then equals the text from before.
+	v.log.noteChanged('a.md', '# 업무\n- [ ] 가\n- [ ] 나\n');
+	assert.equal(v.log.state(record.id), 'back');
+	assert.deepEqual(v.log.backRows().map((r) => r.id), [record.id], 'a change by anybody else: reported');
+	assert.deepEqual(v.log.backRows(new Set([record.id])), [], 'while it is being undone: not reported');
+});
+
+test('which rows lost or regained Undo since they were drawn, and none for a row that is new, undone, or only waiting', () => {
+	const v = new Vault({ 'a.md': '# 업무\n- [ ] A\n- [ ] B\n- [ ] C\n', 'b.md': '# 업무\n- [ ] X\n- [ ] Y\n' });
+	const older = v.remove(1, 'A').record;
+	const newer = v.remove(1, 'B').record;
+	const other = v.remove(1, 'X', 'b.md').record;
+	let shown = v.log.states();
+	assert.deepEqual([older, newer, other].map((r) => shown.get(r.id)), ['blocked', 'live', 'live']);
+	assert.equal(v.log.differs(shown), false);
+	assert.deepEqual(v.log.moves(shown), { off: [], on: [] });
+	// A new record is no move.
+	v.remove(1, 'Y', 'b.md');
+	assert.equal(v.log.differs(shown), true, 'a row came');
+	assert.deepEqual(v.log.moves(shown), { off: [], on: [] });
+	shown = v.log.states();
+	// The note a.md is edited: the newer row loses Undo (the older was never live), b.md's rows are untouched.
+	v.write('a.md', v.text('a.md') + 'x\n');
+	assert.equal(v.log.differs(shown), true);
+	const moved = v.log.moves(shown);
+	assert.deepEqual(moved.off.map((r) => r.title), ['B'], 'only the one that had an Undo');
+	assert.deepEqual(moved.on, []);
+	shown = v.log.states();
+	assert.equal(v.log.differs(shown), false, 'another keystroke in the same state is no change: no redraw');
+	v.write('a.md', v.text('a.md') + 'y\n');
+	assert.equal(v.log.differs(shown), false);
+	// Reverted: the newer row has its Undo back.
+	v.write('a.md', '# 업무\n- [ ] C\n');
+	const back = v.log.moves(shown);
+	assert.deepEqual(back.on.map((r) => r.title), ['B']);
+	assert.deepEqual(back.off, []);
+	// A row being undone is not a move.
+	assert.deepEqual(v.log.moves(shown, new Set([newer.id])), { off: [], on: [] });
+});

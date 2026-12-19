@@ -19,7 +19,8 @@ export interface DayListModel {
 	/** How many more overdue to-dos there are than `overdue` lists. */
 	moreOverdue: number;
 	/** The deletions that can be undone, newest first: each is a row under the day's name with its own Undo. */
-	deleted: readonly { id: number; text: string; undoLabel: string; dismissLabel: string; copyLabel: string; state: 'live' | 'blocked' | 'changed' | 'missing' | 'back' }[];
+	/** Newest first; only the first `foldDeleted` show until `deletedOpen`. */
+	deleted: readonly { id: number; text: string; label: string; undoLabel: string; dismissLabel: string; copyLabel: string; state: 'live' | 'blocked' | 'changed' | 'missing' | 'back' }[];
 	/** Whether entries are added by a long press, rather than by a double-click or a drag. */
 	touch: boolean;
 	/** How many of the newest Undo rows show before the rest fold behind a button (one on a phone, whose list pane is small); `deletedOpen` shows the rest. */
@@ -98,9 +99,14 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 	// Rows in the list rather than a notice, which on a phone would cover the calendar's header. Each
 	// names its deletion and undoes only that one; the view announces a new one (`CalendarView.say`).
 	const foldable = model.deleted.length > model.foldDeleted;
-	for (const deleted of foldable && !model.deletedOpen ? model.deleted.slice(0, model.foldDeleted) : model.deleted) {
-		const row = list.createDiv({ cls: 'sidebar-calendar__day-list-undo', attr: { role: 'group', 'aria-label': deleted.text } });
-		row.createSpan({ cls: 'sidebar-calendar__day-list-undo-text', text: deleted.text });
+	for (const [index, deleted] of (foldable && !model.deletedOpen ? model.deleted.slice(0, model.foldDeleted) : model.deleted).entries()) {
+		const row = list.createDiv({ cls: 'sidebar-calendar__day-list-undo', attr: { role: 'group', 'aria-label': deleted.label } });
+		// The words and, when the row cannot be undone now, the reason, one above the other, so the buttons keep their line.
+		const body = row.createDiv({ cls: 'sidebar-calendar__day-list-undo-body' });
+		body.createSpan({ cls: 'sidebar-calendar__day-list-undo-text', text: deleted.text });
+		const why = { blocked: model.strings.undoNewerFirst, changed: model.strings.notPutBack, missing: model.strings.noteMissing, live: '', back: '' }[deleted.state];
+		const long = { blocked: model.strings.whyNewerFirst, changed: model.strings.whyChanged, missing: model.strings.whyMissing, live: '', back: '' }[deleted.state];
+		if (why !== '') body.createDiv({ cls: 'sidebar-calendar__day-list-undo-note', text: why, attr: { title: long, role: 'note', 'aria-description': long } });
 		// Only a deletion that can be undone now has an Undo: in one note the newest goes first.
 		if (deleted.state === 'live') {
 			const undo = row.createEl('button', {
@@ -110,21 +116,30 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 			});
 			undo.addEventListener('click', () => handlers.onUndoDelete(deleted.id));
 		}
-		// Copy lines is always there: the lines are never only in the note's history.
-		const copy = row.createEl('button', { text: model.strings.copyLines, attr: { 'aria-label': deleted.copyLabel, 'data-focus': `list:copy:${deleted.id}` } });
-		copy.addEventListener('click', () => handlers.onCopyDeleted(deleted.id));
+		// Copy lines is on every row that cannot be undone, and on a computer on the others too; on a phone a row that
+		// has its Undo leaves it out, to stay one short line (the Undo itself brings the lines back).
+		if (!(model.touch && deleted.state === 'live')) {
+			// An icon, so a row stays one short line of buttons in a narrow sidebar; its name is its tooltip and its label.
+			const copy = row.createEl('button', {
+				cls: 'clickable-icon',
+				attr: { 'aria-label': deleted.copyLabel, title: model.strings.copyLines, 'data-focus': `list:copy:${deleted.id}` },
+			});
+			setIcon(copy, 'copy');
+			copy.addEventListener('click', () => handlers.onCopyDeleted(deleted.id));
+		}
+		// The button for the rows behind the newest sits in the newest row, so it takes no line of its own in a small list.
+		if (foldable && index === 0) {
+			const label = model.deletedOpen ? model.strings.hideEarlierDeletions : model.strings.earlierDeletions(model.deleted.length - model.foldDeleted);
+			const toggle = row.createEl('button', {
+				cls: 'clickable-icon sidebar-calendar__day-list-undo-more',
+				text: model.deletedOpen ? '−' : `+${model.deleted.length - model.foldDeleted}`,
+				attr: { 'aria-label': label, title: label, 'aria-expanded': String(model.deletedOpen), 'data-focus': 'list:deleted-more' },
+			});
+			toggle.addEventListener('click', () => handlers.onToggleDeleted(!model.deletedOpen));
+		}
 		const dismiss = row.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': deleted.dismissLabel, 'data-focus': `list:dismiss:${deleted.id}` } });
 		setIcon(dismiss, 'x');
 		dismiss.addEventListener('click', () => handlers.onDismissDeleted(deleted.id));
-		// A row that cannot be undone now says why, in plain words.
-		const why = { blocked: model.strings.undoNewerFirst, changed: model.strings.notPutBack, missing: model.strings.noteMissing, live: '', back: '' }[deleted.state];
-		if (why !== '') row.createDiv({ cls: 'sidebar-calendar__day-list-undo-note', text: why });
-	}
-	if (foldable) {
-		const toggle = list.createEl('button', { cls: 'clickable-icon sidebar-calendar__day-list-more', attr: { 'data-focus': 'list:deleted-more', 'aria-expanded': String(model.deletedOpen) } });
-		setIcon(toggle.createSpan({ cls: 'sidebar-calendar__day-list-more-icon' }), model.deletedOpen ? 'chevron-up' : 'chevron-down');
-		toggle.createSpan({ text: model.deletedOpen ? model.strings.hideEarlierDeletions : model.strings.earlierDeletions(model.deleted.length - model.foldDeleted) });
-		toggle.addEventListener('click', () => handlers.onToggleDeleted(!model.deletedOpen));
 	}
 
 	// A day with nothing to list says how to add to it, the one place a gesture can be taught.
