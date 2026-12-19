@@ -10,7 +10,7 @@ import { assertEditable, createEditQueue } from './data/editQueue';
 import { DeletionLog } from './data/deletions';
 import { EventStore } from './data/EventStore';
 import { noteText, openEditor, rewriteLine, rewriteNote } from './data/noteWrites';
-import { appendScheduleLine, changeEntryKind, convertEntry, copyEntry, countSubheadings, DeletedEntry, deleteEntry, lineTitle, NewEntry, parseSchedule, putEntry, rangeToken, restoreEntry, retitleEntry, retitleLine, ScheduleRules, setEntryEnd, setEntryTask, takeEntry, templateSubheadingLevel } from './data/parseSchedule';
+import { appendScheduleLine, changeEntryKind, convertEntry, copyEntry, countSubheadings, DeletedEntry, alreadyBack, deleteEntry, lineTitle, NewEntry, parseSchedule, putEntry, rangeToken, restoreEntry, retitleEntry, retitleLine, ScheduleRules, setEntryEnd, setEntryTask, takeEntry, templateSubheadingLevel } from './data/parseSchedule';
 import type { CalendarEvent } from './types';
 import { AddEntryModal, refuseTitle } from './ui/AddEntryModal';
 import { appLocale, CalendarView } from './ui/CalendarView';
@@ -38,6 +38,8 @@ export interface EditOrigin {
 export default class SidebarCalendarPlugin extends Plugin {
 	/** The last few deletions, each shown in the calendars' day lists with its own Undo; see `DeletionLog`. */
 	readonly deletions = new DeletionLog();
+	/** The deletions whose Undo is running, so a second press does not run it again. */
+	private readonly undoing = new Set<number>();
 	settings!: SidebarCalendarSettings;
 	eventStore!: EventStore;
 	dailyNotes!: DailyNotes;
@@ -533,17 +535,58 @@ export default class SidebarCalendarPlugin extends Plugin {
 
 	/**
 	 * Puts the deletion `id` back exactly where it was, and only that one; without an `id` the
-	 * newest. When the lines around its place changed or are not unique (see `restoreEntry`) it says
-	 * so and writes nothing. Either way it is no longer offered.
+	 * newest. The deletion is dropped only once its lines are back, or are found to be in the note
+	 * already (as after Ctrl+Z). When the lines around its place changed or are not unique (see
+	 * `restoreEntry`), or the note cannot be written (renamed, an unclosed code block), it says so,
+	 * writes nothing and keeps the row, which then also offers to copy the lines (`copyDeleted`).
 	 */
 	async undoDelete(id?: number): Promise<void> {
-		const record = this.deletions.take(id);
+		const record = this.deletions.find(id);
+		if (!record || this.undoing.has(record.id)) return;
+		this.undoing.add(record.id);
+		try {
+			await this.queue((m) => m.couldNotRestore(record.title), async () => {
+				const seen: { back?: boolean } = {};
+				let restored = false;
+				try {
+					restored = await rewriteNote(this.app, record.path, (text) => {
+						const editable = assertEditable(record.path, text);
+						const next = restoreEntry(editable, record.lines);
+						seen.back = next === null && alreadyBack(editable, record.lines);
+						return next;
+					});
+				} catch (err) {
+					this.deletions.markRefused(record.id);
+					this.refreshViews();
+					throw err;
+				}
+				const m = this.messages();
+				if (restored || seen.back) {
+					this.deletions.take(record.id);
+					if (seen.back) new Notice(m.alreadyBack(record.title));
+				} else {
+					this.deletions.markRefused(record.id);
+					new Notice(m.cannotUndo(record.title));
+				}
+				this.refreshViews();
+			});
+		} finally {
+			this.undoing.delete(record.id);
+		}
+	}
+
+	/** Puts the lines of the deletion `id` on the clipboard, for lines that cannot go back where they were. */
+	async copyDeleted(id: number): Promise<void> {
+		const record = this.deletions.find(id);
 		if (!record) return;
-		this.refreshViews();
-		await this.queue((m) => m.couldNotRestore(record.title), async () => {
-			const restored = await rewriteNote(this.app, record.path, (text) => restoreEntry(assertEditable(record.path, text), record.lines));
-			if (!restored) new Notice(this.messages().cannotUndo(record.title));
-		});
+		const m = this.messages();
+		try {
+			await navigator.clipboard.writeText(record.lines.text.replace(/^\r?\n/, ''));
+			new Notice(m.copiedLines(record.title));
+		} catch (err) {
+			console.error(err);
+			new Notice(m.couldNotRestore(record.title));
+		}
 	}
 
 	dismissDeleted(id: number): void {

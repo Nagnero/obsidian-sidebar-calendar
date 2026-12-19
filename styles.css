@@ -611,6 +611,7 @@ body.sidebar-calendar-is-moving * {
 /* What was deleted last, with its Undo: a row of the list, so it never covers the header. */
 .sidebar-calendar__day-list-undo {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--size-4-2);
 	padding: var(--size-4-1) var(--size-4-2);
@@ -625,6 +626,11 @@ body.sidebar-calendar-is-moving * {
 	flex: 1 1 auto;
 	min-width: 0;
 	overflow-wrap: anywhere;
+}
+
+.sidebar-calendar__day-list-undo-note {
+	flex: 1 0 100%;
+	color: var(--text-error);
 }
 
 .sidebar-calendar__day-list-undo-button {

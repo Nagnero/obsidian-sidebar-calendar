@@ -67,6 +67,9 @@ export class CalendarView extends ItemView {
 	private nextFocus: string | null = null;
 	/** The unseen line `say` reads from, once made. */
 	private live: HTMLElement | null = null;
+	/** What `say` still has to read out, and whether it is reading one now. */
+	private sayQueue: string[] = [];
+	private saying = false;
 	/** Bar text colors by bar color, for the theme shown now; see `barText`. */
 	private barTexts = new Map<string, string>();
 	private canvas: CanvasRenderingContext2D | null = null;
@@ -87,6 +90,8 @@ export class CalendarView extends ItemView {
 	private stale = false;
 	/** The user asked to see every overdue to-do, not only the most recent ones. */
 	private allOverdue = false;
+	/** On a phone, whether the Undo rows past the newest are shown; see `DayListModel.foldDeleted`. */
+	private deletedOpen = false;
 	private wheelDistance = 0;
 	private lastWheel = -Infinity;
 	/** The window when the current drag began, shown again if the drag ends without doing anything. */
@@ -192,16 +197,32 @@ export class CalendarView extends ItemView {
 	 * made along with its text is often not read out; the text is cleared after a moment.
 	 */
 	say(text: string): void {
+		this.sayQueue.push(text);
+		if (!this.saying) this.sayNext();
+	}
+
+	/** One announcement at a time, each left in the region for a few seconds, so a later one never cuts an earlier one short. */
+	private sayNext(): void {
+		const text = this.sayQueue.shift();
+		if (text === undefined) {
+			this.saying = false;
+			return;
+		}
+		this.saying = true;
 		const region = (this.live ??= this.containerEl.createDiv({ cls: 'sidebar-calendar__sr-only', attr: { 'aria-live': 'polite', 'aria-atomic': 'true' } }));
 		region.setText('');
 		const win = this.containerEl.win;
 		win.setTimeout(() => region.setText(text), 100);
-		win.setTimeout(() => region.setText(''), 4000);
+		win.setTimeout(() => {
+			region.setText('');
+			this.sayNext();
+		}, 4000);
 	}
 
 	async onClose(): Promise<void> {
 		this.live?.remove();
 		this.live = null;
+		this.sayQueue = [];
 		this.resizeObserver?.disconnect();
 		this.drag.cancel();
 		this.contentEl.empty();
@@ -262,15 +283,24 @@ export class CalendarView extends ItemView {
 			// with the list where it was, for the next one: a notice says where it went instead, unless
 			// the calendar shows that day.
 			this.plugin.addEntryItems(menu, event, (evt) => void this.openEvent(event, evt), { view: this, stays: overdue });
-			// Escape closes a menu and leaves the focus on the page body; it goes back to where the menu was opened.
+			// Escape closes a menu and leaves the focus on the page body, or in the open note's editor on some versions
+			// of Obsidian; it goes back to where the menu was opened. A click elsewhere is left to go where it clicked.
 			const doc = this.contentEl.doc;
 			const origin = ('preventDefault' in at ? (at.target as HTMLElement | null) : doc.activeElement?.instanceOf(HTMLElement) ? doc.activeElement : null)?.closest<HTMLElement>('[data-focus]');
 			const key = origin?.dataset.focus;
 			if (key !== undefined) {
+				// Obsidian takes the Escape key before a listener here sees it, so a press outside the menu is what is noticed.
+				let clickedAway = false;
+				const onPress = (evt: PointerEvent) => {
+					if (!((evt.target as Node | null)?.instanceOf(Element) && (evt.target as Element).closest('.menu'))) clickedAway = true;
+				};
+				doc.win.addEventListener('pointerdown', onPress, true);
 				menu.onHide(() => {
+					doc.win.removeEventListener('pointerdown', onPress, true);
 					// After the menu's own choice has run: a dialog it opened has the focus by then.
 					this.contentEl.win.setTimeout(() => {
-						if (doc.activeElement && doc.activeElement !== doc.body) return;
+						const active = doc.activeElement;
+						if (active && active !== doc.body && (clickedAway || this.contentEl.contains(active))) return;
 						if (doc.querySelector('.modal-container')) return;
 						this.contentEl.querySelector<HTMLElement>(`[data-focus="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
 					}, 0);
@@ -359,6 +389,8 @@ export class CalendarView extends ItemView {
 		const overdue = settings.showOverdue && this.selectedDay === today
 			? overdueEntries(events, today, this.allOverdue)
 			: { shown: [], more: 0 };
+		// With a single row nothing is folded; the next time there are several they start folded again.
+		if (this.plugin.deletions.list().length <= 1) this.deletedOpen = false;
 		const list = renderDayList(
 			root,
 			{
@@ -371,9 +403,11 @@ export class CalendarView extends ItemView {
 				moreOverdue: overdue.more,
 				deleted: this.plugin.deletions.list().map((d) => {
 					const words = DAY_LIST_STRINGS[settings.settingsLanguage];
-					return { id: d.id, text: words.deleted(d.title, formatRange(d.day, d.day, locale)), undoLabel: words.undoLabel(d.title), dismissLabel: words.dismissLabel(d.title) };
+					return { id: d.id, text: words.deleted(d.title, formatRange(d.day, d.day, locale)), undoLabel: words.undoLabel(d.title), dismissLabel: words.dismissLabel(d.title), copyLabel: words.copyLinesLabel(d.title), refused: d.refused };
 				}),
 				touch: Platform.isMobile,
+				foldDeleted: Platform.isPhone,
+				deletedOpen: this.deletedOpen,
 				strings: DAY_LIST_STRINGS[settings.settingsLanguage],
 				locale,
 				paint,
@@ -388,6 +422,12 @@ export class CalendarView extends ItemView {
 				onMoveToToday: (event) => void this.plugin.moveEntry(event, today, { view: this }),
 				onUndoDelete: (id) => void this.plugin.undoDelete(id),
 				onDismissDeleted: (id) => this.plugin.dismissDeleted(id),
+				onCopyDeleted: (id) => void this.plugin.copyDeleted(id),
+				onToggleDeleted: (open) => {
+					this.deletedOpen = open;
+					this.nextFocus = 'list:deleted-more';
+					this.render();
+				},
 				onShowAllOverdue: () => {
 					this.allOverdue = true;
 					// The focus goes on to the first row it brings.

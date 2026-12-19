@@ -408,37 +408,76 @@ function onlyLine(text: string, needle: string): number {
  * Its place is found by the two lines on each side of it, which must be there together exactly
  * once: the entry goes back byte for byte, whatever else changed in the note. When one of those
  * lines was edited, the lines on the other side may stand alone: the lines after it, or the line
- * before, as long as they occur only once, all of them that are found agree on the place, and the
- * entry would be under the same heading as before. Otherwise, or when the place is inside a code
- * block, the answer is null. Edits elsewhere in the note, even above, do not matter.
+ * before, as long as they occur only once, all of them that are found under the same heading agree on the place, and the
+ * entry would be under the same heading as before. When both of those were edited, the second line
+ * on each side stands in, with exactly two lines between them. Otherwise, or when the place is inside a code
+ * block, or when the lines are already there, the answer is null. Edits elsewhere in the note, even above, do not matter.
  */
 export function restoreEntry(text: string, deleted: DeletedEntry): string | null {
 	const key = deleted.before + deleted.after;
 	if (key === '') return text === '' ? deleted.text : null;
 	const exact = onlyLine(text, key);
-	if (exact >= 0) return put(text, exact + deleted.before.length, deleted.text);
+	// With lines on both sides the place is where they meet and the entry cannot be there; at the note's
+	// start or end one side is all there is, and the entry may be right beside it already.
+	if (exact >= 0) return put(text, exact + deleted.before.length, deleted.text, deleted.before === '' || deleted.after === '');
+	return restoreNear(text, deleted);
+}
+
+/** Whether `deleted` is already back in `text`, as it was, with the lines around it. */
+export function alreadyBack(text: string, deleted: DeletedEntry): boolean {
+	return text.includes(deleted.before + deleted.text + deleted.after);
+}
+
+/** What `restoreEntry` does when the lines on both sides are no longer together. */
+function restoreNear(text: string, deleted: DeletedEntry): string | null {
+	const all = splitLines(text).lines;
+	const { classes } = classify(all);
+	// What a place would be under, or null in a code block. A neighbour that was made a to-do or moved to
+	// another category turns up under another heading: there it says nothing about where the entry was.
+	const underHeading = (place: number): { heading: string | null } | null => {
+		const at = text.slice(0, place).split('\n').length - 1;
+		if (classes[at]?.kind === 'code' || classes[at - 1]?.kind === 'code') return null;
+		for (let i = at - 1; i >= 0; i--) if (classes[i]?.kind === 'heading') return { heading: (all[i] ?? '').trimEnd() };
+		return { heading: null };
+	};
+	const fits = (place: number) => {
+		const under = underHeading(place);
+		return under !== null && under.heading === deleted.heading;
+	};
 	const places = new Set<number>();
 	for (const anchor of [deleted.after, deleted.next]) {
 		const at = onlyLine(text, anchor);
-		if (at >= 0) places.add(at);
+		if (at >= 0 && fits(at)) places.add(at);
 	}
 	// A line before the place with no break ends the note, as when the last line was deleted.
 	for (const anchor of [deleted.before, deleted.prev]) {
 		const at = onlyLine(text, anchor);
-		if (at >= 0) places.add(at + anchor.length);
+		if (at >= 0 && fits(at + anchor.length)) places.add(at + anchor.length);
+	}
+	if (places.size === 0) {
+		// Both neighbours changed: the second line on each side stands in, and the two must enclose exactly
+		// two lines (the edited neighbours) with the place between them. A neighbour removed, or a line added, fails this.
+		const outerBefore = deleted.before.slice(0, deleted.before.length - deleted.prev.length);
+		const outerAfter = deleted.after.slice(deleted.next.length);
+		const first = onlyLine(text, outerBefore);
+		const last = onlyLine(text, outerAfter);
+		if (first >= 0 && last >= 0) {
+			const start = first + outerBefore.length;
+			if (last >= start && linesForward(text, start, 2) === last) places.add(linesForward(text, start, 1));
+		}
 	}
 	const [place, other] = [...places];
-	if (place === undefined || other !== undefined) return null;
-	const all = splitLines(text).lines;
-	const { classes } = classify(all);
-	const at = text.slice(0, place).split('\n').length - 1;
-	if (classes[at]?.kind === 'code' || classes[at - 1]?.kind === 'code') return null;
-	let heading: string | null = null;
-	for (let i = at - 1; i >= 0 && heading === null; i--) if (classes[i]?.kind === 'heading') heading = (all[i] ?? '').trimEnd();
-	return heading === deleted.heading ? put(text, place, deleted.text) : null;
+	if (place === undefined || other !== undefined || !fits(place)) return null;
+	return put(text, place, deleted.text, true);
 }
 
-function put(text: string, at: number, inserted: string): string {
+/**
+ * `inserted` put into `text` at `at`, unless `guard` and those very lines are already there, right after or
+ * right before that place (the user put them back in the editor, with Ctrl+Z): lines are never
+ * written twice.
+ */
+function put(text: string, at: number, inserted: string, guard: boolean): string | null {
+	if (guard && inserted !== '' && (text.startsWith(inserted, at) || text.slice(0, at).endsWith(inserted))) return null;
 	return text.slice(0, at) + inserted + text.slice(at);
 }
 

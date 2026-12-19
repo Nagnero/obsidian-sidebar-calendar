@@ -257,6 +257,13 @@ export interface DayListStrings {
 	/** What each of that row's buttons is called to a screen reader. */
 	undoLabel: (title: string) => string;
 	dismissLabel: (title: string) => string;
+	/** Under a row whose Undo could not put the lines back, and the button that copies them instead. */
+	notPutBack: string;
+	copyLines: string;
+	copyLinesLabel: (title: string) => string;
+	/** On a phone only the newest Undo row shows at first; this opens, and then closes, the rest. */
+	earlierDeletions: (count: number) => string;
+	hideEarlierDeletions: string;
 }
 
 export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
@@ -280,6 +287,11 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		undo: 'Undo',
 		undoLabel: (title) => `Undo deleting "${title}"`,
 		dismissLabel: (title) => `Dismiss the Undo for "${title}"`,
+		notPutBack: 'Not put back. Undo the newer deletions first, try again once the note is as it was, or copy the lines.',
+		copyLines: 'Copy lines',
+		copyLinesLabel: (title) => `Copy the deleted lines of "${title}"`,
+		earlierDeletions: (count) => `${count} earlier ${count === 1 ? 'deletion' : 'deletions'}`,
+		hideEarlierDeletions: 'Hide earlier deletions',
 	},
 	ko: {
 		events: '일정',
@@ -301,6 +313,11 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		undo: '되돌리기',
 		undoLabel: (title) => `"${title}" 항목 삭제 되돌리기`,
 		dismissLabel: (title) => `"${title}" 항목의 되돌리기 닫기`,
+		notPutBack: '되돌리지 못했습니다. 더 나중에 지운 것부터 되돌리거나, 노트가 원래대로일 때 다시 시도하거나, 줄을 복사하세요.',
+		copyLines: '줄 복사',
+		copyLinesLabel: (title) => `"${title}" 항목의 지운 줄 복사`,
+		earlierDeletions: (count) => `이전에 지운 항목 ${count}개`,
+		hideEarlierDeletions: '이전에 지운 항목 숨기기',
 	},
 };
 
@@ -583,6 +600,9 @@ export interface MessageStrings {
 	couldNotRestore: (title: string) => string;
 	/** A deletion that cannot be undone because the note changed around the entry. */
 	cannotUndo: (title: string) => string;
+	/** The lines of a deletion are already in the note, as when Ctrl+Z put them back. */
+	alreadyBack: (title: string) => string;
+	copiedLines: (title: string) => string;
 	/** An entry copied; `range` is the days of the copy. */
 	copied: (title: string, range: string) => string;
 	/** The notice after a delete from a note's own menu, with its Undo button. */
@@ -635,7 +655,9 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		couldNotDelete: (title) => `Could not delete "${title}"`,
 		couldNotCopy: (title) => `Could not copy "${title}"`,
 		couldNotRestore: (title) => `Could not undo the deletion of "${title}"`,
-		cannotUndo: (title) => `"${title}" was not put back: the lines around its place changed or are no longer unique. Nothing was written. Ctrl+Z in the note may still bring it back.`,
+		cannotUndo: (title) => `"${title}" was not put back: the lines around its place changed or are no longer unique. Nothing was written, and its row stays: undo the newer deletions first, try again, or copy the lines. Ctrl+Z in the note may also bring it back.`,
+		alreadyBack: (title) => `"${title}" is already back in the note. Nothing was written.`,
+		copiedLines: (title) => `Copied the deleted lines of "${title}" to the clipboard.`,
 		copied: (title, range) => `Copied "${title}" to ${range}.`,
 		undo: 'Undo',
 		couldNotCreateNote: (day) => `Could not create the note for ${day}`,
@@ -691,7 +713,9 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		couldNotDelete: (title) => `"${title}" 항목을 지우지 못했습니다`,
 		couldNotCopy: (title) => `"${title}" 항목을 복사하지 못했습니다`,
 		couldNotRestore: (title) => `"${title}" 항목을 되돌리지 못했습니다`,
-		cannotUndo: (title) => `"${title}" 항목이 있던 자리 주변이 바뀌었거나 같은 줄이 여럿이라 되돌리지 않았습니다. 아무것도 쓰지 않았습니다. 노트에서 Ctrl+Z로 되돌릴 수 있을 수도 있습니다.`,
+		cannotUndo: (title) => `"${title}" 항목이 있던 자리 주변이 바뀌었거나 같은 줄이 여럿이라 되돌리지 않았습니다. 아무것도 쓰지 않았고 그 줄은 남아 있습니다. 더 나중에 지운 것부터 되돌리거나, 다시 시도하거나, 줄을 복사하세요. 노트에서 Ctrl+Z로 되돌릴 수도 있습니다.`,
+		alreadyBack: (title) => `"${title}" 항목은 이미 노트에 돌아와 있습니다. 아무것도 쓰지 않았습니다.`,
+		copiedLines: (title) => `"${title}" 항목의 지운 줄을 클립보드에 복사했습니다.`,
 		copied: (title, range) => `"${title}" 항목을 ${range}에 복사했습니다.`,
 		undo: '되돌리기',
 		couldNotCreateNote: (day) => `${day} 노트를 만들지 못했습니다`,
