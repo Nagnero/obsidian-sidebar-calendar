@@ -40,3 +40,38 @@ export function dateFormat(locale: string, options: Intl.DateTimeFormatOptions):
 export function utcDate(key: DayKey): Date {
 	return new Date(`${key}T00:00:00Z`);
 }
+
+/**
+ * The calendar's title for a month, in `locale`: "Dec" and "2026" in English, "12월" and "2026년"
+ * in Korean, where the year comes first (`yearFirst`).
+ */
+export function formatMonthTitle(year: number, month: number, locale: string): { month: string; year: string; yearFirst: boolean } {
+	const day = utcDate(`${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-01`);
+	const part = (options: Intl.DateTimeFormatOptions) => dateFormat(locale, { ...options, timeZone: 'UTC' }).format(day);
+	const order = dateFormat(locale, { year: 'numeric', month: 'short', timeZone: 'UTC' }).formatToParts(day).map((p) => p.type);
+	return { month: part({ month: 'short' }), year: part({ year: 'numeric' }), yearFirst: order.indexOf('year') < order.indexOf('month') };
+}
+
+/** A to-do's last day, for the words that say the to-do runs until it. */
+export interface UntilDate {
+	year: number;
+	month: number;
+	day: number;
+	/** Whether the year is part of `text`: it is not `today`'s, or not the start's. */
+	showYear: boolean;
+	/** "Dec 26", or "Dec 26, 2027" with the year, in the date locale. */
+	text: string;
+}
+
+/** "~12/26까지" or "until Dec 26" for a to-do from `start` to `end`: `say` puts the words around the date. */
+export function formatUntil(end: DayKey, start: DayKey, locale: string, today: DayKey, say: (end: UntilDate) => string): string {
+	const { year, month, day } = ymd(end);
+	const showYear = year !== yearMonth(today).year || year !== yearMonth(start).year;
+	const text = dateFormat(locale, { ...(showYear ? { year: 'numeric' as const } : {}), month: 'short', day: 'numeric', timeZone: 'UTC' }).format(utcDate(end));
+	return say({ year, month, day, showYear, text });
+}
+
+function ymd(key: DayKey): { year: number; month: number; day: number } {
+	const [year = 0, month = 0, day = 0] = key.split('-').map(Number);
+	return { year, month, day };
+}

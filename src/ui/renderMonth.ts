@@ -5,7 +5,7 @@ import { weekdayOrder } from '../date/monthGrid';
 import { dayForKey } from '../date/weekWindow';
 import { layoutWeek } from '../layout/weekLayout';
 import { withoutLeadingTime } from '../data/sortEntries';
-import { dateFormat, formatLongDay, formatRange, utcDate } from '../date/formatDay';
+import { dateFormat, formatLongDay, formatMonthTitle, formatRange, utcDate } from '../date/formatDay';
 import type { BarStyle } from '../settingsData';
 import type { CalendarEvent } from '../types';
 import type { DayDrag } from './dayDrag';
@@ -91,8 +91,10 @@ export function renderMonth(parent: HTMLElement, model: MonthViewModel, handlers
 function renderHeader(parent: HTMLElement, model: MonthViewModel, handlers: MonthViewHandlers): void {
 	const header = parent.createDiv({ cls: 'sidebar-calendar__header' });
 	const title = header.createDiv({ cls: 'sidebar-calendar__title' });
-	title.createSpan({ cls: 'sidebar-calendar__title-month', text: formatMonthShort(model.year, model.month) });
-	title.createSpan({ cls: 'sidebar-calendar__title-year', text: String(model.year) });
+	const names = formatMonthTitle(model.year, model.month, model.locale);
+	title.createSpan({ cls: 'sidebar-calendar__title-month', text: names.month });
+	title.createSpan({ cls: 'sidebar-calendar__title-year', text: names.year });
+	title.toggleClass('is-year-first', names.yearFirst);
 
 	const nav = header.createDiv({ cls: 'sidebar-calendar__nav' });
 	const prev = nav.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': model.nav.previous, 'data-focus': 'nav:prev' } });
@@ -247,11 +249,6 @@ function dayLabel(day: DayKey, mark: NoteMark, events: number, model: MonthViewM
 	if (mark === 'open-tasks') parts.push(t.dayOpenTasks);
 	if (events > 0) parts.push(t.dayEvents(events));
 	return parts.join(', ');
-}
-
-/** Short English month name ("Oct") regardless of app language. */
-function formatMonthShort(year: number, month: number): string {
-	return dateFormat('en', { month: 'short', timeZone: 'UTC' }).format(utcDate(makeDayKey(year, month, 1)));
 }
 
 /** "December 2026" or "2026년 12월", for the grid's label. */

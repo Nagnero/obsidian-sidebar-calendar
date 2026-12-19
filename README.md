@@ -81,7 +81,7 @@ Each top-level heading of the template (an H1 like `# Work`) is a **category**. 
 | You write | You get |
 | --- | --- |
 | `- [ ] Title` under `# Work` | An **event**, drawn on the calendar |
-| `- [ ] Title` under a `To do` sub-heading | A **to-do**, listed for its day only. Adding a to-do from the calendar writes the sub-heading for you (see [Settings](#settings)) |
+| `- [ ] Title` under a `To do` sub-heading | A **to-do**, listed for its day (and through a `~` end, if it has one, with "until Dec 26" on its row). Adding a to-do from the calendar writes the sub-heading for you (see [Settings](#settings)) |
 | `~10-23` at the end | An entry that lasts until Oct 23 (`~10/23` and `~2026-10-23` work too) |
 | `10:00`, `9:30`, `18시`, `3pm` at the start | Ordering by time in the day's list. A bar shows the title without it, since a narrow bar would show only the time |
 | An indented line | A note about the entry, not an entry |
@@ -125,7 +125,7 @@ All three are refused for a note with an unclosed code block or front matter, li
 
 ### Change when it starts or ends
 
-Drag either end of a bar. The right end sets the last day; the left end sets the first day and keeps the last, so an entry on the 20th dragged by its left end to the 19th covers the 19th and the 20th. Neither end goes past the other. While you drag, the days it would cover light up and a card shows them; press Escape to cancel. To-dos are meant to be finished within their day, so they have no duration and no ends to drag. On a touch screen, hold the end for half a second first (see [Mobile and touch](#mobile-and-touch)).
+Drag either end of a bar. The right end sets the last day; the left end sets the first day and keeps the last, so an entry on the 20th dragged by its left end to the 19th covers the 19th and the 20th. Neither end goes past the other. While you drag, the days it would cover light up and a card shows them; press Escape to cancel. To-dos have no bar, so no ends to drag; a `~` end written on one keeps it listed on every day up to that day. On a touch screen, hold the end for half a second first (see [Mobile and touch](#mobile-and-touch)).
 
 An entry is written in the daily note of its first day, so a new first day moves its line, with the lines indented under it, to that day's note, made from your template when there is none, just as a move does; its last day stays as it was. The calendar then shows the new days, and a notice says where the entry went, except on a phone or tablet while the calendar shows it.
 
@@ -136,7 +136,7 @@ Or right-click an event and choose **Change dates…**, which also works from th
 - Click a day to select it: the list below shows its entries. A click never opens a note, so the editor stays on what you are reading or writing.
 - **Open note** next to the day's name in the list opens that day's daily note. For a day without one it reads **Create note** and makes it from your template, as adding an entry would. Ctrl-click (Cmd-click on macOS) opens it in a new tab.
 - Click a bar or a row to open the daily note at that line, or choose **Open note** in its menu.
-- Click the box next to an event (square) or a to-do (round) in the list to check it, or right-click it (on a bar too) and choose **Mark done** or **Mark not done**.
+- Click the box next to an event (square) or a to-do (round) in the list to check it, or right-click it (on a bar too) and choose **Mark done** or **Mark not done**. `[x]`, `[X]` and `[-]` (cancelled) read as done and every other mark, such as `[/]` or `[>]`, as open; the calendar writes only `[x]` or `[ ]` when you check or uncheck a line, and leaves every other mark as it is.
 - A dot under a date marks a day with a daily note, and a ring next to it unchecked tasks in that note.
 - A bar that runs into the next week has a flat end where it is cut, and its title goes on in the next row where it stopped, so a long title reads across the rows. A word is never split into stray letters: it is cut only where both rows show at least four letters (two Korean syllables) of it. A shorter word goes on whole to a row that holds it, leaving the row before it empty, or, if no row holds it, ends in … in its own row. Otherwise only the last row shown ends in … when the title still does not fit. A title that fits in the first row leaves the rest of the bar plain. Point at any part of a bar for the whole title and its dates. The entry's other rows and its line in the list light up with it, and pointing at the line, or moving to it with the keyboard, lights up its bars.
 - The calendar can have a window of its own: run **Move current tab to new window** on it. Notes it opens then open in the main window, so the calendar stays in view.
@@ -170,7 +170,7 @@ When today is selected, **Overdue** lists unchecked to-dos from earlier days, th
 
 Settings → **Sidebar Calendar** is grouped the same way as below.
 
-- **Language (언어)** [default: Obsidian's language if it is Korean, otherwise English]: English or Korean, for the calendar, the list under it, menus, dialogs, notices, command names, the ribbon button and the settings tab. A change shows in an open calendar at once, and dates in the list and dialogs follow it too.
+- **Language (언어)** [default: Obsidian's language if it is Korean, otherwise English]: English or Korean, for the calendar, the list under it, menus, dialogs, notices, command names, the ribbon button and the settings tab. A change shows in an open calendar at once, and every month, weekday and date the calendar draws follows it too (in Obsidian's own form of the language, such as `en-GB`, when it is one).
 
 **Daily notes**
 

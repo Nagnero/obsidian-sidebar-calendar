@@ -1,6 +1,6 @@
 import type { DayKey } from './date/dayKey';
 
-/** The entry's task box: `[ ]` is open, any other mark is done, null is a plain list item. */
+/** The entry's task box: `x`, `X` and `-` (cancelled) are done, any other mark is open, null is a plain list item. */
 export type TaskState = 'open' | 'done' | null;
 
 /** One schedule entry: a top-level list item under a kind H1 of a daily note. */

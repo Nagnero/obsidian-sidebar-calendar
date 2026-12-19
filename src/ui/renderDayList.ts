@@ -1,9 +1,9 @@
 import { Menu, setIcon } from 'obsidian';
-import type { DayKey } from '../date/dayKey';
+import { DayKey, todayKey } from '../date/dayKey';
 import type { DayListStrings } from '../i18n';
 import { LIST_SORTS, ListSort } from '../data/sortEntries';
 import type { CalendarEvent } from '../types';
-import { formatLongDay, formatRange } from '../date/formatDay';
+import { formatLongDay, formatRange, formatUntil } from '../date/formatDay';
 import { dialogOpen, KindPaint } from './renderMonth';
 
 export interface DayListModel {
@@ -176,7 +176,10 @@ function renderItems(
 ): void {
 	const group = list.createDiv({ cls: 'sidebar-calendar__day-list-items', attr: { role: 'list', 'aria-labelledby': headingId } });
 	for (const event of events) {
-		const range = overdue || event.start !== event.end ? formatRange(event.start, event.end, model.locale) : null;
+		const longer = event.start !== event.end;
+		// A to-do has no bar: its row says how long it stays listed. An overdue row shows both of its dates.
+		const range = overdue || (longer && event.onCalendar) ? formatRange(event.start, event.end, model.locale) : null;
+		const until = !overdue && longer && !event.onCalendar ? formatUntil(event.end, event.start, model.locale, todayKey(), model.strings.until) : null;
 		const state = event.task === null ? null : event.task === 'done' ? model.strings.done : model.strings.notDone;
 		const item = group.createDiv({
 			cls: 'sidebar-calendar__event-item',
@@ -206,7 +209,7 @@ function renderItems(
 		text.createDiv({ cls: 'sidebar-calendar__event-title', text: event.title });
 		if (state !== null) text.createSpan({ cls: 'sidebar-calendar__sr-only', text: `, ${state}` });
 		// The list's header names the day, so only an entry that runs longer, or is late, shows its dates.
-		if (range !== null) text.createDiv({ cls: 'sidebar-calendar__event-range', text: range });
+		if (range !== null || until !== null) text.createDiv({ cls: 'sidebar-calendar__event-range', text: range ?? until ?? '' });
 		item.addEventListener('click', (evt) => handlers.onOpenEvent(event, evt));
 		item.addEventListener('keydown', (evt) => {
 			if (evt.target !== item || dialogOpen(evt)) return;

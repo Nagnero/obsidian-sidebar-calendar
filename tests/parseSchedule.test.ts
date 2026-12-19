@@ -100,7 +100,7 @@ test('task box sets the task state; a plain item is not a task', () => {
 	assert.equal(one('- [ ] 보고서').task, 'open');
 	assert.equal(one('- [ ] 보고서').title, '보고서');
 	assert.equal(one('- [x] 보고서').task, 'done');
-	assert.equal(one('- [/] 보고서').task, 'done');
+	assert.equal(one('- [/] 보고서').task, 'open');
 	assert.equal(one('- [X] 보고서').title, '보고서');
 });
 
@@ -531,4 +531,25 @@ test('notes dated outside 1970 to 2099, which the dialogs refuse to type, read a
 		assert.deepEqual(takeEntry(text, day, RULES, 1, to)?.block.lines, ['- [ ] 행사 ~03-07'], `${day}: a drag`);
 		assert.equal(setEntryEnd(text, day, RULES, 1, `${day.slice(0, 4)}-03-04`), '# 업무\n- [ ] 행사 ~03-04\n# 개인\n', `${day}: an end handle`);
 	}
+});
+
+test('x and X are done, and so is - (cancelled); every other mark is open', () => {
+	for (const mark of ['x', 'X', '-']) assert.equal(one(`- [${mark}] 과제`).task, 'done', mark);
+	for (const mark of [' ', '/', '>', '<', '!', '?', '*', '~', 'a']) assert.equal(one(`- [${mark}] 과제`).task, 'open', JSON.stringify(mark));
+});
+
+test('Mark done writes x and Mark not done writes a space, whatever mark the line had', () => {
+	for (const mark of [' ', '/', '>']) assert.equal(setEntryTask(`# 업무\n- [${mark}] 과제\n`, DAY, RULES, 1, true), '# 업무\n- [x] 과제\n', mark);
+	for (const mark of ['x', 'X', '-']) assert.equal(setEntryTask(`# 업무\n- [${mark}] 과제\n`, DAY, RULES, 1, false), '# 업무\n- [ ] 과제\n', mark);
+});
+
+test('a line nobody acts on keeps its mark through a check-off, a move, new dates and a new category', () => {
+	const text = '# 업무\n- [/] 진행 중 ~10-22\n- [-] 취소\n- [ ] 열림\n# 개인\n';
+	assert.equal(setEntryTask(text, DAY, RULES, 3, true), '# 업무\n- [/] 진행 중 ~10-22\n- [-] 취소\n- [x] 열림\n# 개인\n');
+	assert.equal(setEntryEnd(text, DAY, RULES, 1, '2026-10-24'), '# 업무\n- [/] 진행 중 ~10-24\n- [-] 취소\n- [ ] 열림\n# 개인\n');
+	const moved = takeEntry(text, DAY, RULES, 1, '2026-10-21');
+	assert.ok(moved);
+	assert.equal(moved.block.lines[0], '- [/] 진행 중 ~10-23');
+	assert.equal(putEntry(moved.text, moved.block, HIDDEN).includes('- [/] 진행 중 ~10-23'), true);
+	assert.equal(changeEntryKind(text, DAY, RULES, 2, '개인', [], 6, 2), '# 업무\n- [/] 진행 중 ~10-22\n- [ ] 열림\n# 개인\n- [-] 취소\n');
 });

@@ -69,6 +69,10 @@
 	font-weight: var(--font-bold);
 }
 
+.sidebar-calendar__title.is-year-first .sidebar-calendar__title-year {
+	order: -1;
+}
+
 .sidebar-calendar__title-year {
 	font-weight: var(--font-normal);
 	color: var(--text-muted);

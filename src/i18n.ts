@@ -1,5 +1,6 @@
 import type { DailyNotesIssue, TemplateHeadings } from './data/DailyNotes';
 import type { ListSort } from './data/sortEntries';
+import type { UntilDate } from './date/formatDay';
 import type { NamedColor } from './kindColor';
 
 /**
@@ -239,6 +240,8 @@ export interface DayListStrings {
 	overdue: string;
 	moveToToday: string;
 	moreOverdue: (count: number) => string;
+	/** A to-do that runs to a later day says so on its row. */
+	until: (end: UntilDate) => string;
 	/** A task's state, read out with its row. */
 	done: string;
 	notDone: string;
@@ -263,6 +266,7 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		overdue: 'Overdue',
 		moveToToday: 'Move to today',
 		moreOverdue: (count) => `Show ${count} more`,
+		until: (end) => `until ${end.text}`,
 		done: 'done',
 		notDone: 'not done',
 		sortAndFilter: 'Sort and filter',
@@ -282,6 +286,7 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		overdue: '지난 할 일',
 		moveToToday: '오늘로 옮기기',
 		moreOverdue: (count) => `${count}개 더 보기`,
+		until: (end) => `~${end.showYear ? `${end.year}/` : ''}${end.month}/${end.day}까지`,
 		done: '완료',
 		notDone: '미완료',
 		sortAndFilter: '정렬과 필터',

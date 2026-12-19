@@ -62,6 +62,8 @@ const RANGE_RE = /\s*~(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})[-/](\d{1,2}))$/;
 const PAREN_RE = /\s*\([^()]*\)$/;
 const TEMPLATE_VARIABLE_RE = /{{[^}]*}}/;
 const BOM = '\uFEFF';
+/** The marks that make a task done: x, X and - (cancelled). */
+const DONE_MARKS = 'xX-';
 
 /** Why a note must not be written to: part of it is a block whose end the parser can only guess. */
 export type EditBlocker = 'unclosed-code-block' | 'unclosed-frontmatter';
@@ -541,8 +543,8 @@ function withRange(line: string, day: DayKey, start: DayKey, end: DayKey): strin
 }
 
 /**
- * `text` with the task box of the entry on 0-based `line` set to `[x]` when `done`, else `[ ]`.
- * Only that line changes. Null when the line is not a task entry.
+ * `text` with the task box of the entry on 0-based `line` set to `[x]` when `done`, else `[ ]`,
+ * whatever mark it had. Only that line changes. Null when the line is not a task entry.
  */
 export function setEntryTask(text: string, day: DayKey, rules: ScheduleRules, line: number, done: boolean): string | null {
 	if (!parseSchedule(text, day, rules).some((entry) => entry.line === line && entry.task !== null)) return null;
@@ -673,7 +675,8 @@ function parseItem(content: string, day: DayKey): Omit<ParsedEntry, 'line' | 'ki
 	let task: TaskState = null;
 	const box = TASK_RE.exec(rest);
 	if (box) {
-		task = box[1] === ' ' ? 'open' : 'done';
+		// `x`, `X` and `-` (cancelled) are done; every other mark, such as `/` or `>`, is still open.
+		task = box[1] !== undefined && DONE_MARKS.includes(box[1]) ? 'done' : 'open';
 		rest = (box[2] ?? '').trim();
 	}
 
