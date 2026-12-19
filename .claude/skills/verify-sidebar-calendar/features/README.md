@@ -61,6 +61,7 @@ Each feature file starts with an H1 title and one paragraph of user-visible beha
 - [Titled bars](./titled-bars.md) (`m-*`) covers chips with the entry's title at narrow and wide widths, light and dark, events on chips, and the line style.
 - [Day list groups and tasks](./day-list-tasks.md) (`n-*`) covers the Events and To-dos groups, the empty-day hint, dates, the circle, that a double-click checks nothing, the overdue cap, and the plain-items setting.
 - [Moving entries](./move-entries.md) (`p-*`) covers dragging bars and day-list rows to another day, **Move to date…**, the notice after a move, and which menu items events and to-dos get.
+- [Event and to-do](./convert-entry.md) (`c-*`) covers **Make it a to-do** and **Make it an event** in the entry menu: same note and category, the line kept as written, a plain item getting a task box.
 - [One-week view and weeks shown](./compact-week.md) (`o-*`) covers the one-week calendar in a short pane, moving it a week per wheel gesture, and a set number of weeks that never folds.
 - [Keyboard](./keyboard.md) (`q-*`) covers the Tab stops, moving through the days with the keys, selecting, opening and adding from a day, the rows' keys and menus, the focus kept across renders, and the commands.
 - [Changing an entry's duration](./change-duration.md) (`k-*`) covers dragging a bar's start and end handles, and **Change dates…** in the context menu of bars, day-list items and entry lines in the editor, its dialog with the start date, and the open-editor and closed-note write paths.

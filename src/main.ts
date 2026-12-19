@@ -9,7 +9,7 @@ import { DailyNotes, TemplateHeadings } from './data/DailyNotes';
 import { assertEditable, createEditQueue } from './data/editQueue';
 import { EventStore } from './data/EventStore';
 import { noteText, openEditor, rewriteLine, rewriteNote } from './data/noteWrites';
-import { appendScheduleLine, changeEntryKind, countSubheadings, NewEntry, parseSchedule, putEntry, rangeToken, ScheduleRules, setEntryEnd, setEntryTask, takeEntry, templateSubheadingLevel } from './data/parseSchedule';
+import { appendScheduleLine, changeEntryKind, convertEntry, countSubheadings, NewEntry, parseSchedule, putEntry, rangeToken, ScheduleRules, setEntryEnd, setEntryTask, takeEntry, templateSubheadingLevel } from './data/parseSchedule';
 import type { CalendarEvent } from './types';
 import { AddEntryModal, refuseTitle } from './ui/AddEntryModal';
 import { appLocale, CalendarView } from './ui/CalendarView';
@@ -397,6 +397,11 @@ export default class SidebarCalendarPlugin extends Plugin {
 				new MoveModal(this.app, entry, this.strings(), this.dateLocale(), (to) => void this.moveEntry(entry, to, from)).open();
 			}),
 		);
+		menu.addItem((item) =>
+			item.setTitle(entry.onCalendar ? t.makeTodo : t.makeEvent).setIcon(entry.onCalendar ? 'list-todo' : 'calendar').onClick(() => {
+				void this.convertEntry(entry, entry.onCalendar, from);
+			}),
+		);
 		const others = this.activeKinds().filter((kind) => kind.name !== entry.kind);
 		if (others.length > 0) {
 			menu.addItem((item) =>
@@ -429,6 +434,27 @@ export default class SidebarCalendarPlugin extends Plugin {
 			}
 			this.follow(from, entry.start, entry.end);
 			if (!this.confirmedOnScreen(from, entry.start, entry.end)) new Notice(m.kindChanged(entry.title, kind));
+		});
+	}
+
+	/**
+	 * Turns `entry` into a to-do (`toDo`) or an event in its own note and category, by the same queue
+	 * and editor-first write as a category change (see `convertEntry` in parseSchedule). Its line,
+	 * `~` end included, is kept. A change made in a calendar (`from`) is shown there.
+	 */
+	async convertEntry(entry: EntryRef, toDo: boolean, from?: EditOrigin): Promise<void> {
+		await this.queue((m) => m.couldNotChange(entry.title), async () => {
+			const rules = this.scheduleRules();
+			const changed = await rewriteNote(this.app, entry.path, (text) =>
+				this.holds(text, entry) ? convertEntry(assertEditable(entry.path, text), entry.start, rules, entry.line, toDo, this.subheadingLevel(entry.kind)) : null,
+			);
+			const m = this.messages();
+			if (!changed) {
+				new Notice(m.changedBeforeConvert(entry.title));
+				return;
+			}
+			this.follow(from, entry.start, entry.end);
+			if (!this.confirmedOnScreen(from, entry.start, entry.end)) new Notice(toDo ? m.madeTodo(entry.title) : m.madeEvent(entry.title));
 		});
 	}
 

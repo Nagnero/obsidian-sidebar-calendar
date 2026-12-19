@@ -354,6 +354,9 @@ export interface CalendarStrings {
 	changeDuration: string;
 	moveToDate: string;
 	changeCategory: string;
+	/** The entry menu's item that turns an event into a to-do, and a to-do into an event. */
+	makeTodo: string;
+	makeEvent: string;
 	/** The prompt of the list of categories an entry can be moved to. */
 	chooseCategory: string;
 	titlePlaceholder: string;
@@ -411,6 +414,8 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		changeDuration: 'Change dates…',
 		moveToDate: 'Move to date…',
 		changeCategory: 'Change category…',
+		makeTodo: 'Make it a to-do',
+		makeEvent: 'Make it an event',
 		chooseCategory: 'Move to which category?',
 		titlePlaceholder: 'Title, e.g. 10:00 Standup',
 		rangeHint: (token, until) => `End the title with ${token} to make it last until ${until}.`,
@@ -458,6 +463,8 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		changeDuration: '날짜 바꾸기…',
 		moveToDate: '다른 날짜로 옮기기…',
 		changeCategory: '분류 바꾸기…',
+		makeTodo: '할 일로 바꾸기',
+		makeEvent: '일정으로 바꾸기',
 		chooseCategory: '어느 분류로 옮길까요?',
 		titlePlaceholder: '제목 (예: 10:00 회의)',
 		rangeHint: (token, until) => `제목 끝에 ${token}처럼 적으면 ${until}까지 이어지는 일정이 됩니다.`,
@@ -497,12 +504,17 @@ export interface MessageStrings {
 	couldNotMove: (title: string) => string;
 	couldNotChange: (title: string) => string;
 	changedBeforeMove: (title: string) => string;
+	/** An event or to-do that is no longer in the note as it was when its menu opened. */
+	changedBeforeConvert: (title: string) => string;
 	/** A move that went through; `range` is where the entry is now. */
 	moved: (title: string, range: string) => string;
 	/** A new start that went through, which moved the entry to that day's note; `range` is its days now. */
 	datesChanged: (title: string, range: string) => string;
 	/** A change of category that went through; `kind` is the H1 the entry is under now. */
 	kindChanged: (title: string, kind: string) => string;
+	/** An event made a to-do, or a to-do an event, in the same category. */
+	madeTodo: (title: string) => string;
+	madeEvent: (title: string) => string;
 	couldNotCreateNote: (day: string) => string;
 	coreOffOpen: string;
 	coreOffMove: string;
@@ -542,9 +554,12 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		couldNotMove: (title) => `Could not move "${title}"`,
 		couldNotChange: (title) => `Could not change "${title}"`,
 		changedBeforeMove: (title) => `"${title}" changed before it could be moved. Try again.`,
+		changedBeforeConvert: (title) => `"${title}" changed in the note first. Try again.`,
 		moved: (title, range) => `Moved "${title}" to ${range}.`,
 		datesChanged: (title, range) => `"${title}" now runs ${range}. It moved to the daily note of its first day.`,
 		kindChanged: (title, kind) => `Moved "${title}" to # ${kind}.`,
+		madeTodo: (title) => `"${title}" is now a to-do.`,
+		madeEvent: (title) => `"${title}" is now an event.`,
 		couldNotCreateNote: (day) => `Could not create the note for ${day}`,
 		coreOffOpen: 'Turn on the core Daily notes plugin to open daily notes.',
 		coreOffMove: 'Turn on the core Daily notes plugin to move entries.',
@@ -589,9 +604,12 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		couldNotMove: (title) => `"${title}" 항목을 옮기지 못했습니다`,
 		couldNotChange: (title) => `"${title}" 항목을 바꾸지 못했습니다`,
 		changedBeforeMove: (title) => `옮기기 전에 "${title}" 항목이 바뀌었습니다. 다시 시도하세요.`,
+		changedBeforeConvert: (title) => `그 사이 노트에서 "${title}" 항목이 바뀌었습니다. 다시 시도하세요.`,
 		moved: (title, range) => `"${title}" 항목을 ${range}에 옮겼습니다.`,
 		datesChanged: (title, range) => `"${title}" 항목의 기간을 바꿨습니다(${range}). 항목은 첫날 일일 노트로 옮겼습니다.`,
 		kindChanged: (title, kind) => `"${title}" 항목을 # ${kind} 분류에 옮겼습니다.`,
+		madeTodo: (title) => `"${title}" 항목을 할 일로 바꿨습니다.`,
+		madeEvent: (title) => `"${title}" 항목을 일정으로 바꿨습니다.`,
 		couldNotCreateNote: (day) => `${day} 노트를 만들지 못했습니다`,
 		coreOffOpen: "일일 노트를 열려면 코어 플러그인 '일일 노트'를 켜세요.",
 		coreOffMove: "일정을 옮기려면 코어 플러그인 '일일 노트'를 켜세요.",

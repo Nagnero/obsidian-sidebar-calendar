@@ -168,10 +168,12 @@ export function appendScheduleLine(
  * without that H1 gets a new `# kind` section at the end. A BOM and each line's own line break are
  * kept, and added lines take the break of the line before them. Check `editBlocker` first.
  */
-export function putEntry(text: string, block: EntryBlock, hiddenSubheading: string, subheadingLevel = 2): string {
+export function putEntry(text: string, block: EntryBlock, hiddenSubheading: string, subheadingLevel = 2, inLine = -1): string {
 	const { lines, breaks } = splitLines(text);
 	const { classes } = classify(lines);
-	const section = h1Sections(classes).find((s) => sameName(s.h1, block.kind));
+	const sections = h1Sections(classes).filter((s) => sameName(s.h1, block.kind));
+	// With several sections of one kind, `inLine` (a line of the note) picks the one that holds it.
+	const section = sections.find((s) => s.from <= inLine && inLine <= s.to) ?? sections[0];
 	const subheading = `${'#'.repeat(Math.min(6, Math.max(2, subheadingLevel)))} ${hiddenSubheading.trim()}`;
 	const lastBreak = [...breaks].reverse().find((b) => b !== '') ?? '\n';
 
@@ -290,6 +292,30 @@ export function changeEntryKind(
 ): string | null {
 	const taken = takeEntry(text, day, rules, line, day, templateSubheadings, subheadingLevel);
 	return taken && putEntry(taken.text, { ...taken.block, kind }, rules.hiddenSubheading, level);
+}
+
+/**
+ * `text` with the entry on 0-based `line` of the note dated `day` made a to-do (`toDo`) or an
+ * event, in the same note and the same `# kind` section, with its indented lines. A to-do goes
+ * where `putEntry` puts one, under that section's hidden sub-heading, made at `level` when it
+ * has none. An event goes where `appendScheduleLine` puts one. The line stays as written, `~` end
+ * included, except that a plain item gets a task box when it becomes a to-do, since only task
+ * items are read under the sub-heading. An empty sub-heading is left. Null when the line is not
+ * an entry, or already is what is asked.
+ */
+export function convertEntry(text: string, day: DayKey, rules: ScheduleRules, line: number, toDo: boolean, level: number): string | null {
+	const entry = parseSchedule(text, day, rules).find((e) => e.line === line);
+	if (!entry || entry.onCalendar !== toDo) return null;
+	const { lines, breaks } = splitLines(text);
+	const { classes } = classify(lines);
+	let after = line + 1;
+	while (after < lines.length && classes[after]?.kind === 'text' && CONTINUATION_RE.test(lines[after] ?? '')) after++;
+	const taken = lines.splice(line, after - line);
+	breaks.splice(line, after - line);
+	// Taking the note's last lines leaves the line before them last, without a break.
+	if (line === lines.length) breaks[line - 1] = '';
+	if (toDo && entry.task === null) taken[0] = (taken[0] ?? '').replace(/^([-*+][ \t]+)/, '$1[ ] ');
+	return putEntry(joinLines(lines, breaks), { lines: taken, kind: entry.kind, onCalendar: !toDo }, rules.hiddenSubheading, level, line);
 }
 
 /** How many of a note's `headings` (from the metadata cache) below H1 are named `name`, in any case. */
