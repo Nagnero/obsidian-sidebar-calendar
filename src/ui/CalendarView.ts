@@ -193,6 +193,33 @@ export class CalendarView extends ItemView {
 	}
 
 	/**
+	 * Escape closes a menu and leaves the focus on the page body, or in the open note's editor on some
+	 * versions of Obsidian; it goes back to the control `key`, where the menu was opened. A click elsewhere
+	 * is left to go where it clicked, and so is a choice that opened something itself (`chose`, a dialog,
+	 * or a note's editor).
+	 */
+	private returnFocus(menu: Menu, key: string, chose: () => boolean = () => false): void {
+		const doc = this.contentEl.doc;
+		// Obsidian takes the Escape key before a listener here sees it, so a press outside the menu is what is noticed.
+		let clickedAway = false;
+		const onPress = (evt: PointerEvent) => {
+			if (!((evt.target as Node | null)?.instanceOf(Element) && (evt.target as Element).closest('.menu'))) clickedAway = true;
+		};
+		doc.win.addEventListener('pointerdown', onPress, true);
+		menu.onHide(() => {
+			doc.win.removeEventListener('pointerdown', onPress, true);
+			// After the menu's own choice has run: a dialog it opened has the focus by then.
+			this.contentEl.win.setTimeout(() => {
+				const active = doc.activeElement;
+				if (chose()) return;
+				if (active && active !== doc.body && (clickedAway || this.contentEl.contains(active))) return;
+				if (doc.querySelector('.modal-container')) return;
+				this.contentEl.querySelector<HTMLElement>(`[data-focus="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+			}, 0);
+		});
+	}
+
+	/**
 	 * Has a screen reader say `text` politely. The region is made once and never rebuilt, since one
 	 * made along with its text is often not read out; the text is cleared after a moment.
 	 */
@@ -282,30 +309,15 @@ export class CalendarView extends ItemView {
 			// An overdue to-do moved or recategorized from today's list leaves the calendar on today,
 			// with the list where it was, for the next one: a notice says where it went instead, unless
 			// the calendar shows that day.
-			this.plugin.addEntryItems(menu, event, (evt) => void this.openEvent(event, evt), { view: this, stays: overdue });
-			// Escape closes a menu and leaves the focus on the page body, or in the open note's editor on some versions
-			// of Obsidian; it goes back to where the menu was opened. A click elsewhere is left to go where it clicked.
+			// Open note puts the focus in the note's editor, where it stays.
+			let opened = false;
+			this.plugin.addEntryItems(menu, event, (evt) => {
+				opened = true;
+				void this.openEvent(event, evt);
+			}, { view: this, stays: overdue });
 			const doc = this.contentEl.doc;
 			const origin = ('preventDefault' in at ? (at.target as HTMLElement | null) : doc.activeElement?.instanceOf(HTMLElement) ? doc.activeElement : null)?.closest<HTMLElement>('[data-focus]');
-			const key = origin?.dataset.focus;
-			if (key !== undefined) {
-				// Obsidian takes the Escape key before a listener here sees it, so a press outside the menu is what is noticed.
-				let clickedAway = false;
-				const onPress = (evt: PointerEvent) => {
-					if (!((evt.target as Node | null)?.instanceOf(Element) && (evt.target as Element).closest('.menu'))) clickedAway = true;
-				};
-				doc.win.addEventListener('pointerdown', onPress, true);
-				menu.onHide(() => {
-					doc.win.removeEventListener('pointerdown', onPress, true);
-					// After the menu's own choice has run: a dialog it opened has the focus by then.
-					this.contentEl.win.setTimeout(() => {
-						const active = doc.activeElement;
-						if (active && active !== doc.body && (clickedAway || this.contentEl.contains(active))) return;
-						if (doc.querySelector('.modal-container')) return;
-						this.contentEl.querySelector<HTMLElement>(`[data-focus="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
-					}, 0);
-				});
-			}
+			if (origin?.dataset.focus !== undefined) this.returnFocus(menu, origin.dataset.focus, () => opened);
 			if ('preventDefault' in at) {
 				at.preventDefault();
 				menu.showAtMouseEvent(at);
@@ -403,7 +415,7 @@ export class CalendarView extends ItemView {
 				moreOverdue: overdue.more,
 				deleted: this.plugin.deletions.list().map((d) => {
 					const words = DAY_LIST_STRINGS[settings.settingsLanguage];
-					return { id: d.id, text: words.deleted(d.title, formatRange(d.day, d.day, locale)), undoLabel: words.undoLabel(d.title), dismissLabel: words.dismissLabel(d.title), copyLabel: words.copyLinesLabel(d.title), refused: d.refused };
+					return { id: d.id, text: words.deleted(d.title, formatRange(d.day, d.day, locale)), undoLabel: words.undoLabel(d.title), dismissLabel: words.dismissLabel(d.title), copyLabel: words.copyLinesLabel(d.title), refused: d.refused, blocked: this.plugin.deletions.blockedBy(d.id) !== null };
 				}),
 				touch: Platform.isMobile,
 				foldDeleted: Platform.isPhone,
@@ -423,6 +435,7 @@ export class CalendarView extends ItemView {
 				onUndoDelete: (id) => void this.plugin.undoDelete(id),
 				onDismissDeleted: (id) => this.plugin.dismissDeleted(id),
 				onCopyDeleted: (id) => void this.plugin.copyDeleted(id),
+				onSortMenu: (menu) => this.returnFocus(menu, 'list:sort'),
 				onToggleDeleted: (open) => {
 					this.deletedOpen = open;
 					this.nextFocus = 'list:deleted-more';

@@ -19,7 +19,7 @@ export interface DayListModel {
 	/** How many more overdue to-dos there are than `overdue` lists. */
 	moreOverdue: number;
 	/** The deletions that can be undone, newest first: each is a row under the day's name with its own Undo. */
-	deleted: readonly { id: number; text: string; undoLabel: string; dismissLabel: string; copyLabel: string; refused: boolean }[];
+	deleted: readonly { id: number; text: string; undoLabel: string; dismissLabel: string; copyLabel: string; refused: boolean; blocked: boolean }[];
 	/** Whether entries are added by a long press, rather than by a double-click or a drag. */
 	touch: boolean;
 	/** On a phone the list pane is small: only the newest of several Undo rows shows, and `deletedOpen` shows the rest. */
@@ -49,6 +49,8 @@ export interface DayListHandlers {
 	onDismissDeleted: (id: number) => void;
 	/** The deleted lines of `id` onto the clipboard, offered when its Undo could not put them back. */
 	onCopyDeleted: (id: number) => void;
+	/** The sort and filter menu is about to show: where the focus goes back to when it closes. */
+	onSortMenu: (menu: Menu) => void;
 	onToggleDeleted: (open: boolean) => void;
 	onSort: (sort: ListSort) => void;
 	onShowDone: (showDone: boolean) => void;
@@ -87,6 +89,7 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 		menu.addItem((item) =>
 			item.setTitle(model.strings.showCompleted).setChecked(model.showDone).onClick(() => handlers.onShowDone(!model.showDone)),
 		);
+		handlers.onSortMenu(menu);
 		// Enter or Space on the button clicks it with no pointer to open at.
 		if (evt.detail === 0) menu.showAtPosition(below(sortButton));
 		else menu.showAtMouseEvent(evt);
@@ -98,12 +101,15 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 	for (const deleted of foldable && !model.deletedOpen ? model.deleted.slice(0, 1) : model.deleted) {
 		const row = list.createDiv({ cls: 'sidebar-calendar__day-list-undo', attr: { role: 'group', 'aria-label': deleted.text } });
 		row.createSpan({ cls: 'sidebar-calendar__day-list-undo-text', text: deleted.text });
-		const undo = row.createEl('button', {
-			cls: 'sidebar-calendar__day-list-undo-button',
-			text: model.strings.undo,
-			attr: { 'aria-label': deleted.undoLabel, 'data-focus': `list:undo:${deleted.id}` },
-		});
-		undo.addEventListener('click', () => handlers.onUndoDelete(deleted.id));
+		// Only a deletion that can be undone now has an Undo: in one note the newest goes first.
+		if (!deleted.blocked) {
+			const undo = row.createEl('button', {
+				cls: 'sidebar-calendar__day-list-undo-button',
+				text: model.strings.undo,
+				attr: { 'aria-label': deleted.undoLabel, 'data-focus': `list:undo:${deleted.id}` },
+			});
+			undo.addEventListener('click', () => handlers.onUndoDelete(deleted.id));
+		}
 		if (deleted.refused) {
 			const copy = row.createEl('button', { text: model.strings.copyLines, attr: { 'aria-label': deleted.copyLabel, 'data-focus': `list:copy:${deleted.id}` } });
 			copy.addEventListener('click', () => handlers.onCopyDeleted(deleted.id));
@@ -111,7 +117,8 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 		const dismiss = row.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': deleted.dismissLabel, 'data-focus': `list:dismiss:${deleted.id}` } });
 		setIcon(dismiss, 'x');
 		dismiss.addEventListener('click', () => handlers.onDismissDeleted(deleted.id));
-		if (deleted.refused) row.createDiv({ cls: 'sidebar-calendar__day-list-undo-note', text: model.strings.notPutBack });
+		if (deleted.blocked) row.createDiv({ cls: 'sidebar-calendar__day-list-undo-note', text: model.strings.undoNewerFirst });
+		else if (deleted.refused) row.createDiv({ cls: 'sidebar-calendar__day-list-undo-note', text: model.strings.notPutBack });
 	}
 	if (foldable) {
 		const toggle = list.createEl('button', { cls: 'clickable-icon sidebar-calendar__day-list-more', attr: { 'data-focus': 'list:deleted-more', 'aria-expanded': String(model.deletedOpen) } });

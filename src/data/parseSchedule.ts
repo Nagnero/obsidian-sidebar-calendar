@@ -320,31 +320,18 @@ export function convertEntry(text: string, day: DayKey, rules: ScheduleRules, li
 	return putEntry(joinLines(lines, breaks), { lines: taken, kind: entry.kind, onCalendar: !toDo }, rules.hiddenSubheading, level, line);
 }
 
-/** What deleting an entry took out of a note, and where, so that it can be put back (`restoreEntry`). */
-export interface DeletedEntry {
-	/** The text taken out: the entry's line and its indented lines, with their line breaks. */
-	text: string;
-	/** The two whole lines just before and just after the place it was taken from, as the note was left. */
-	before: string;
-	after: string;
-	/** Only the line just before and the line just after, for when the other one was edited. */
-	prev: string;
-	next: string;
-	/** The heading line the entry was under, or null when it was above every heading. */
-	heading: string | null;
-}
-
 /**
  * `text` without the entry on 0-based `line` of the note dated `day` and its indented lines, and
- * what was taken out. Nothing else changes: no heading goes, not even a to-do sub-heading the entry
- * was the last of, and the note stays even when it is left with nothing but its template. Only
- * what `takeEntry` calls the entry's lines goes (the item and the lines indented under it): a
- * child set apart by a blank line stays, as it stays when the entry is moved. An entry on the
- * note's last line, which has no line break, takes the one before it along, so the note does not
- * end with a stray empty line; `restoreEntry` puts it back as it was. Null when the line is not an
- * entry. Check `editBlocker` first.
+ * the lines taken out (for a copy to the clipboard). Nothing else changes: no heading goes, not even
+ * a to-do sub-heading the entry was the last of, and the note stays even when it is left with nothing
+ * but its template. Only what `takeEntry` calls the entry's lines goes (the item and the lines
+ * indented under it): a child set apart by a blank line stays, as it stays when the entry is moved.
+ * An entry on the note's last line, which has no line break, takes the one before it along, so the
+ * note does not end with a stray empty line. Null when the line is not an entry. Check
+ * `editBlocker` first. Undoing is not done from these lines: the caller keeps `text` and the result,
+ * and writes the first back only while the note is exactly the second (see `DeletionLog`).
  */
-export function deleteEntry(text: string, day: DayKey, rules: ScheduleRules, line: number): { text: string; deleted: DeletedEntry } | null {
+export function deleteEntry(text: string, day: DayKey, rules: ScheduleRules, line: number): { text: string; removed: string } | null {
 	if (!parseSchedule(text, day, rules).some((e) => e.line === line)) return null;
 	const { lines, breaks } = splitLines(text);
 	const { classes } = classify(lines);
@@ -355,130 +342,7 @@ export function deleteEntry(text: string, day: DayKey, rules: ScheduleRules, lin
 	const to = offset(after);
 	// The note's last line has no break of its own, so the break before it goes with it.
 	if (to === text.length && breaks[after - 1] === '' && line > 0) from -= (breaks[line - 1] ?? '').length;
-	const rest = text.slice(0, from) + text.slice(to);
-	let heading: string | null = null;
-	for (let i = line - 1; i >= 0 && heading === null; i--) if (classes[i]?.kind === 'heading') heading = (lines[i] ?? '').trimEnd();
-	return {
-		text: rest,
-		deleted: {
-			text: text.slice(from, to),
-			before: rest.slice(linesBack(rest, from, 2), from),
-			after: rest.slice(from, linesForward(rest, from, 2)),
-			prev: rest.slice(linesBack(rest, from, 1), from),
-			next: rest.slice(from, linesForward(rest, from, 1)),
-			heading,
-		},
-	};
-}
-
-/** The start of the `count` lines that end at `at`: a line that ends at `at` without a break counts as one. */
-function linesBack(text: string, at: number, count: number): number {
-	let i = at;
-	for (let n = 0; n < count && i > 0; n++) {
-		const searchFrom = text[i - 1] === '\n' ? i - 2 : i - 1;
-		i = searchFrom < 0 ? 0 : text.lastIndexOf('\n', searchFrom) + 1;
-	}
-	return i;
-}
-
-/** The end of the `count` lines that start at `at`, their line breaks included. */
-function linesForward(text: string, at: number, count: number): number {
-	let i = at;
-	for (let n = 0; n < count && i < text.length; n++) {
-		const end = text.indexOf('\n', i);
-		i = end < 0 ? text.length : end + 1;
-	}
-	return i;
-}
-
-/**
- * Where `needle`, whole lines, is in `text` when it is there exactly once; else -1. It starts a
- * line and ends one, so a line that only begins like one the needle ends with is not it.
- */
-function onlyLine(text: string, needle: string): number {
-	if (needle.trim() === '') return -1;
-	const at = text.indexOf(needle);
-	if (at < 0 || text.indexOf(needle, at + 1) >= 0) return -1;
-	const startsLine = at === 0 || text[at - 1] === '\n';
-	return startsLine && (needle.endsWith('\n') || at + needle.length === text.length) ? at : -1;
-}
-
-/**
- * `text` with a `deleted` entry put back where it was, or null when that cannot be done safely.
- * Its place is found by the two lines on each side of it, which must be there together exactly
- * once: the entry goes back byte for byte, whatever else changed in the note. When one of those
- * lines was edited, the lines on the other side may stand alone: the lines after it, or the line
- * before, as long as they occur only once, all of them that are found under the same heading agree on the place, and the
- * entry would be under the same heading as before. When both of those were edited, the second line
- * on each side stands in, with exactly two lines between them. Otherwise, or when the place is inside a code
- * block, or when the lines are already there, the answer is null. Edits elsewhere in the note, even above, do not matter.
- */
-export function restoreEntry(text: string, deleted: DeletedEntry): string | null {
-	const key = deleted.before + deleted.after;
-	if (key === '') return text === '' ? deleted.text : null;
-	const exact = onlyLine(text, key);
-	// With lines on both sides the place is where they meet and the entry cannot be there; at the note's
-	// start or end one side is all there is, and the entry may be right beside it already.
-	if (exact >= 0) return put(text, exact + deleted.before.length, deleted.text, deleted.before === '' || deleted.after === '');
-	return restoreNear(text, deleted);
-}
-
-/** Whether `deleted` is already back in `text`, as it was, with the lines around it. */
-export function alreadyBack(text: string, deleted: DeletedEntry): boolean {
-	return text.includes(deleted.before + deleted.text + deleted.after);
-}
-
-/** What `restoreEntry` does when the lines on both sides are no longer together. */
-function restoreNear(text: string, deleted: DeletedEntry): string | null {
-	const all = splitLines(text).lines;
-	const { classes } = classify(all);
-	// What a place would be under, or null in a code block. A neighbour that was made a to-do or moved to
-	// another category turns up under another heading: there it says nothing about where the entry was.
-	const underHeading = (place: number): { heading: string | null } | null => {
-		const at = text.slice(0, place).split('\n').length - 1;
-		if (classes[at]?.kind === 'code' || classes[at - 1]?.kind === 'code') return null;
-		for (let i = at - 1; i >= 0; i--) if (classes[i]?.kind === 'heading') return { heading: (all[i] ?? '').trimEnd() };
-		return { heading: null };
-	};
-	const fits = (place: number) => {
-		const under = underHeading(place);
-		return under !== null && under.heading === deleted.heading;
-	};
-	const places = new Set<number>();
-	for (const anchor of [deleted.after, deleted.next]) {
-		const at = onlyLine(text, anchor);
-		if (at >= 0 && fits(at)) places.add(at);
-	}
-	// A line before the place with no break ends the note, as when the last line was deleted.
-	for (const anchor of [deleted.before, deleted.prev]) {
-		const at = onlyLine(text, anchor);
-		if (at >= 0 && fits(at + anchor.length)) places.add(at + anchor.length);
-	}
-	if (places.size === 0) {
-		// Both neighbours changed: the second line on each side stands in, and the two must enclose exactly
-		// two lines (the edited neighbours) with the place between them. A neighbour removed, or a line added, fails this.
-		const outerBefore = deleted.before.slice(0, deleted.before.length - deleted.prev.length);
-		const outerAfter = deleted.after.slice(deleted.next.length);
-		const first = onlyLine(text, outerBefore);
-		const last = onlyLine(text, outerAfter);
-		if (first >= 0 && last >= 0) {
-			const start = first + outerBefore.length;
-			if (last >= start && linesForward(text, start, 2) === last) places.add(linesForward(text, start, 1));
-		}
-	}
-	const [place, other] = [...places];
-	if (place === undefined || other !== undefined || !fits(place)) return null;
-	return put(text, place, deleted.text, true);
-}
-
-/**
- * `inserted` put into `text` at `at`, unless `guard` and those very lines are already there, right after or
- * right before that place (the user put them back in the editor, with Ctrl+Z): lines are never
- * written twice.
- */
-function put(text: string, at: number, inserted: string, guard: boolean): string | null {
-	if (guard && inserted !== '' && (text.startsWith(inserted, at) || text.slice(0, at).endsWith(inserted))) return null;
-	return text.slice(0, at) + inserted + text.slice(at);
+	return { text: text.slice(0, from) + text.slice(to), removed: text.slice(from, to) };
 }
 
 /** An item line cut into the parts `retitleLine` keeps and the one it replaces. */
