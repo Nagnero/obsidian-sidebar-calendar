@@ -488,69 +488,69 @@ export default class SidebarCalendarPlugin extends Plugin {
 		});
 	}
 
-	/**
-	 * Deletes `entry`, its line and its indented lines, from its note by the same queue and
-	 * editor-first write as the other edits, so it can also be undone in an open note with Ctrl+Z. No
-	 * note and no heading goes, even when this leaves a note or a sub-heading empty. What was taken
-	 * out is kept in `deletions`, which the calendars' day lists show with an Undo each, and a screen
-	 * reader is told of; a delete made from a note's own menu also gets a notice with the button, as
-	 * no calendar may show it. The selected day stays.
-	 */
-	async removeEntry(entry: EntryRef, from?: EditOrigin): Promise<void> {
-		await this.queue((m) => m.couldNotDelete(entry.title), async () => {
-			const rules = this.scheduleRules();
-			const taken: { lines?: DeletedEntry } = {};
-			const changed = await rewriteNote(this.app, entry.path, (text) => {
-				if (!this.holds(text, entry)) return null;
-				const out = deleteEntry(assertEditable(entry.path, text), entry.start, rules, entry.line);
-				taken.lines = out?.deleted;
-				return out?.text ?? null;
-			});
-			if (!changed || !taken.lines) {
-				new Notice(this.messages().changedBeforeConvert(entry.title));
-				return;
-			}
-			const record = this.deletions.add({ path: entry.path, title: entry.title, day: entry.start, lines: taken.lines });
-			this.refreshViews();
-			const words = DAY_LIST_STRINGS[this.settings.settingsLanguage];
-			const said = words.deleted(entry.title, formatRange(entry.start, entry.start, this.dateLocale()));
-			for (const view of this.calendarViews()) view.say(said);
-			if (from) return;
-			// Long enough to be found, and the command and the day list's row stay after it goes.
-			const note = new Notice(
-				createFragment((frag) => {
-					frag.createSpan({ text: said });
-					const undo = frag.createEl('button', { cls: 'sidebar-calendar__notice-button', text: words.undo, attr: { 'aria-label': words.undoLabel(entry.title) } });
-					undo.addEventListener('click', () => {
-						note.hide();
-						void this.undoDelete(record.id);
-					});
-				}),
-				20000,
-			);
-		});
-	}
-
-	/**
-	 * Puts the deletion `id` back exactly where it was, and only that one; without an `id` the
-	 * newest. When the lines around its place changed or are not unique (see `restoreEntry`) it says
-	 * so and writes nothing. Either way it is no longer offered.
-	 */
-	async undoDelete(id?: number): Promise<void> {
-		const record = this.deletions.take(id);
-		if (!record) return;
-		this.refreshViews();
-		await this.queue((m) => m.couldNotRestore(record.title), async () => {
-			const restored = await rewriteNote(this.app, record.path, (text) => restoreEntry(assertEditable(record.path, text), record.lines));
-			if (!restored) new Notice(this.messages().cannotUndo(record.title));
-		});
-	}
-
-	dismissDeleted(id: number): void {
-		this.deletions.take(id);
-		this.refreshViews();
-	}
-
+	/**
+	 * Deletes `entry`, its line and its indented lines, from its note by the same queue and
+	 * editor-first write as the other edits, so it can also be undone in an open note with Ctrl+Z. No
+	 * note and no heading goes, even when this leaves a note or a sub-heading empty. What was taken
+	 * out is kept in `deletions`, which the calendars' day lists show with an Undo each, and a screen
+	 * reader is told of; a delete made from a note's own menu also gets a notice with the button, as
+	 * no calendar may show it. The selected day stays.
+	 */
+	async removeEntry(entry: EntryRef, from?: EditOrigin): Promise<void> {
+		await this.queue((m) => m.couldNotDelete(entry.title), async () => {
+			const rules = this.scheduleRules();
+			const taken: { lines?: DeletedEntry } = {};
+			const changed = await rewriteNote(this.app, entry.path, (text) => {
+				if (!this.holds(text, entry)) return null;
+				const out = deleteEntry(assertEditable(entry.path, text), entry.start, rules, entry.line);
+				taken.lines = out?.deleted;
+				return out?.text ?? null;
+			});
+			if (!changed || !taken.lines) {
+				new Notice(this.messages().changedBeforeConvert(entry.title));
+				return;
+			}
+			const record = this.deletions.add({ path: entry.path, title: entry.title, day: entry.start, lines: taken.lines });
+			this.refreshViews();
+			const words = DAY_LIST_STRINGS[this.settings.settingsLanguage];
+			const said = words.deleted(entry.title, formatRange(entry.start, entry.start, this.dateLocale()));
+			for (const view of this.calendarViews()) view.say(said);
+			if (from) return;
+			// Long enough to be found, and the command and the day list's row stay after it goes.
+			const note = new Notice(
+				createFragment((frag) => {
+					frag.createSpan({ text: said });
+					const undo = frag.createEl('button', { cls: 'sidebar-calendar__notice-button', text: words.undo, attr: { 'aria-label': words.undoLabel(entry.title) } });
+					undo.addEventListener('click', () => {
+						note.hide();
+						void this.undoDelete(record.id);
+					});
+				}),
+				20000,
+			);
+		});
+	}
+
+	/**
+	 * Puts the deletion `id` back exactly where it was, and only that one; without an `id` the
+	 * newest. When the lines around its place changed or are not unique (see `restoreEntry`) it says
+	 * so and writes nothing. Either way it is no longer offered.
+	 */
+	async undoDelete(id?: number): Promise<void> {
+		const record = this.deletions.take(id);
+		if (!record) return;
+		this.refreshViews();
+		await this.queue((m) => m.couldNotRestore(record.title), async () => {
+			const restored = await rewriteNote(this.app, record.path, (text) => restoreEntry(assertEditable(record.path, text), record.lines));
+			if (!restored) new Notice(this.messages().cannotUndo(record.title));
+		});
+	}
+
+	dismissDeleted(id: number): void {
+		this.deletions.take(id);
+		this.refreshViews();
+	}
+
 	/**
 	 * Asks for a new title for `entry`, in a dialog that has the title as written in its note, and
 	 * writes it into the line (see `retitleLine`).
