@@ -30,17 +30,38 @@ export class Notice extends ObsidianNotice {
 	}
 }
 
-/** The lasting notices on screen, by what they say. */
+/** The most lasting notices on screen at once, so refusals never pile up over the window. */
+const MOST_LASTING = 3;
+
+/** The lasting notices on screen, by what they say, the oldest first. */
 const lasting = new Map<string, Notice>();
 
 /**
  * A notice that refuses something or asks the person to do something: it stays until it is clicked,
- * so nobody has to read it against the clock. Said again, it takes the place of the one before.
+ * so nobody has to read it against the clock, or closed from the keyboard (`closeLasting`). Said
+ * again, it takes the place of the one before, and one too many takes the place of the oldest.
  */
 export class LastingNotice extends Notice {
 	constructor(message: string) {
 		lasting.get(message)?.hide();
 		super(message, 0);
 		lasting.set(message, this);
+		if (lasting.size > MOST_LASTING) lasting.values().next().value?.hide();
 	}
+
+	/** Obsidian calls this for a click too. */
+	hide(): void {
+		for (const [message, notice] of lasting) if (notice === this) lasting.delete(message);
+		super.hide();
+	}
+}
+
+/** How many lasting notices are on screen. */
+export function lastingCount(): number {
+	return lasting.size;
+}
+
+/** Closes every lasting notice, without moving the focus. */
+export function closeLasting(): void {
+	for (const notice of [...lasting.values()]) notice.hide();
 }

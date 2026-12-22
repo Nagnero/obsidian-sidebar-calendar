@@ -1,4 +1,4 @@
-import { ItemView, Keymap, Menu, moment, Platform, setIcon, TFile, WorkspaceLeaf } from 'obsidian';
+import { ItemView, Keymap, Menu, moment, Platform, Scope, setIcon, TFile, WorkspaceLeaf } from 'obsidian';
 import { VIEW_TYPE_SIDEBAR_CALENDAR } from '../constants';
 import { DayKey, makeDayKey, todayKey } from '../date/dayKey';
 import {
@@ -191,6 +191,10 @@ export class CalendarView extends ItemView {
 		};
 		fonts.addEventListener('loadingdone', refit);
 		this.register(() => fonts.removeEventListener('loadingdone', refit));
+		// Escape closes the notices that stay. By the view's scope, not a listener: an open menu or dialog
+		// has its own and comes first. False keeps the app from taking the key too, and moving the focus.
+		this.scope = new Scope(this.app.scope);
+		this.scope.register([], 'Escape', () => (!this.drag.active() && this.plugin.closeNotices() ? false : undefined));
 		this.render();
 	}
 

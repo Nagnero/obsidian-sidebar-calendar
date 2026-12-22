@@ -457,6 +457,7 @@ export interface CalendarStrings {
 	commandAddSelected: string;
 	commandOpenSelected: string;
 	commandUndoDelete: string;
+	commandCloseNotices: string;
 	/** The copy dialog's heading, before the entry's title. */
 	copyHeading: string;
 	month: NavStrings;
@@ -536,6 +537,7 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		commandAddSelected: 'Add entry to the selected day',
 		commandOpenSelected: "Open the selected day's note",
 		commandUndoDelete: 'Undo the last deletion',
+		commandCloseNotices: 'Close notices',
 		copyHeading: 'Copy to date',
 		month: { previous: 'Previous month', current: 'Current month', next: 'Next month' },
 		week: { previous: 'Previous week', current: 'This week', next: 'Next week' },
@@ -598,6 +600,7 @@ export const CALENDAR_STRINGS: Record<SettingsLanguage, CalendarStrings> = {
 		commandAddSelected: '선택한 날짜에 일정 추가',
 		commandOpenSelected: '선택한 날짜의 노트 열기',
 		commandUndoDelete: '마지막 삭제 되돌리기',
+		commandCloseNotices: '알림 닫기',
 		copyHeading: '다른 날짜로 복사',
 		month: { previous: '이전 달', current: '이번 달', next: '다음 달' },
 		week: { previous: '이전 주', current: '이번 주', next: '다음 주' },
@@ -683,6 +686,8 @@ export interface MessageStrings {
 	/** Spoken when an overdue to-do is ticked, or unticked again, in today's list, where it stays. */
 	tickedOverdue: (title: string) => string;
 	untickedOverdue: (title: string) => string;
+	/** Read out when the keyboard closed the notices that stay. */
+	noticesClosed: (count: number) => string;
 	/** Spoken after an Undo that went through; `day` is the entry's first day. */
 	restored: (title: string, day: string) => string;
 	/** The note is exactly as it was before the delete (Ctrl+Z): the row leaves, nothing was written. */
@@ -759,6 +764,7 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		undoNewerFirst: (title) => `Undo the newer deletion in this note first, then "${title}".`,
 		tickedOverdue: (title) => `"${title}" is done. It stays in the list until another day is selected.`,
 		untickedOverdue: (title) => `"${title}" is not done.`,
+		noticesClosed: (count) => (count === 1 ? 'Closed the notice.' : `Closed ${count} notices.`),
 		restored: (title, day) => `Restored "${title}" (${day}).`,
 		alreadyBack: (title) => `"${title}" is already back in the note (as after Ctrl+Z). Nothing was written.`,
 		undoOff: (title) => `Undo for "${title}" is off: the note changed.`,
@@ -832,6 +838,7 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		undoNewerFirst: (title) => `이 노트에서 더 나중에 지운 항목을 먼저 되돌린 뒤 "${title}" 항목을 되돌리세요.`,
 		tickedOverdue: (title) => `"${title}" 완료. 다른 날짜를 선택할 때까지 목록에 남아 있습니다.`,
 		untickedOverdue: (title) => `"${title}" 미완료.`,
+		noticesClosed: (count) => (count === 1 ? '알림을 닫았습니다.' : `알림 ${count}개를 닫았습니다.`),
 		restored: (title, day) => `"${title}" 항목을 되돌렸습니다 (${day}).`,
 		alreadyBack: (title) => `"${title}" 항목은 이미 노트에 돌아와 있습니다(Ctrl+Z로 되돌린 경우 등). 아무것도 쓰지 않았습니다.`,
 		undoOff: (title) => `"${title}" 항목의 되돌리기가 꺼졌습니다. 노트가 바뀌었습니다.`,

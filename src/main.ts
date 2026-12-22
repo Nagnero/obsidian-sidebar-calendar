@@ -18,7 +18,7 @@ import { DeleteModal } from './ui/DeleteModal';
 import { DurationModal } from './ui/DurationModal';
 import { KindModal } from './ui/KindModal';
 import { MoveModal } from './ui/MoveModal';
-import { LastingNotice, Notice, setNoticeVoice } from './ui/Notice';
+import { closeLasting, LastingNotice, lastingCount, Notice, setNoticeVoice } from './ui/Notice';
 import { openDialog, setMenuLang } from './ui/openDialog';
 import { Speaker } from './ui/speaker';
 import { TitleModal } from './ui/TitleModal';
@@ -319,6 +319,12 @@ export default class SidebarCalendarPlugin extends Plugin {
 				return true;
 			},
 		});
+		this.removeCommand('close-notices');
+		this.addCommand({
+			id: 'close-notices',
+			name: t.commandCloseNotices,
+			checkCallback: (checking) => (checking ? lastingCount() > 0 : this.closeNotices()),
+		});
 		// For the keyboard: the calendar's buttons and its way to add an entry, from anywhere.
 		const commands: [string, string, () => unknown][] = [
 			['go-to-today', t.commandToday, () => this.withView((view) => view.goToToday(true))],
@@ -338,6 +344,15 @@ export default class SidebarCalendarPlugin extends Plugin {
 			this.removeCommand(id);
 			this.addCommand({ id, name, callback: () => void run() });
 		}
+	}
+
+	/** Closes the notices that stay until clicked, and says so; false when there is none. */
+	closeNotices(): boolean {
+		const count = lastingCount();
+		if (count === 0) return false;
+		closeLasting();
+		this.speaker.say(this.messages().noticesClosed(count));
+		return true;
 	}
 
 	/** Shows the calendar, opening it first if it is closed, and does `act` with it. */
@@ -414,12 +429,12 @@ export default class SidebarCalendarPlugin extends Plugin {
 			await adapter.copy(path, copy);
 			this.keptDamaged = text;
 			this.toldNotKept = false;
-			new Notice(say(this.messages())(copy), 0);
+			new LastingNotice(say(this.messages())(copy));
 			return true;
 		} catch (err) {
 			console.error(err);
 			const m = this.messages();
-			if (!this.toldNotKept) new Notice(m.settingsNotKept(path, errorText(err, m)), 0);
+			if (!this.toldNotKept) new LastingNotice(m.settingsNotKept(path, errorText(err, m)));
 			this.toldNotKept = true;
 			return false;
 		}

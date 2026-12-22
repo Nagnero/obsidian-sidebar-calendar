@@ -166,7 +166,8 @@ When today is selected, **Overdue** lists unchecked to-dos from earlier days, th
 - In the list, **↑** and **↓** move between rows. **Enter** opens the entry, **Space** checks or unchecks it, and the menu key or **Shift+F10** opens its menu.
 - After **Undo** the focus goes to the entry that is back, when the selected day lists it. After a dismiss it goes to the next Undo row, or the first entry.
 - In a dialog, **Tab** stays inside it, and keys never reach the calendar behind. In the add dialog the categories are one **Tab** stop and the types another; the arrow keys choose within each.
-- Commands: **Go to today** (which also moves the keyboard into the calendar), **Show previous month or week**, **Show next month or week**, **Add entry to today**, **Add entry to the selected day** and **Open the selected day's note**. Give them hotkeys in Settings → Hotkeys.
+- Commands: **Go to today** (which also moves the keyboard into the calendar), **Show previous month or week**, **Show next month or week**, **Add entry to today**, **Add entry to the selected day**, **Open the selected day's note** and **Close notices**. Give them hotkeys in Settings → Hotkeys.
+- A notice that stays until you click it also closes with **Escape** while the keyboard is in the calendar, or with the command **Close notices** from anywhere else. Both close all of them at once and leave the keyboard where it is. At most three stay; a fourth takes the place of the oldest.
 - For a screen reader, each row says its category and that it has a menu, and every notice is read out, whether or not the calendar is open. In a high contrast theme of the system, such as Windows', the calendar is drawn in the system's colors.
 
 ## Settings
@@ -279,7 +280,7 @@ The plugin's settings are in `data.json`, in its folder under `.obsidian/plugins
 
 ### An entry I added or changed did not appear, or a note was not written
 
-Every edit that cannot be made shows a notice saying why, which stays until you click it; a notice that only confirms a change goes away by itself. The plugin refuses to edit a note whose structure it cannot read safely, such as one with an unclosed code block (` ``` ` or `~~~`) or unclosed front matter (`---`). A line like ` ```npm test``` failed ` is inline code, not a code block, and does not count. If the note changed since the calendar drew the entry (a sync arrived, or you edited the line), the edit is refused; try again. If a move finds its source changed before it can remove the entry, the entry ends up in both notes and a notice tells you to remove one. If a note for that day already exists in a sub-folder of the daily notes folder, the entry is written there rather than into a new note.
+Every edit that cannot be made shows a notice saying why, which stays until you click it or close it [from the keyboard](#keyboard); a notice that only confirms a change goes away by itself. The plugin refuses to edit a note whose structure it cannot read safely, such as one with an unclosed code block (` ``` ` or `~~~`) or unclosed front matter (`---`). A line like ` ```npm test``` failed ` is inline code, not a code block, and does not count. If the note changed since the calendar drew the entry (a sync arrived, or you edited the line), the edit is refused; try again. If a move finds its source changed before it can remove the entry, the entry ends up in both notes and a notice tells you to remove one. If a note for that day already exists in a sub-folder of the daily notes folder, the entry is written there rather than into a new note.
 
 ## Development
 

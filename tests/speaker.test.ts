@@ -6,7 +6,7 @@ import type * as Mock from './helpers/obsidian-mock';
 register('./helpers/obsidian-hooks.ts', import.meta.url);
 const { durations, FakeDocument, FakeElement, Notice: ObsidianNotice, notices } = (await import('obsidian')) as unknown as typeof Mock;
 const { Speaker } = await import('../src/ui/speaker');
-const { LastingNotice, Notice, setNoticeVoice } = await import('../src/ui/Notice');
+const { closeLasting, LastingNotice, lastingCount, Notice, setNoticeVoice } = await import('../src/ui/Notice');
 
 /** A window with a body, in use; `heard` is every text that came into its region, with its language. */
 function openWindow() {
@@ -85,5 +85,27 @@ test('a refusal stays until it is clicked, and said again takes the place of the
 	assert.deepEqual(hidden, ['hidden']);
 	assert.deepEqual(notices.slice(from).length, 3);
 	assert.deepEqual(durations.slice(-3), [0, 0, 0]);
+	if (hide) Object.defineProperty(ObsidianNotice.prototype, 'hide', hide);
+});
+
+test('lasting notices are closed together, at most three stay, and one clicked away no longer counts', () => {
+	closeLasting();
+	assert.equal(lastingCount(), 0);
+	const hidden: object[] = [];
+	const hide = Object.getOwnPropertyDescriptor(ObsidianNotice.prototype, 'hide');
+	ObsidianNotice.prototype.hide = function () {
+		hidden.push(this);
+	};
+	const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((text) => new LastingNotice(text));
+	assert.deepEqual(hidden, [a], 'the fourth hides the oldest');
+	assert.equal(lastingCount(), 3);
+	b?.hide();
+	assert.equal(lastingCount(), 2);
+	const e = new LastingNotice('e');
+	assert.deepEqual(hidden, [a, b], 'the clicked one left room');
+	new Notice('Moved "a".');
+	closeLasting();
+	assert.deepEqual(hidden, [a, b, c, d, e], 'one that fades is left alone');
+	assert.equal(lastingCount(), 0);
 	if (hide) Object.defineProperty(ObsidianNotice.prototype, 'hide', hide);
 });

@@ -64,6 +64,8 @@ export interface DayDrag {
 	 * never fires (iOS).
 	 */
 	startMove: (event: CalendarEvent, evt: PointerEvent, onMenu?: (evt: MouseEvent) => void, holdMs?: number) => void;
+	/** Whether a drag is under way, which Escape cancels. */
+	active: () => boolean;
 	/** Drops any drag or pending touch hold without acting, and removes its window listeners. */
 	cancel: () => void;
 }
@@ -617,6 +619,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 	};
 
 	return {
+		active: () => drag !== null,
 		attach: (el) => {
 			weeksEl = el;
 			// A drag carried across a re-render keeps its listeners on the window it started in.
