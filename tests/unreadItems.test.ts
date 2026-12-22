@@ -41,3 +41,13 @@ test('only top-level bullets with words count: not lines of an entry, quotes, nu
 		'- \n- [ ] \n-\n---\n',
 	]) assert.equal(unreadItems(text, BOXES), null, JSON.stringify(text));
 });
+
+test('items under a heading that is a category but for letter case or spaces are told of; those under any other are not', () => {
+	assert.deepEqual(unreadItems('# work\n- [ ] Run\n', BOXES), { heading: 'work', kind: 'Work' });
+	assert.deepEqual(unreadItems('- a\n# WO RK\n- Run\n', BOXES), { heading: 'WO RK', kind: 'Work' }, 'before those outside a heading');
+	assert.deepEqual(unreadItems('# 업 무\n- [ ] 회의\n', { ...BOXES, kinds: ['업무'] }), { heading: '업 무', kind: '업무' });
+	assert.equal(unreadItems('# work\n\ntext\n', BOXES), null, 'nothing there to miss');
+	assert.equal(unreadItems('# Working\n- [ ] Run\n', BOXES), null);
+	assert.equal(unreadItems('# work\n- [ ] a\n# Work\n- b\n', BOXES), 'plain');
+	assert.equal(unreadItems('# work\n- [ ] a\n', { ...BOXES, kinds: ['Work', 'work'] }), null, 'a category of its own');
+});

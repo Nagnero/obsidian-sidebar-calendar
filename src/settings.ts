@@ -99,7 +99,7 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 			const inTemplate = settings.kinds.filter((k) => template.h1s.includes(k.name));
 			const stale = settings.kinds.filter((k) => !template.h1s.includes(k.name));
 			for (const kind of inTemplate) this.kindRow(kind, t);
-			if (inTemplate.length === 0 && canDelete) note(t.noKinds);
+			if (inTemplate.length === 0 && canDelete) note(template.status === 'ok' && template.variableH1 ? t.noKindsVariable : t.noKinds);
 			for (const kind of stale) {
 				new Setting(containerEl)
 					.setName(kind.name)

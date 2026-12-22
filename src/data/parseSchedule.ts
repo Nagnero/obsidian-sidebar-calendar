@@ -108,14 +108,15 @@ export function parseSchedule(text: string, day: DayKey, rules: ScheduleRules): 
 
 /**
  * Why a note's list items are not entries, when there are any: `plain`, items without a checkbox in a
- * category while those are not read; `outside`, items above every top-level heading.
+ * category while those are not read; `outside`, items above every top-level heading; or items under
+ * the top-level `heading` that is the category `kind` but for letter case or spaces.
  */
-export type UnreadItems = 'plain' | 'outside';
+export type UnreadItems = 'plain' | 'outside' | { heading: string; kind: string };
 
 /**
  * Whether `text` has top-level list items that `parseSchedule` leaves out for a reason the person may
- * not know, `plain` before `outside`, since a setting alone shows those. Not counted: what is left out
- * on purpose (items under a top-level heading that is no category or a category turned off, plain ones
+ * not know, `plain` first, since a setting alone shows those, and `outside` last. Not counted: what is left out
+ * on purpose (items under any other top-level heading that is no category or a category turned off, plain ones
  * under the to-do sub-heading), items without words, and what is no top-level item: the lines indented
  * under one, quotes, numbered lists, code blocks and frontmatter.
  */
@@ -134,9 +135,21 @@ export function unreadItems(text: string, rules: ScheduleRules): UnreadItems | n
 		const hidden = hiddenLines(classes, section, rules.hiddenSubheading);
 		for (let i = section.from; i < section.to; i++) if (!hidden[i - section.from] && item(i)?.task === null) return 'plain';
 	}
+	const loose = (name: string) => name.normalize('NFC').replace(/\s+/g, '').toLowerCase();
+	for (const section of sections) {
+		if (rules.kinds.some((kind) => sameName(kind, section.h1))) continue;
+		const kind = rules.kinds.find((name) => loose(name) === loose(section.h1));
+		if (kind === undefined) continue;
+		for (let i = section.from; i < section.to; i++) if (item(i)) return { heading: section.h1, kind };
+	}
 	const first = sections[0] ? sections[0].from - 1 : lines.length;
 	for (let i = 0; i < first; i++) if (item(i)) return 'outside';
 	return null;
+}
+
+/** Whether a top-level heading of the template is made of a template variable, which `templateH1s` leaves out. */
+export function hasVariableH1(text: string): boolean {
+	return h1Sections(classify(splitLines(text).lines).classes).some((section) => TEMPLATE_VARIABLE_RE.test(section.h1));
 }
 
 /**

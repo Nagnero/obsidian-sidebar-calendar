@@ -105,6 +105,8 @@ interface Whereabouts {
 	others: number;
 	/** Whether the note has these lines at all now, be they the entry or its double. */
 	seen: boolean;
+	/** Texts this note had before the entry came, each made into the next only by moves that added others: whatever form it took since, it is in none of them. */
+	without: TextHash[];
 	/** The later moves that carried the entry on from here, as long as it may be where they put it; `carried` once one left the log like that. */
 	carriers: number[];
 	carried: boolean;
@@ -181,6 +183,16 @@ export class DeletionLog {
 	private closed = new Set<number>();
 	/** The closed moves after which an earlier one of the same entry was undone too; see `reopen`. */
 	private spent = new Set<number>();
+	/**
+	 * The moves whose row has had its time (`settle`): it is there for the move just made. They are
+	 * still watched and can still be undone, and the row is back while their entry is in neither of
+	 * its notes, or in both.
+	 */
+	private settled = new Set<number>();
+	/** The records whose row has the keyboard focus, which it would throw elsewhere by leaving. */
+	private held: ReadonlySet<number> = new Set();
+	/** Those of `settled` that were dismissed: they leave with the focus on them, which was on their button. */
+	private dismissed = new Set<number>();
 	private notes = new Map<string, KnownNote>();
 	/** For each move, where its entry is by the note it left and by the note it went into. */
 	private whereabouts = new Map<number, [Whereabouts, Whereabouts]>();
@@ -211,17 +223,20 @@ export class DeletionLog {
 			lines: removed.replace(/^\n/, ''),
 			target: null,
 		};
+		this.taking = [];
 		return this.push(record, [[deleted.path, deleted.after]]);
 	}
 
 	/**
 	 * Adds a move, newest first: the text of the note the entry left (`source`) and of the one it went
-	 * into (`target`) around it, and its lines as each of them has them. Drops a record as `add` does.
+	 * into (`target`) around it, and its lines as each of them has them. `source.now` is what the first
+	 * has instead of `after` when it could not be written, which leaves the entry in both. The rows of
+	 * the moves before it leave. Drops a record as `add` does.
 	 */
 	addMove(moved: {
 		title: string;
 		day: DayKey;
-		source: { path: string; before: string; after: string; lines: string; line: number };
+		source: { path: string; before: string; after: string; lines: string; line: number; now?: string };
 		target: { path: string; before: string; after: string; lines: string; start: DayKey; end: DayKey };
 	}): { record: DeletionRecord; dropped: DeletionRecord | null } {
 		const { source, target } = moved;
@@ -235,16 +250,18 @@ export class DeletionLog {
 			target: { ...changeOf(target.path, target.before, target.after), start: target.start, end: target.end },
 		};
 		this.whereabouts.set(record.id, [
-			{ at: 'out', lines: source.lines, others: countLines(source.after, source.lines), seen: false, carriers: [], carried: false },
-			{ at: 'in', lines: target.lines, others: countLines(target.before, target.lines), seen: true, carriers: [], carried: false },
+			{ at: 'out', lines: source.lines, others: countLines(source.after, source.lines), seen: false, without: [], carriers: [], carried: false },
+			{ at: 'in', lines: target.lines, others: countLines(target.before, target.lines), seen: true, without: this.textsBefore(target.path, hashText(target.before)), carriers: [], carried: false },
 		]);
 		for (const where of this.taking) where.carriers.push(record.id);
 		this.taking = [];
-		return this.push(record, [[source.path, source.after], [target.path, target.after]]);
+		this.settle();
+		return this.push(record, [[source.path, source.now ?? source.after], [target.path, target.after]]);
 	}
 
 	/**
-	 * Puts `record` first. Past the cap the oldest record that cannot be undone now goes, else the
+	 * Puts `record` first. Past the cap the oldest move without a row goes, so that moves never push out
+	 * the row of a deletion; else the oldest record that cannot be undone now, else the
 	 * oldest; one whose entry is in neither note, and so nowhere else, only when there is no other.
 	 * It is given back only if its lines may be nowhere else: those of a move are in a note.
 	 */
@@ -252,7 +269,7 @@ export class DeletionLog {
 		this.records = [record, ...this.records];
 		for (const [path, text] of notes) this.noteChanged(path, text);
 		let dropped: DeletionRecord | null = null;
-		const finished = this.records.filter((r) => this.closed.has(r.id)).pop();
+		const finished = this.records.filter((r) => this.closed.has(r.id)).pop() ?? this.records.filter((r) => !this.shows(r)).pop();
 		if (this.records.length > DELETIONS_MAX && finished) {
 			this.forget(finished.id);
 		} else if (this.records.length > DELETIONS_MAX) {
@@ -267,8 +284,28 @@ export class DeletionLog {
 		return { record, dropped };
 	}
 
+	/** The records that have a row, newest first: every deletion, the move just made, and each move whose entry is in neither of its notes, or in both. */
 	list(): readonly DeletionRecord[] {
-		return this.records.filter((r) => !this.closed.has(r.id));
+		return this.records.filter((r) => this.shows(r));
+	}
+
+	private shows({ id }: DeletionRecord): boolean {
+		return !this.closed.has(id) && (!this.settled.has(id) || (this.held.has(id) && !this.dismissed.has(id)) || this.trouble(id) !== null);
+	}
+
+	/**
+	 * Ends the time of every move's row, as another day is selected or another entry moved. One whose
+	 * entry is not in just the note it was moved to keeps it until that is resolved; so does one with
+	 * a note that is not found.
+	 */
+	settle(): void {
+		const states = this.states();
+		for (const { id, target } of this.records) if (target && states.get(id) !== 'missing') this.settled.add(id);
+	}
+
+	/** Keeps the rows of `ids`, and no others, past their time. */
+	hold(ids: ReadonlySet<number>): void {
+		this.held = ids;
 	}
 
 	/** The record `id`, or the newest without one, left in the log; null when it is gone. */
@@ -294,12 +331,12 @@ export class DeletionLog {
 			where.seen = count > 0;
 			if (same(hash, holding) || count > where.others) where.at = 'in';
 			// Else as it was: an entry that is only retitled or edited since is not gone.
-			else if (same(hash, lacking) && where.at === 'in') where.at = 'out';
+			else if ((same(hash, lacking) || where.without.some((text) => same(hash, text))) && where.at === 'in') where.at = 'out';
 		});
 	}
 
 	/**
-	 * Brings back the rows of closed moves that are not undone any more: by Ctrl+Z in a note that Undo
+	 * Goes back to watching the closed moves that are not undone any more as it does the others: by Ctrl+Z in a note that Undo
 	 * wrote to, or because the move that had taken the entry back by hand was undone in its turn. Not
 	 * to be asked while an edit is half written.
 	 *
@@ -320,6 +357,8 @@ export class DeletionLog {
 			}
 			this.closed.delete(id);
 			this.spent.delete(id);
+			// Not the move just made: it has a row only if something is amiss.
+			this.settled.add(id);
 		}
 	}
 
@@ -366,12 +405,28 @@ export class DeletionLog {
 		}
 	}
 
+	private lost(id: number): boolean {
+		const where = this.whereabouts.get(id);
+		return where !== undefined && where.every((side) => side.at === 'out' && !this.carriedOn(side)) && !this.foundElsewhere(id);
+	}
+
+	/** The moves that carried the entry of `id` on, one after the other. */
+	private movesAfter(id: number, seen = new Set<number>()): number[] {
+		for (const later of (this.whereabouts.get(id) ?? []).flatMap((side) => side.carriers)) {
+			if (seen.has(later)) continue;
+			seen.add(later);
+			this.movesAfter(later, seen);
+		}
+		return [...seen];
+	}
+
 	/** Whether the moved entry of `id` is in neither of its notes now, or in both; null when all is well, and for a deletion. */
 	trouble(id: number): MoveTrouble | null {
 		const record = this.find(id);
 		const where = this.whereabouts.get(id);
 		if (!record?.target || !where) return null;
-		if (where.every((side) => side.at === 'out' && !this.carriedOn(side)) && !this.foundElsewhere(id)) return 'neither';
+		// Of several moves of one entry the last tells of it.
+		if (this.lost(id)) return this.movesAfter(id).some((later) => this.lost(later)) ? null : 'neither';
 		const source = this.notes.get(record.path);
 		// Only a note exactly as before the move: lines that came back to an edited one were put there on purpose.
 		return source && same(source.hash, record.before) && where[1].at === 'in' ? 'both' : null;
@@ -388,11 +443,26 @@ export class DeletionLog {
 		return record ? changesOf(record).filter((change) => this.noteState(record, change, this.notes.get(change.path)) === 'left') : [];
 	}
 
+	/** The texts the note `path` had before `text`, as far back as only moves into it lie between them: undoing those takes entries out, and brings none. */
+	private textsBefore(path: string, text: TextHash): TextHash[] {
+		const texts: TextHash[] = [];
+		for (const record of this.records) {
+			const into = record.target?.path === path ? record.target : null;
+			if (!into && record.path === path && same(record.after, text)) break;
+			if (!into || !same(into.after, text)) continue;
+			text = into.before;
+			texts.push(text);
+		}
+		return texts;
+	}
+
 	private noteState(record: DeletionRecord, change: NoteChange, note: KnownNote | undefined): NoteState {
 		if (!note) return 'missing';
 		const where = this.whereabouts.get(record.id)?.[change === record ? 0 : 1];
 		const left = same(note.hash, change.after);
-		if (!left && !same(note.hash, change.before)) return 'changed';
+		// Further back than before the move, but surely without the entry: nothing to undo here either.
+		const without = !left && where?.at === 'out' && where.without.some((text) => same(note.hash, text));
+		if (!left && !without && !same(note.hash, change.before)) return 'changed';
 		// Without the entry because it was carried on, not because it was taken back.
 		if (left === (change === record) && this.carriedOn(where)) return 'changed';
 		// To put it back here as well would make a second one.
@@ -405,35 +475,59 @@ export class DeletionLog {
 	 * Every row's state now, worked out from the newest on. While a newer record that touches the
 	 * same note can be undone it has to go first, even one already half undone, whose Undo would find
 	 * the note changed otherwise. An older one waits for it only if the note is one it can be undone
-	 * in once the newer ones are; else its Undo is off, and is not promised.
+	 * in once the newer ones are; else its Undo is off, and is not promised. It need not wait where
+	 * neither of the two would write.
 	 */
 	states(): Map<number, RowState> {
+		return this.workedOut().states;
+	}
+
+	/** For each row that waits, the record to undo first: the newest of those it waits for, directly or by way of others. */
+	undoFirst(): Map<number, DeletionRecord> {
+		return this.workedOut().first;
+	}
+
+	private workedOut(): { states: Map<number, RowState>; first: Map<number, DeletionRecord> } {
 		const states = new Map<number, RowState>();
+		const first = new Map<number, DeletionRecord>();
 		const undoable: DeletionRecord[] = [];
 		for (const record of this.records) {
 			const changes = changesOf(record);
-			let waits = false;
+			let next: DeletionRecord | null = null;
 			const found = changes.map((change): NoteState => {
 				let note = this.notes.get(change.path);
+				const sharing: DeletionRecord[] = [];
+				let writes = false;
 				for (const newer of undoable) {
 					for (const its of changesOf(newer)) {
 						if (its.path !== change.path) continue;
-						waits = true;
-						if (note && same(note.hash, its.after)) note = { ...note, hash: its.before };
+						sharing.push(newer);
+						if (!note || !same(note.hash, its.after)) continue;
+						writes = true;
+						note = { ...note, hash: its.before };
 					}
 				}
-				return this.noteState(record, change, note);
+				const state = this.noteState(record, change, note);
+				if (writes || state === 'left') {
+					for (const newer of sharing) {
+						const its = first.get(newer.id) ?? newer;
+						if (!next || its.id > next.id) next = its;
+					}
+				}
+				return state;
 			});
+			const waits = next as DeletionRecord | null;
 			const back = changes.every((change) => {
 				const note = this.notes.get(change.path);
 				return note !== undefined && same(note.hash, change.before);
 			});
-			const state = back ? 'back' : found.includes('missing') ? 'missing' : found.includes('changed') ? 'changed' : waits ? 'blocked' : 'live';
+			const state = back || (!waits && found.every((x) => x === 'back')) ? 'back' : found.includes('missing') ? 'missing' : found.includes('changed') ? 'changed' : waits ? 'blocked' : 'live';
 			states.set(record.id, state);
+			if (waits && state === 'blocked') first.set(record.id, waits);
 			if (state === 'live' || state === 'blocked') undoable.push(record);
 		}
 		// In the order of the rows.
-		return states;
+		return { states, first };
 	}
 
 	/** Whether some row's state differs from `shown`, the states last drawn (or a row came or went). */
@@ -443,10 +537,10 @@ export class DeletionLog {
 		return rows.length !== shown.size || rows.some(({ id }) => shown.get(id) !== states.get(id));
 	}
 
-	/** The rows whose notes are exactly the text from before, other than those in `skip`: records being undone, whose own write leads there. */
+	/** The records, with a row or without, whose notes are exactly the text from before, other than those in `skip`: records being undone, whose own write leads there. */
 	backRows(skip: ReadonlySet<number> = new Set()): DeletionRecord[] {
 		const states = this.states();
-		return this.list().filter((r) => !skip.has(r.id) && states.get(r.id) === 'back');
+		return this.records.filter((r) => !this.closed.has(r.id) && !skip.has(r.id) && states.get(r.id) === 'back');
 	}
 
 	/**
@@ -468,10 +562,10 @@ export class DeletionLog {
 		return { off, on };
 	}
 
-	/** The newest record that can be undone now, for the command; null when none. */
+	/** The newest record that can be undone now, for the command, a move whose row has left included; null when none. */
 	newestLive(): DeletionRecord | null {
 		const states = this.states();
-		return this.list().find((r) => states.get(r.id) === 'live') ?? null;
+		return this.records.find((r) => !this.closed.has(r.id) && states.get(r.id) === 'live') ?? null;
 	}
 
 	/** Follows a note that was renamed or moved, or a folder that holds it. */
@@ -497,6 +591,24 @@ export class DeletionLog {
 		this.closed.add(id);
 	}
 
+	/**
+	 * The person takes the row `id` away. A move with nothing amiss is watched on, as when its row
+	 * leaves by itself; one whose warning the row shows has been seen, and that ends the watch, as it
+	 * does for a deletion.
+	 */
+	dismiss(id: number): void {
+		if (!this.find(id)?.target || this.trouble(id) !== null || this.state(id) === 'missing') {
+			// The moves of the entry before it would tell of it next.
+			if (this.trouble(id) === 'neither') {
+				for (const [before, sides] of this.whereabouts) if (this.movesAfter(before).includes(id)) for (const side of sides) side.carried ||= side.carriers.length > 0;
+			}
+			this.take(id);
+			return;
+		}
+		this.settled.add(id);
+		this.dismissed.add(id);
+	}
+
 	/** Removes and gives the record `id`, or the newest without one; null when it is gone. */
 	take(id?: number): DeletionRecord | null {
 		const found = this.find(id);
@@ -516,6 +628,8 @@ export class DeletionLog {
 		this.whereabouts.delete(found.id);
 		this.closed.delete(found.id);
 		this.spent.delete(found.id);
+		this.settled.delete(found.id);
+		this.dismissed.delete(found.id);
 		for (const { path } of changesOf(found)) if (!this.has(path)) this.notes.delete(path);
 		return found;
 	}

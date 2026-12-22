@@ -676,10 +676,32 @@ body.sidebar-calendar-is-moving:not(#_) * {
 	font-size: var(--font-ui-smaller);
 	line-height: var(--line-height-tight);
 	color: var(--text-error);
+	/* It may name an entry with a long title; the whole of it is the tooltip. */
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+	overflow-wrap: anywhere;
 }
 
 .sidebar-calendar__day-list-undo-button {
 	flex: none;
+}
+
+.sidebar-calendar__day-list-undo-text.is-title {
+	/* A move's title gives way to its days, on the line below. */
+	-webkit-line-clamp: 1;
+	overflow-wrap: normal;
+	word-break: break-all;
+}
+
+/* On one line whatever the width: with no room beside the words they all go below them. */
+.sidebar-calendar__day-list-undo-buttons {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--size-2-1);
+	margin-inline-start: auto;
 }
 
 /* A thumb's size for both buttons of an Undo row. */

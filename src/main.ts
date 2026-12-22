@@ -45,8 +45,8 @@ export default class SidebarCalendarPlugin extends Plugin {
 	private readonly undoing = new Set<number>();
 	/** The state each row was last drawn and announced with, to see which rows changed. */
 	private shownStates = new Map<number, RowState>();
-	/** Where the entry of each half undone move was last said to be; see `DeletionLog.trouble`. */
-	private shownTrouble = new Map<number, MoveTrouble | null>();
+	/** Where the entry of each half undone move was last said to be, and whether its Undo was then the way out; see `DeletionLog.trouble`. */
+	private shownTrouble = new Map<number, { trouble: MoveTrouble; undoable: boolean }>();
 	/** The notices that say an entry is in neither note, or in both, by record: each stays until clicked or no longer true. */
 	private troubleNotices = new Map<number, Notice>();
 	/** `reconcileDeletions` a moment after the last change of a note, so a burst of keystrokes redraws once. */
@@ -472,8 +472,10 @@ export default class SidebarCalendarPlugin extends Plugin {
 			const data = await this.readSettings();
 			if (data === undefined && !(await this.keepDamaged((m) => m.settingsDamagedLater))) return null;
 			const taken = data === null || data === undefined ? null : this.takeSettings(data);
-			this.settingsOnFile = sanitizeSettings(this.settings);
+			const saving = sanitizeSettings(this.settings);
 			await this.saveData(this.settings);
+			// Only now: a change that did not reach the file would else look like one taken back there.
+			this.settingsOnFile = saving;
 			return taken;
 		});
 		this.settingsQueue = written.catch(() => null);
@@ -802,11 +804,14 @@ export default class SidebarCalendarPlugin extends Plugin {
 	async undoDelete(id?: number): Promise<void> {
 		const record = id === undefined ? this.deletions.newestLive() : this.deletions.find(id);
 		if (!record || this.undoing.has(record.id)) return;
-		if (this.deletions.state(record.id) === 'blocked') {
-			new LastingNotice(this.messages().undoNewerFirst(record.title));
+		const first = this.deletions.undoFirst().get(record.id);
+		if (first) {
+			new LastingNotice(this.messages().undoNewerFirst(record.title, first.title));
 			return;
 		}
 		this.undoing.add(record.id);
+		// Without a row to leave, a notice shows what the command undid.
+		const unseen = !this.deletions.list().includes(record);
 		try {
 			await this.queue((m) => record.target ? m.couldNotUndoMove(record.title) : m.couldNotRestore(record.title), () => this.whileTakingEntry(async () => {
 				for (const { path } of changesOf(record)) {
@@ -818,7 +823,10 @@ export default class SidebarCalendarPlugin extends Plugin {
 				const state = this.deletions.state(record.id);
 				if (state === 'live' && (await this.putBack(this.deletions.toUndo(record.id)))) {
 					const day = formatRange(record.day, record.day, this.dateLocale());
-					this.speaker.say(record.target ? m.movedBack(record.title, day) : m.restored(record.title, day));
+					const said = record.target ? m.movedBack(record.title, day) : m.restored(record.title, day);
+					// A notice is read out by itself.
+					if (unseen) new Notice(said);
+					else this.speaker.say(said);
 				} else if (state === 'back') {
 					new Notice(record.target ? m.moveAlreadyBack(record.title) : m.alreadyBack(record.title));
 				} else {
@@ -885,14 +893,16 @@ export default class SidebarCalendarPlugin extends Plugin {
 	 */
 	reconcileDeletions(own = false): void {
 		this.deletions.reopen();
+		this.holdRows();
 		const words = this.messages();
 		for (const record of this.deletions.backRows(this.undoing)) {
 			this.deletions.close(record.id);
-			if (!own) new Notice(record.target ? words.moveAlreadyBack(record.title) : words.alreadyBack(record.title));
+			if (!own && this.shownStates.has(record.id)) new Notice(record.target ? words.moveAlreadyBack(record.title) : words.alreadyBack(record.title));
 		}
 		const { off, on } = this.deletions.moves(this.shownStates, this.undoing);
 		const states = this.deletions.states();
-		const trouble = new Map<number, MoveTrouble | null>();
+		const first = this.deletions.undoFirst();
+		const trouble = new Map<number, { trouble: MoveTrouble; undoable: boolean }>();
 		/** The records a notice below says it of, with whether they can be undone. */
 		const told = new Set<number>();
 		for (const [id, notice] of this.troubleNotices) {
@@ -901,22 +911,19 @@ export default class SidebarCalendarPlugin extends Plugin {
 			this.troubleNotices.delete(id);
 		}
 		for (const { id, title } of this.deletions.list()) {
-			const was = this.shownTrouble.get(id) ?? null;
-			const now = this.undoing.has(id) ? was : this.deletions.trouble(id);
-			trouble.set(id, now);
-			if (now === null || this.undoing.has(id)) continue;
-			const undoable = states.get(id) === 'live' || states.get(id) === 'blocked';
-			const before = this.shownStates.get(id);
-			// The same trouble, and the notice still right about whether Undo is the way out.
-			if (now === was && (before === 'live' || before === 'blocked') === undoable) continue;
-			// In both, one of them edited since: the row says that its Undo is off, and nothing is lost.
-			if (now === 'both' && !undoable) {
-				this.troubleNotices.get(id)?.hide();
-				this.troubleNotices.delete(id);
+			const was = this.shownTrouble.get(id);
+			if (this.undoing.has(id)) {
+				if (was) trouble.set(id, was);
 				continue;
 			}
+			const now = this.deletions.trouble(id);
+			if (now === null) continue;
+			const undoable = states.get(id) === 'live' || (states.get(id) === 'blocked' && this.deletions.list().some((record) => record === first.get(id)));
+			trouble.set(id, { trouble: now, undoable });
+			// The same trouble, and the notice still right about whether Undo is the way out.
+			if (was?.trouble === now && was.undoable === undoable) continue;
 			told.add(id);
-			const said = now === 'both' ? words.nowInBoth(title) : undoable ? words.nowInNeither(title) : words.nowInNeitherOff(title);
+			const said = now === 'both' ? (undoable ? words.nowInBoth(title) : words.nowInBothOff(title)) : undoable ? words.nowInNeither(title) : words.nowInNeitherOff(title);
 			this.troubleNotices.get(id)?.hide();
 			this.troubleNotices.set(id, new LastingNotice(said));
 		}
@@ -925,6 +932,29 @@ export default class SidebarCalendarPlugin extends Plugin {
 		this.shownStates = new Map(this.deletions.list().map(({ id }) => [id, states.get(id) ?? 'changed']));
 		this.shownTrouble = trouble;
 		this.refreshViews();
+	}
+
+	/**
+	 * Another day was selected in a calendar: the row of the move just made leaves, unless something
+	 * is amiss (`DeletionLog.settle`). Nothing is said of it, since nothing is lost. The day a move
+	 * itself shows does not count; that move takes the rows of those before it away.
+	 */
+	daySelected(): void {
+		if (this.takingEntry) return;
+		this.deletions.settle();
+		this.holdRows();
+		const rows = new Set(this.deletions.list().map(({ id }) => id));
+		for (const id of [...this.shownStates.keys()]) if (!rows.has(id)) this.shownStates.delete(id);
+	}
+
+	/** Has a row that holds the keyboard focus wait with leaving until the focus is elsewhere (`rowReleased`). */
+	holdRows(): void {
+		this.deletions.hold(new Set(this.calendarViews().flatMap((view) => view.focusedRow() ?? [])));
+	}
+
+	/** The focus went from an Undo row to something else: a row that only waited for that leaves. */
+	rowReleased(): void {
+		this.reconcileIfDiffering();
 	}
 
 	private reconcileUnlessEditing(): void {
@@ -944,7 +974,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 
 	/** Whether some row would be drawn or told of differently than it last was. */
 	private rowsDiffer(): boolean {
-		return this.deletions.differs(this.shownStates) || this.deletions.list().some(({ id }) => this.deletions.trouble(id) !== (this.shownTrouble.get(id) ?? null));
+		return this.deletions.differs(this.shownStates) || this.deletions.list().some(({ id }) => this.deletions.trouble(id) !== (this.shownTrouble.get(id)?.trouble ?? null));
 	}
 
 	/** Has a screen reader told `text` about the rows, when a calendar has them. */
@@ -971,6 +1001,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 	private reconcileIfDiffering(): void {
 		if (this.takingEntry) return;
 		this.deletions.reopen();
+		this.holdRows();
 		if (this.rowsDiffer()) this.reconcileSoon();
 	}
 
@@ -1010,7 +1041,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 	}
 
 	dismissDeleted(id: number): void {
-		this.deletions.take(id);
+		this.deletions.dismiss(id);
 		this.reconcileDeletions();
 	}
 
@@ -1120,13 +1151,29 @@ export default class SidebarCalendarPlugin extends Plugin {
 			});
 			if (copied === null) new LastingNotice(this.messages().coreOffMove);
 			if (!copied) return;
-			const removed = await rewriteNote(this.app, entry.path, (before) => {
-				const after = take(before)?.text ?? null;
-				if (after === null) return null;
-				around.source = { before, after };
-				this.deletions.takingOut(entry.path, after);
-				return after;
-			});
+			let removed = false;
+			/** Why the entry is still in its old note, and that note's text: the new one has it already. */
+			let failed: { err: unknown; now: string } | null = null;
+			try {
+				removed = await rewriteNote(this.app, entry.path, (before) => {
+					const after = take(before)?.text ?? null;
+					if (after === null) return null;
+					around.source = { before, after };
+					this.deletions.takingOut(entry.path, after);
+					return after;
+				});
+			} catch (err) {
+				const now = (await noteText(this.app, entry.path).catch(() => null)) ?? source ?? '';
+				const after = take(now)?.text ?? null;
+				// Neither: the write went through all the same, or the old note changed meanwhile.
+				removed = after !== null || now === around.source.after;
+				if (after !== null) {
+					// The log ties this move to those before it, whether the write got as far as that or not.
+					if (around.source.before === '') this.deletions.takingOut(entry.path, after);
+					around.source = { before: now, after };
+					failed = { err, now };
+				} else if (!removed) console.error(err);
+			}
 			const m = this.messages();
 			const until = end ?? addDays(to, diffDays(entry.start, entry.end));
 			if (!removed) {
@@ -1138,13 +1185,15 @@ export default class SidebarCalendarPlugin extends Plugin {
 			const { record, dropped } = this.deletions.addMove({
 				title: entry.title,
 				day: entry.start,
-				source: { path: entry.path, ...around.source, lines, line: entry.line },
+				source: { path: entry.path, ...around.source, lines, line: entry.line, now: failed?.now },
 				target: { path: targetPath, ...around.target, lines: taken.block.lines.join('\n'), start: to, end: until },
 			});
 			// Typed into it, or synced, while the other note was written.
 			await this.deletionNoteChanged(targetPath).catch((err: unknown) => console.error(err));
 			this.reconcileDeletions(true);
 			if (dropped) this.offerDropped(dropped);
+			// In both notes, as its row and a notice now say; here comes why.
+			if (failed) throw failed.err;
 			this.follow(from, to, until);
 			// A notice is read out by itself.
 			if (this.confirmedOnScreen(from, to, until)) {

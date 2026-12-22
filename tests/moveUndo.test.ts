@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { beforeEach, test } from 'node:test';
 import type * as Mock from './helpers/obsidian-mock';
+import type { DeletionRecord } from '../src/data/deletions';
 import type { EditOrigin } from '../src/main';
 
 // `obsidian` exists only inside the app; map it to the test double before loading the code under test.
@@ -180,7 +181,7 @@ test('the same entry moved twice: the newer move is undone first, and only then 
 	assert.equal(text(app, B), files()[B]);
 	assert.deepEqual(state(), ['blocked', null]);
 	await app.plugin.undoDelete(record.id);
-	assert.match(notices.at(-1) ?? '', /Undo the newer deletion or move/);
+	assert.match(notices.at(-1) ?? '', /Undo "Report" first/);
 	await app.plugin.undoDelete();
 	assert.deepEqual(state(), ['live', null]);
 	await app.plugin.undoDelete();
@@ -188,7 +189,7 @@ test('the same entry moved twice: the newer move is undone first, and only then 
 });
 
 test('moved on, and that move can no longer be undone: the first is not offered and not called lost', async () => {
-	for (const how of ['the third note is edited', 'the newer row is dismissed', 'the newer row is dismissed, and Ctrl+Z twice in the middle note']) {
+	for (const how of ['the third note is edited', 'the newer move is not kept', 'the newer move is not kept, and Ctrl+Z twice in the middle note']) {
 		const { app, tabs, record, state } = await moved({ [B]: 'source' });
 		await app.plugin.moveEntry(app.entry('Report'), WED, from);
 		const newer = app.plugin.deletions.list()[0];
@@ -196,7 +197,7 @@ test('moved on, and that move can no longer be undone: the first is not offered 
 		if (how.includes('edited')) {
 			app.write(C, `${app.disk(C)}typed\n`);
 			await app.settle();
-		} else app.plugin.dismissDeleted(newer.id);
+		} else app.plugin.deletions.take(newer.id);
 		assert.deepEqual(state(), ['changed', null], how);
 		if (how.includes('Ctrl')) {
 			tabs[B]?.undo();
@@ -345,6 +346,199 @@ test('moved there and back, both undone, then Ctrl+Z: still told of, whatever wa
 	assert.equal(app.plugin.deletions.list()[0]?.title, 'Report', 'its row, with its lines, is there');
 });
 
+test('the row of a move leaves with the next move, or when another day is selected, and says nothing; deletions stay', async () => {
+	const { app, record } = await moved();
+	const titles = () => app.plugin.deletions.list().map((row) => row.title);
+	await app.plugin.moveEntry(app.entry('Budget'), WED, from);
+	assert.deepEqual(titles(), ['Budget']);
+	await app.plugin.removeEntry(app.entry('There'), from);
+	assert.deepEqual(titles(), ['There', 'Budget'], 'a delete is no move');
+	notices.length = 0;
+	app.plugin.daySelected();
+	app.plugin.reconcileDeletions();
+	assert.deepEqual(titles(), ['There']);
+	assert.deepEqual(notices, []);
+	// The command still goes back through all of it, the newest first, and a notice shows what had no row.
+	await app.plugin.undoDelete();
+	assert.deepEqual(notices, []);
+	await app.plugin.undoDelete();
+	assert.match(notices.at(-1) ?? '', /^Moved "Budget" back to/);
+	assert.equal(app.plugin.deletions.newestLive()?.id, record.id);
+	await app.plugin.undoDelete();
+	assertBack(app);
+	assert.equal(notices.length, 2);
+});
+
+test('a row that left is back when Ctrl+Z leaves the entry in neither note, or in both, and stays until that is over', async () => {
+	for (const [path, trouble, said] of [[B, 'neither', /in neither note now\. Undo/], [A, 'both', /in both notes now\. Undo/]] as const) {
+		const { app, tabs, record, deletions, state } = await moved({ [A]: 'source', [B]: 'source' });
+		app.plugin.daySelected();
+		assert.equal(deletions.list().length, 0);
+		const before = tabs[path]?.getViewData() ?? '';
+		tabs[path]?.undo();
+		await app.settle();
+		assert.deepEqual([deletions.list()[0]?.id, ...state()], [record.id, 'live', trouble]);
+		assert.equal(notices.length, 1);
+		assert.match(notices[0] ?? '', said);
+		app.plugin.daySelected();
+		assert.equal(deletions.list().length, 1, 'whatever day is selected');
+		tabs[path]?.edit(before);
+		await app.settle();
+		assert.equal(deletions.list().length, 0, 'the note as the move left it again');
+		tabs[path]?.undo();
+		await app.settle();
+		assert.equal(notices.length, 2, 'told again');
+		await app.plugin.undoDelete(record.id);
+		assertBack(app);
+	}
+});
+
+test('back in the old note after typing in the new one: in both, without an Undo, and that is said', async () => {
+	const { app, tabs, record, deletions, state } = await moved({ [A]: 'source', [B]: 'source' });
+	tabs[B]?.edit(`${tabs[B].getViewData()}typed\n`);
+	app.plugin.daySelected();
+	assert.equal(deletions.list().length, 0);
+	tabs[A]?.undo();
+	await app.settle();
+	assert.deepEqual([deletions.list()[0]?.id, ...state()], [record.id, 'changed', 'both']);
+	assert.match(notices.at(-1) ?? '', /in both notes now, and Undo is off/);
+});
+
+test('a deletion that waits for a move whose row has left says so, and moves never push its row out', async () => {
+	const app = await startPlugin(files());
+	const { deletions } = app.plugin;
+	await app.plugin.removeEntry(app.entry('Budget'), from);
+	const deleted = deletions.list()[0]?.id ?? 0;
+	await app.plugin.moveEntry(app.entry('Report'), TUE, from);
+	const first = () => deletions.undoFirst().get(deleted);
+	assert.deepEqual([deletions.state(deleted), first()?.title, deletions.list().includes(first() as DeletionRecord)], ['blocked', 'Report', true]);
+	app.plugin.daySelected();
+	assert.deepEqual([deletions.state(deleted), first()?.title, deletions.list().includes(first() as DeletionRecord)], ['blocked', 'Report', false]);
+	await app.plugin.undoDelete();
+	assert.deepEqual([deletions.state(deleted), first()], ['live', undefined]);
+	for (let i = 0; i < 110; i++) await app.plugin.moveEntry(app.entry('There'), i % 2 ? TUE : WED, from);
+	assert.ok(deletions.find(deleted), 'kept');
+	assert.equal(deletions.list().length, 2);
+});
+
+test('a move whose old note cannot be written leaves the entry in both notes: said, with a row that takes it out of the new one', async () => {
+	for (const open of [{}, { [B]: 'source' }] as Record<string, Mode>[]) {
+		const app = await startPlugin(files());
+		for (const [path, mode] of Object.entries(open)) app.open(path, mode);
+		const process = app.app.vault.process.bind(app.app.vault);
+		app.app.vault.process = async (file, fn) => {
+			if (file.path !== A) return process(file, fn);
+			fn(app.disk(A) ?? '');
+			throw new Error('EBUSY');
+		};
+		notices.length = 0;
+		await app.plugin.moveEntry(app.entry('Report'), TUE, from);
+		assert.equal(app.disk(A), files()[A]);
+		assert.match(text(app, B) ?? '', /Report/);
+		assert.equal(notices.length, 2);
+		assert.match(notices[0] ?? '', /in both notes now\. Undo/);
+		assert.match(notices[1] ?? '', /Could not move "Report": .*EBUSY/);
+		const row = app.plugin.deletions.list()[0];
+		assert.deepEqual([app.plugin.deletions.state(row?.id ?? 0), app.plugin.deletions.trouble(row?.id ?? 0)], ['live', 'both']);
+		app.plugin.daySelected();
+		assert.equal(app.plugin.deletions.list().length, 1);
+		await app.plugin.undoDelete(row?.id);
+		assertBack(app);
+		// Written after all, with an error only afterwards: an ordinary move.
+		app.app.vault.process = async (file, fn) => {
+			await process(file, fn);
+			if (file.path === A) throw new Error('late');
+			return '';
+		};
+		notices.length = 0;
+		await app.plugin.moveEntry(app.entry('Report'), TUE, from);
+		assert.deepEqual(notices.filter((said) => /both|Could not/.test(said)), []);
+		assert.equal(app.plugin.deletions.trouble(app.plugin.deletions.list()[0]?.id ?? 0), null);
+	}
+});
+
+test('a dismissed move with nothing amiss is watched on; dismissing its warning ends that', async () => {
+	const { app, tabs, record, deletions } = await moved({ [A]: 'source', [B]: 'source' });
+	const before = tabs[B]?.getViewData() ?? '';
+	app.plugin.dismissDeleted(record.id);
+	assert.equal(deletions.list().length, 0);
+	assert.equal(deletions.newestLive()?.id, record.id, 'the command still reaches it');
+	tabs[B]?.undo();
+	await app.settle();
+	assert.equal(deletions.list()[0]?.id, record.id);
+	assert.match(notices.at(-1) ?? '', /in neither note now/);
+	app.plugin.dismissDeleted(record.id);
+	assert.deepEqual([deletions.list().length, deletions.find(record.id)], [0, null]);
+	const told = notices.length;
+	tabs[B]?.edit(before);
+	tabs[B]?.undo();
+	await app.settle();
+	assert.deepEqual([deletions.list().length, notices.length], [0, told]);
+});
+
+test('two entries moved to one day, then Ctrl+Z twice there: each can be put back, in either order, also after a dismiss', async () => {
+	for (const how of ['newest first', 'oldest first', 'the older dismissed', 'one jump']) {
+		// From two notes, so neither waits for the other.
+		const app = await startPlugin({ ...files(), [C]: '# Work\n- [ ] Call\n\n# Home\n' });
+		const tab = app.open(B, 'source');
+		const { deletions } = app.plugin;
+		await app.plugin.moveEntry(app.entry('Report'), TUE, from);
+		await app.plugin.moveEntry(app.entry('Call'), TUE, from);
+		const [call, report] = [deletions.newestLive(), deletions.find(1)];
+		assert.ok(call && report);
+		if (how === 'one jump') tab.edit(files()[B] ?? '');
+		else {
+			tab.undo();
+			tab.undo();
+		}
+		await app.settle();
+		assert.deepEqual([call, report].map(({ id }) => [deletions.state(id), deletions.trouble(id)]), [['live', 'neither'], ['live', 'neither']], how);
+		if (how === 'the older dismissed') app.plugin.dismissDeleted(report.id);
+		for (const { id } of how === 'oldest first' ? [report, call] : [call, report]) await app.plugin.undoDelete(id);
+		assert.equal(app.disk(C), '# Work\n- [ ] Call\n\n# Home\n', how);
+		assert.equal(app.disk(A), how === 'the older dismissed' ? '# Work\n- [ ] Budget\n\n# Home\n' : files()[A], how);
+		assert.equal(tab.getViewData(), files()[B], how);
+		assert.equal(deletions.list().length, 0, how);
+	}
+});
+
+test('put back in the old note alone only while the entry is surely in no form in the new one', async () => {
+	const two = async (between: (app: Running, tab: ReturnType<Running['open']>) => Promise<void>, after: (tab: ReturnType<Running['open']>) => void) => {
+		const app = await startPlugin({ ...files(), [C]: '# Work\n- [ ] Call\n\n# Home\n' });
+		const tab = app.open(B, 'source');
+		await app.plugin.moveEntry(app.entry('Report'), TUE, from);
+		await between(app, tab);
+		await app.plugin.moveEntry(app.entry('Call'), TUE, from);
+		const call = app.plugin.deletions.newestLive()?.id ?? 0;
+		after(tab);
+		await app.settle();
+		await app.plugin.undoDelete(call);
+		return app.disk(C);
+	};
+	const nothing = async () => {};
+	const off = '# Work\n\n# Home\n';
+	const twice = (tab: ReturnType<Running['open']>) => void (tab.undo(), tab.undo());
+	assert.match(await two(nothing, twice) ?? '', /Call/, 'the plain case');
+	assert.equal(await two(nothing, (tab) => (twice(tab), tab.edit(`${tab.getViewData()}- [ ] Phone\n`))), off, 'something typed since, perhaps the entry in other words');
+	assert.equal(await two(nothing, (tab) => tab.edit(tab.getViewData().replace('Call', 'Phone'))), off, 'retitled there');
+	assert.equal(await two(async (_app, tab) => tab.edit(`${tab.getViewData()}typed\n`), (tab) => (twice(tab), tab.undo())), off, 'a change by hand between the two moves');
+	assert.equal(await two(async (app) => app.plugin.removeEntry(app.entry('There'), from), twice), off, 'a delete there before: its undoing brings lines back');
+});
+
+test('an entry moved away and back to a day, then lost there: one row and one notice, and dismissing it brings up no other', async () => {
+	const { app, tabs, deletions } = await moved({ [B]: 'source' });
+	await app.plugin.moveEntry(app.entry('Report'), WED, from);
+	await app.plugin.moveEntry(app.entry('Report'), TUE, from);
+	notices.length = 0;
+	tabs[B]?.undo();
+	await app.settle();
+	assert.deepEqual(deletions.list().map((row) => [row.path, deletions.trouble(row.id)]), [[C, 'neither']]);
+	assert.equal(notices.length, 1);
+	app.plugin.dismissDeleted(deletions.list()[0]?.id ?? 0);
+	assert.equal(deletions.list().length, 0);
+	assert.equal(notices.length, 1);
+});
+
 /** A small repeatable generator of random numbers. */
 function random(seed: number) {
 	let state = seed;
@@ -356,6 +550,7 @@ function random(seed: number) {
 
 test('random moves, deletes, Ctrl+Z, edits, dismissals and undos: Undo never loses an entry or adds a copy, and "in neither note" is always true', async () => {
 	const NAMES = ['e1', 'e2', 'e3'];
+	let returned = 0;
 	let undone = 0;
 	let lost = 0;
 	for (let seed = 1; seed <= 150; seed++) {
@@ -374,8 +569,18 @@ test('random moves, deletes, Ctrl+Z, edits, dismissals and undos: Undo never los
 			const what = pick(10);
 			if (what < 4 && entry) {
 				const to = DAYS[pick(3)] ?? MON;
-				steps.push(`move ${entry.title} ${entry.start} > ${to}`);
+				const fails = pick(10) === 0;
+				steps.push(`move ${entry.title} ${entry.start} > ${to}${fails ? ', the old note locked' : ''}`);
+				const process = app.app.vault.process;
+				if (fails) {
+					app.app.vault.process = async (file, fn) => {
+						if (file.path !== entry.path) return process(file, fn);
+						if (step % 2) fn(app.disk(file.path) ?? '');
+						throw new Error('EBUSY');
+					};
+				}
 				await app.plugin.moveEntry(entry, to, from);
+				app.app.vault.process = process;
 			} else if (what === 4 && entry) {
 				steps.push(`delete ${entry.title} ${entry.start}`);
 				await app.plugin.removeEntry(entry, from);
@@ -387,11 +592,17 @@ test('random moves, deletes, Ctrl+Z, edits, dismissals and undos: Undo never los
 			} else if (what === 7 && tab && pick(3) === 0) {
 				steps.push(`type ${tab.file.path}`);
 				tab.edit(`${tab.getViewData()}typed ${step}\n`);
-			} else if (what === 8 && pick(3) === 0) {
+			} else if (what === 8 && pick(2) === 0) {
+				steps.push('another day');
+				app.plugin.daySelected();
+				app.plugin.reconcileDeletions();
+				assert.ok(deletions.list().every((row) => row.target === null || deletions.trouble(row.id) !== null), steps.join('; '));
+			} else if (what === 9 && pick(3) === 0) {
 				const row = deletions.list()[pick(Math.max(1, deletions.list().length))];
 				steps.push(`dismiss ${row?.title}`);
 				if (row) {
-					dismissed.add(row.title);
+					// With nothing amiss it is only the row that goes.
+					if (row.target === null || deletions.trouble(row.id) !== null) dismissed.add(row.title);
 					app.plugin.dismissDeleted(row.id);
 				}
 			} else {
@@ -418,6 +629,9 @@ test('random moves, deletes, Ctrl+Z, edits, dismissals and undos: Undo never los
 				assert.ok(copies(row.title) >= 1, says);
 			}
 			const says = `seed ${seed}: ${steps.join('; ')}`;
+			const fine = deletions.list().filter((row) => row.target !== null && deletions.trouble(row.id) === null);
+			assert.ok(fine.length <= 1, `one row at most of a move with nothing amiss, ${says}`);
+			if (steps.at(-2) === 'another day' && steps.at(-1)?.startsWith('Ctrl+Z') && deletions.list().some((row) => row.target !== null)) returned++;
 			doubled ||= NAMES.some((name) => copies(name) > 1);
 			for (const row of deletions.list()) {
 				if (deletions.trouble(row.id) !== 'neither') continue;
@@ -441,5 +655,5 @@ test('random moves, deletes, Ctrl+Z, edits, dismissals and undos: Undo never los
 		}
 		NAMES.forEach((name, i) => assert.ok(copies(name) >= Math.min(1, there[i] ?? 0), `${name} lost by undoing all, seed ${seed}: ${steps.join('; ')}`));
 	}
-	assert.ok(undone > 100 && lost > 30, `the sequences reach the cases: ${undone} undone, ${lost} in neither note`);
+	assert.ok(undone > 100 && lost > 30 && returned > 5, `the sequences reach the cases: ${undone} undone, ${lost} in neither note, ${returned} rows came back`);
 });

@@ -137,3 +137,16 @@ test('a first install starts the week as Obsidian\'s locale does; settings there
 		moment.localeData = real;
 	}
 });
+
+test('a change whose save failed is kept, and saved by the next one', async () => {
+	const app = await startPlugin(NOTE, SETTINGS);
+	const write = app.app.vault.adapter.write;
+	app.app.vault.adapter.write = async () => {
+		throw new Error('EBUSY');
+	};
+	app.plugin.settings.maxLanes = 5;
+	await assert.rejects(app.plugin.persistSettings(), /EBUSY/);
+	app.app.vault.adapter.write = write;
+	await app.plugin.persistSettings();
+	assert.deepEqual([app.plugin.settings.maxLanes, app.saved().maxLanes], [5, 5]);
+});

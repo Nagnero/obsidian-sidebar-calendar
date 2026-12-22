@@ -61,6 +61,10 @@ export class CalendarView extends ItemView {
 	 * for the Tab key while it is shown, so the focus ring and the selection are never two days.
 	 */
 	private selectedDay: DayKey;
+	/** The day the Undo rows were last drawn under; another one ends the time of a move's row. */
+	private rowsDay: DayKey;
+	/** The Undo row that had the focus as the view was last drawn; it is not folded away. */
+	private focusedOn: number | null = null;
 	/** The keyboard moved the selection, so the day it moved to is scrolled into sight; see `restoreFocus`. */
 	private revealFocus = false;
 	/**
@@ -149,7 +153,7 @@ export class CalendarView extends ItemView {
 			},
 		});
 		this.links = linkEntries(this.contentEl);
-		this.selectedDay = todayKey();
+		this.selectedDay = this.rowsDay = todayKey();
 		this.lanes = plugin.settings.maxLanes;
 		this.fixedRows = fixedRows(plugin.settings);
 		this.window = this.windowOf(this.selectedDay);
@@ -191,6 +195,15 @@ export class CalendarView extends ItemView {
 		};
 		fonts.addEventListener('loadingdone', refit);
 		this.register(() => fonts.removeEventListener('loadingdone', refit));
+		// The focus left an Undo row, perhaps one that only waited for that to leave. Known once the focus has
+		// arrived; a press of the pointer on something here is let finish first, on what it is drawn on.
+		this.contentEl.addEventListener('focusout', () => {
+			window.setTimeout(() => {
+				const to = this.contentEl.ownerDocument.activeElement;
+				if (this.contentEl.contains(to) && !to?.matches(':focus-visible')) return;
+				this.plugin.rowReleased();
+			}, 0);
+		});
 		// Escape closes the notices that stay. By the view's scope, not a listener: an open menu or dialog
 		// has its own and comes first. False keeps the app from taking the key too, and moving the focus.
 		this.scope = new Scope(this.app.scope);
@@ -261,6 +274,14 @@ export class CalendarView extends ItemView {
 		const root = this.contentEl;
 		// Read from the view before it goes: what has the focus, and the colors the new one is painted with.
 		const focus = this.focused();
+		this.plugin.holdRows();
+		this.focusedOn = this.focusedRow();
+		// Its Undo may be gone, as when a newer one has to go first: the focus then stays in the row.
+		if (focus && this.focusedOn !== null && this.nextFocus.length === 0) this.nextFocus = [focus.key, `list:dismiss:${this.focusedOn}`];
+		if (this.rowsDay !== this.selectedDay) {
+			this.rowsDay = this.selectedDay;
+			this.plugin.daySelected();
+		}
 		const scroll = this.scrolled();
 		const surface = this.surface();
 		const kinds = this.plugin.activeKinds();
@@ -564,7 +585,7 @@ export class CalendarView extends ItemView {
 		if (!unread) return;
 		const items = await this.plugin.unreadIn(unread.file);
 		// Another day, or a later draw of this one, has its own check.
-		if (this.unread !== unread || unread.items === items) return;
+		if (this.unread !== unread || JSON.stringify(unread.items) === JSON.stringify(items)) return;
 		unread.items = items;
 		this.showUnread();
 	}
@@ -579,6 +600,7 @@ export class CalendarView extends ItemView {
 		const words = DAY_LIST_STRINGS[settingsLanguage];
 		const text = items === 'plain'
 			? words.unreadPlain(SETTINGS_STRINGS[settingsLanguage].plainItems)
+			: items !== 'outside' ? words.unreadHeading(items.heading, items.kind)
 			: words.unreadOutside(`# ${this.plugin.activeKinds()[0]?.name ?? ''}`, !plainItems);
 		hint.createDiv({ cls: 'sidebar-calendar__day-list-unread', text });
 	}
@@ -618,6 +640,13 @@ export class CalendarView extends ItemView {
 	/** The grid's one stop for the Tab key; the arrows move on from it. */
 	private tabStop(): HTMLElement | null {
 		return this.contentEl.querySelector<HTMLElement>('.sidebar-calendar__day[tabindex="0"]');
+	}
+
+	/** The Undo row that holds the keyboard focus, by its record; null when none does. */
+	focusedRow(): number | null {
+		const el = this.contentEl.ownerDocument.activeElement;
+		const row = el !== null && this.contentEl.contains(el) ? el.closest<HTMLElement>('.sidebar-calendar__day-list-undo') : null;
+		return row?.dataset.undo === undefined ? null : Number(row.dataset.undo);
 	}
 
 	/**
@@ -720,16 +749,17 @@ export class CalendarView extends ItemView {
 		const { deletions, settings } = this.plugin;
 		const words = DAY_LIST_STRINGS[settings.settingsLanguage];
 		const states = deletions.states();
-		return deletions.list().map(({ id, title, day, target }) => {
+		const first = deletions.undoFirst();
+		const rows = deletions.list();
+		return rows.map(({ id, title, day, target }) => {
+			const next = first.get(id);
 			const label = this.plugin.undoRowLabel(title, day, target);
 			const from = this.plugin.shortDays(day, day);
-			let text = label;
-			if (!target) text = day === this.selectedDay ? words.deletedHere(title) : label;
-			else if (day === this.selectedDay) text = words.movedRowTo(title, this.plugin.shortDays(target.start, target.end));
-			else if (target.start === this.selectedDay) text = words.movedRowFrom(title, from);
+			const to = target ? this.plugin.shortDays(target.start, target.end) : '';
 			return {
 				id,
-				text,
+				text: target ? words.movedTitle(title) : day === this.selectedDay ? words.deletedHere(title) : label,
+				days: !target ? null : day === this.selectedDay ? words.movedTo(to) : target.start === this.selectedDay ? words.movedHere(from) : words.movedDays(from, to),
 				label,
 				undoLabel: target ? words.undoMoveLabel(title) : words.undoLabel(title),
 				dismissLabel: words.dismissLabel(title),
@@ -737,6 +767,8 @@ export class CalendarView extends ItemView {
 				state: states.get(id) ?? 'changed',
 				moved: target !== null,
 				trouble: deletions.trouble(id),
+				first: next ? { title: next.title, seen: rows.includes(next) } : null,
+				held: this.focusedOn === id,
 			};
 		});
 	}

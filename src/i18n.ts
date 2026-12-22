@@ -40,6 +40,7 @@ const en = {
 	kinds: 'Categories',
 	kindsDesc: 'Each top-level heading (#) in the template is a category, such as Work or Personal. Switch one off to ignore it; click the dot to change its color.',
 	noKinds: 'The template has no top-level headings yet. Add one, such as # Work.',
+	noKindsVariable: 'A heading made of a template variable, such as # {{date}}, does not count as a category. Add one with a name, such as # Work.',
 	kindsWaiting: 'Your categories and colors are kept and come back once the template can be read.',
 	kindOff: 'Not shown on the calendar or offered when adding.',
 	staleKind: 'No longer in the template, so not used. Add the heading back to use it again.',
@@ -109,6 +110,7 @@ const ko: SettingsStrings = {
 	kinds: '일정 분류',
 	kindsDesc: '템플릿의 최상위 제목(#) 하나가 일정 분류 하나입니다(예: 업무, 개인). 끄면 그 분류는 쓰지 않고, 색 점을 누르면 색을 바꿀 수 있습니다.',
 	noKinds: '템플릿에 아직 최상위 제목이 없습니다. # 업무처럼 하나 추가하세요.',
+	noKindsVariable: '# {{date}}처럼 템플릿 변수로 된 제목은 분류로 치지 않습니다. # 업무처럼 이름이 있는 제목을 추가하세요.',
 	kindsWaiting: '분류와 색 설정은 그대로 남아 있고, 템플릿을 다시 읽으면 돌아옵니다.',
 	kindOff: '캘린더에 표시하지 않고, 일정을 추가할 때도 고를 수 없습니다.',
 	staleKind: '템플릿에 이 제목이 없어 쓰지 않습니다. 제목을 다시 넣으면 그대로 돌아옵니다.',
@@ -177,6 +179,8 @@ export interface WarningStrings {
 	templateNone: string;
 	/** The template was read and has no top-level heading, so it gives no category. */
 	templateNoHeading: (path: string) => string;
+	/** The same when it has some, all made of a template variable. */
+	templateVariableHeading: (path: string) => string;
 	localeFormat: (format: string) => string;
 	unrecognizedNotes: (count: number, folder: string, format: string, example: string) => string;
 	/** Daily notes whose file could not be read: the paths to name, and how many `more` there are. */
@@ -211,6 +215,8 @@ export const WARNING_STRINGS: Record<SettingsLanguage, WarningStrings> = {
 		templateNone: en.templateNone,
 		templateNoHeading: (path) =>
 			`The template "${path}" has no top-level heading, so there are no categories to show or add entries under. Add one for each category, each on a line of its own, such as "# Work". Only headings with a single # count, not ## ones.`,
+		templateVariableHeading: (path) =>
+			`The template "${path}" has no top-level heading with a name, so there are no categories to show or add entries under. A heading made of a template variable, such as "# {{date}}" or "# {{title}}", does not count, since it is different in every note. Add one with a name for each category, each on a line of its own, such as "# Work".`,
 		localeFormat: (format) =>
 			`The date format "${format}" uses month or weekday names, so notes named in another language are not shown. Use numbers only if you switch Obsidian's language.`,
 		unrecognizedNotes: (count, folder, format, example) =>
@@ -236,6 +242,8 @@ export const WARNING_STRINGS: Record<SettingsLanguage, WarningStrings> = {
 		templateNone: ko.templateNone,
 		templateNoHeading: (path) =>
 			`템플릿 "${path}"에 최상위 제목이 없어 일정을 표시하거나 추가할 분류가 없습니다. "# 업무"처럼 분류마다 제목을 한 줄씩 추가하세요. #이 하나인 제목만 분류가 되고, ## 제목은 분류가 되지 않습니다.`,
+		templateVariableHeading: (path) =>
+			`템플릿 "${path}"에 이름이 있는 최상위 제목이 없어 일정을 표시하거나 추가할 분류가 없습니다. "# {{date}}"나 "# {{title}}"처럼 템플릿 변수로 된 제목은 노트마다 달라지므로 분류로 치지 않습니다. "# 업무"처럼 이름이 있는 제목을 분류마다 한 줄씩 추가하세요.`,
 		localeFormat: (format) =>
 			`날짜 형식 "${format}"에 월이나 요일 이름이 들어 있어, 다른 언어로 만든 노트는 표시되지 않습니다. Obsidian 언어를 바꿔 가며 쓴다면 숫자로만 된 형식을 고르세요.`,
 		unrecognizedNotes: (count, folder, format, example) =>
@@ -257,6 +265,8 @@ export interface DayListStrings {
 	unreadPlain: (setting: string) => string;
 	/** Under that hint, when the day's note has list items above every top-level heading; `boxes` when an entry also needs a checkbox. */
 	unreadOutside: (heading: string, boxes: boolean) => string;
+	/** The same when they are under a heading that differs from the category `kind` only in letter case or spaces. */
+	unreadHeading: (heading: string, kind: string) => string;
 	overdue: string;
 	moveToToday: string;
 	moreOverdue: (count: number) => string;
@@ -275,10 +285,13 @@ export interface DayListStrings {
 	deleted: (title: string, day: string) => string;
 	/** The same without the day, for a row under that very day, where it is no news. */
 	deletedHere: (title: string) => string;
-	/** The row of a move: with both of its days, and under one of those very days, without that one. */
+	/** A move in one sentence, as its row is named and read out. */
 	movedRow: (title: string, from: string, to: string) => string;
-	movedRowTo: (title: string, to: string) => string;
-	movedRowFrom: (title: string, from: string) => string;
+	/** The row of a move: its title, cut short where it has no room, and on a line of its own the days, without the one the row is under. */
+	movedTitle: (title: string) => string;
+	movedTo: (to: string) => string;
+	movedHere: (from: string) => string;
+	movedDays: (from: string, to: string) => string;
 	undo: string;
 	/** What each of that row's buttons is called to a screen reader. */
 	undoLabel: (title: string) => string;
@@ -287,7 +300,7 @@ export interface DayListStrings {
 	/** Under a row whose Undo could not put the lines back, and the button that copies them instead. */
 	notPutBack: string;
 	/** Under a row whose Undo waits for a newer deletion or move in the same note. */
-	undoNewerFirst: string;
+	undoNewerFirst: (first: string) => string;
 	/** Under a row whose note was not found. */
 	noteMissing: string;
 	/** The longer explanation of each of those three, shown as the note's tooltip and read by a screen reader. */
@@ -300,11 +313,15 @@ export interface DayListStrings {
 	/** Under the row of a move whose entry is in neither note, or in both: with its Undo, waiting for a newer record, or with only its lines left. */
 	inNeither: string;
 	whyNeither: string;
-	inNeitherWaits: string;
+	inNeitherWaits: (first: string) => string;
 	inNeitherOff: string;
 	whyNeitherOff: string;
 	inBoth: string;
 	whyBoth: string;
+	inBothOff: string;
+	whyBothOff: string;
+	/** In full when the one to undo first is a move whose own row has left. */
+	whyMoveFirst: (first: string) => string;
 	copyLines: string;
 	copyLinesLabel: (title: string) => string;
 	/** On a phone only the newest Undo row shows at first; this opens, and then closes, the rest. */
@@ -321,6 +338,7 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		unreadPlain: (setting) => `This note has items without a checkbox, which are not shown. Write them as "- [ ]", or turn on "${setting}" in the settings.`,
 		unreadOutside: (heading, boxes) =>
 			`This note has items outside a top-level heading, which are not shown. Write entries under one, such as "${heading}"${boxes ? ', each with a checkbox (- [ ])' : ''}.`,
+		unreadHeading: (heading, kind) => `The items under "# ${heading}" are not shown, because the category is "# ${kind}": capital letters and spaces have to match. Write the heading in this note the same way.`,
 		overdue: 'Overdue',
 		moveToToday: 'Move to today',
 		moreOverdue: (count) => `Show ${count} more`,
@@ -335,8 +353,10 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		deleted: (title, day) => `Deleted "${title}" (${day})`,
 		deletedHere: (title) => `Deleted "${title}"`,
 		movedRow: (title, from, to) => `Moved "${title}" from ${from} to ${to}`,
-		movedRowTo: (title, to) => `Moved "${title}" to ${to}`,
-		movedRowFrom: (title, from) => `Moved "${title}" here from ${from}`,
+		movedTitle: (title) => `Moved "${title}"`,
+		movedTo: (to) => `to ${to}`,
+		movedHere: (from) => `from ${from}`,
+		movedDays: (from, to) => `${from} → ${to}`,
 		undo: 'Undo',
 		undoLabel: (title) => `Undo deleting "${title}"`,
 		undoMoveLabel: (title) => `Undo moving "${title}"`,
@@ -344,18 +364,21 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		notPutBack: 'The note changed since the delete.',
 		noteMissing: 'The note was not found.',
 		whyChanged: 'The note changed since the delete, so Undo would not be safe and is off. Copy the lines, or dismiss this row. Undo returns if the note is exactly as the delete left it.',
-		whyNewerFirst: 'In one note the newest deletion or move is undone first. Undo the newer one, then this one. Dismissing the newer one turns this one off for good.',
+		whyNewerFirst: 'In one note the newest deletion or move is undone first. Undo the newer one, then this one. Dismissing a newer deletion turns this one off for good.',
 		whyMissing: 'The note was not found: it was renamed or deleted outside Obsidian. Copy the lines, or dismiss this row.',
 		moveChanged: 'A note changed since the move.',
 		whyMoveChanged: 'One of the two notes changed since the move, so Undo would not be safe and is off. Move the entry back yourself, or dismiss this row. Undo returns if the note is exactly as the move left it.',
 		inNeither: 'Now in neither note.',
 		whyNeither: 'The entry was taken back out of the note it was moved to (as Ctrl+Z does there), but is not back in the note it came from. Undo puts it back there.',
-		inNeitherWaits: 'In neither note. Undo the newer one first.',
+		inNeitherWaits: (first) => `In neither note. First undo "${first}".`,
 		inNeitherOff: 'In neither note. Copy its lines.',
 		whyNeitherOff: 'The entry is in neither of the two notes, and one of them changed since the move, so Undo would not be safe and is off. Copy the lines and paste them where they belong.',
 		inBoth: 'Now in both notes.',
 		whyBoth: 'The entry is back in the note it came from (as Ctrl+Z does there), and still in the note it was moved to. Undo takes it out of the second.',
-		undoNewerFirst: 'Undo the newer one first.',
+		inBothOff: 'In both notes. Remove one.',
+		whyBothOff: 'The entry is back in the note it came from, and still in the note it was moved to. One of them changed since the move, so Undo would not be safe and is off. Remove the one you do not want.',
+		whyMoveFirst: (first) => `"${first}" was moved out of this note, or into it, after this. The row of that move has left, but the command "Undo the last deletion or move" still undoes it, the newest first. Then this row has its Undo again.`,
+		undoNewerFirst: (first) => `First undo "${first}".`,
 		copyLines: 'Copy lines',
 		copyLinesLabel: (title) => `Copy the lines of "${title}"`,
 		earlierDeletions: (count) => `${count} earlier ${count === 1 ? 'deletion or move' : 'deletions and moves'}`,
@@ -369,6 +392,7 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		unreadPlain: (setting) => `이 노트의 체크박스 없는 항목은 표시되지 않습니다. "- [ ]"로 적거나, 설정에서 "${setting}" 옵션을 켜세요.`,
 		unreadOutside: (heading, boxes) =>
 			`이 노트에서 최상위 제목 밖에 적은 항목은 표시되지 않습니다. "${heading}" 같은 제목 아래에 ${boxes ? '체크박스(- [ ])로 ' : ''}적으세요.`,
+		unreadHeading: (heading, kind) => `"# ${heading}" 아래 항목은 표시되지 않습니다. 분류 이름은 "# ${kind}"이고, 대소문자와 띄어쓰기까지 같아야 합니다. 이 노트의 제목을 똑같이 고치세요.`,
 		overdue: '지난 할 일',
 		moveToToday: '오늘로 옮기기',
 		moreOverdue: (count) => `${count}개 더 보기`,
@@ -383,8 +407,10 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		deleted: (title, day) => `"${title}" 항목을 지웠습니다 (${day})`,
 		deletedHere: (title) => `"${title}" 지움`,
 		movedRow: (title, from, to) => `"${title}" 항목을 옮겼습니다 (${from} → ${to})`,
-		movedRowTo: (title, to) => `"${title}" 옮김 (→ ${to})`,
-		movedRowFrom: (title, from) => `"${title}" 옮겨 옴 (${from}에서)`,
+		movedTitle: (title) => `옮김: "${title}"`,
+		movedTo: (to) => `${to}로`,
+		movedHere: (from) => `${from}에서`,
+		movedDays: (from, to) => `${from} → ${to}`,
 		undo: '되돌리기',
 		undoLabel: (title) => `"${title}" 항목 삭제 되돌리기`,
 		undoMoveLabel: (title) => `"${title}" 항목 이동 되돌리기`,
@@ -392,18 +418,21 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		notPutBack: '지운 뒤 노트가 바뀌었습니다.',
 		noteMissing: '노트를 찾을 수 없습니다.',
 		whyChanged: '지운 뒤에 노트가 바뀌어 되돌리기를 끕니다. 줄을 복사하거나 이 줄을 닫으세요. 노트가 지운 직후 모습과 똑같아지면 되돌리기가 다시 켜집니다.',
-		whyNewerFirst: '한 노트에서는 더 나중에 지우거나 옮긴 것부터 되돌립니다. 더 나중 것을 먼저 되돌린 뒤 이 항목을 되돌리세요. 더 나중 것을 닫으면 이 항목은 되돌릴 수 없게 됩니다.',
+		whyNewerFirst: '한 노트에서는 더 나중에 지우거나 옮긴 것부터 되돌립니다. 더 나중 것을 먼저 되돌린 뒤 이 항목을 되돌리세요. 더 나중에 지운 것의 줄을 닫으면 이 항목은 되돌릴 수 없게 됩니다.',
 		whyMissing: '노트를 찾을 수 없습니다. Obsidian 밖에서 이름이 바뀌었거나 지워졌습니다. 줄을 복사하거나 이 줄을 닫으세요.',
 		moveChanged: '옮긴 뒤 노트가 바뀌었습니다.',
 		whyMoveChanged: '옮긴 뒤에 두 노트 중 하나가 바뀌어 되돌리기를 끕니다. 항목을 직접 다시 옮기거나 이 줄을 닫으세요. 노트가 옮긴 직후 모습과 똑같아지면 되돌리기가 다시 켜집니다.',
 		inNeither: '지금 두 노트 어디에도 없습니다.',
 		whyNeither: '옮겨 간 노트에서는 다시 빠졌지만(그 노트에서 Ctrl+Z를 한 경우 등) 원래 노트에는 돌아오지 않았습니다. 되돌리기를 누르면 원래 노트에 다시 넣습니다.',
-		inNeitherWaits: '어디에도 없음. 더 나중 것을 먼저 되돌리세요.',
+		inNeitherWaits: (first) => `어디에도 없음. 먼저 되돌리기: "${first}"`,
 		inNeitherOff: '어디에도 없음. 줄을 복사하세요.',
 		whyNeitherOff: '항목이 두 노트 어디에도 없고, 옮긴 뒤에 노트가 바뀌어 되돌리기를 끕니다. 줄을 복사해 알맞은 곳에 붙여 넣으세요.',
 		inBoth: '지금 두 노트에 모두 있습니다.',
 		whyBoth: '원래 노트에 돌아왔지만(그 노트에서 Ctrl+Z를 한 경우 등) 옮겨 간 노트에도 그대로 있습니다. 되돌리기를 누르면 옮겨 간 노트에서 뺍니다.',
-		undoNewerFirst: '더 나중 것을 먼저 되돌리세요.',
+		inBothOff: '두 노트에 모두 있음. 하나를 지우세요.',
+		whyBothOff: '항목이 원래 노트에 돌아왔지만 옮겨 간 노트에도 그대로 있고, 옮긴 뒤에 노트가 바뀌어 되돌리기를 끕니다. 필요 없는 쪽을 지우세요.',
+		whyMoveFirst: (first) => `이보다 나중에 "${first}" 항목을 이 노트에서, 또는 이 노트로 옮겼습니다. 그 이동의 줄은 사라졌지만 명령 "마지막 삭제나 이동 되돌리기"로 더 나중 것부터 되돌릴 수 있습니다. 그러면 이 줄의 되돌리기가 다시 켜집니다.`,
+		undoNewerFirst: (first) => `먼저 되돌리기: "${first}"`,
 		copyLines: '줄 복사',
 		copyLinesLabel: (title) => `"${title}" 항목의 줄 복사`,
 		earlierDeletions: (count) => `이전에 지우거나 옮긴 항목 ${count}개`,
@@ -446,7 +475,7 @@ export function dailyNotesWarnings(
 	if (show.template && template.status === 'missing') warnings.push(t.templateMissing(template.path));
 	// Every add fails until a template is set, and a new vault starts this way.
 	if (show.template && template.status === 'no-template') warnings.push(t.templateNone);
-	if (show.template && lacksHeadings(template)) warnings.push(t.templateNoHeading(template.path));
+	if (show.template && lacksHeadings(template)) warnings.push(template.variableH1 ? t.templateVariableHeading(template.path) : t.templateNoHeading(template.path));
 	return warnings;
 }
 
@@ -460,7 +489,7 @@ export function unreadableWarning(paths: readonly string[], t: WarningStrings): 
 	return t.unreadableNotes(named, paths.length - named.length);
 }
 
-/** Whether the template was read and has no top-level heading, as one written with `##` headings has none. */
+/** Whether the template was read and has no top-level heading that gives a category, as one written with `##` headings has none. */
 export function lacksHeadings(template: TemplateHeadings): template is Extract<TemplateHeadings, { path: string }> {
 	return template.status === 'ok' && template.h1s.length === 0;
 }
@@ -475,7 +504,7 @@ export function noKindsMessage(template: TemplateHeadings, m: MessageStrings): s
 		case 'missing':
 			return m.noKindsTemplateMissing(template.path);
 		case 'ok':
-			return lacksHeadings(template) ? m.noKindsNoHeading : m.noKindsAllOff;
+			return lacksHeadings(template) ? (template.variableH1 ? m.noKindsVariable : m.noKindsNoHeading) : m.noKindsAllOff;
 	}
 }
 
@@ -731,8 +760,9 @@ export interface MessageStrings {
 	nowInNeither: (title: string) => string;
 	nowInNeitherOff: (title: string) => string;
 	nowInBoth: (title: string) => string;
+	nowInBothOff: (title: string) => string;
 	/** Undo of a deletion or move that has a newer one in the same note to be undone first. */
-	undoNewerFirst: (title: string) => string;
+	undoNewerFirst: (title: string, first: string) => string;
 	/** Spoken when an overdue to-do is ticked, or unticked again, in today's list, where it stays. */
 	tickedOverdue: (title: string) => string;
 	untickedOverdue: (title: string) => string;
@@ -765,6 +795,8 @@ export interface MessageStrings {
 	noKindsTemplateMissing: (path: string) => string;
 	/** The template has no top-level heading, so no category could be turned on either. */
 	noKindsNoHeading: string;
+	/** It has some, all made of a template variable. */
+	noKindsVariable: string;
 	noKindsAllOff: string;
 	strayNote: (path: string, day: string, format: string) => string;
 	movedNote: (path: string, day: string, folder: string) => string;
@@ -812,7 +844,7 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		couldNotCopy: (title) => `Could not copy "${title}"`,
 		couldNotRestore: (title) => `Could not undo the deletion of "${title}"`,
 		cannotUndo: (title) => `"${title}" was not put back: the note changed since it was deleted (Ctrl+Z in the note counts), so nothing was written. Its row stays, with a button to copy the lines.`,
-		undoNewerFirst: (title) => `Undo the newer deletion or move in the same note first, then "${title}".`,
+		undoNewerFirst: (title, first) => `Undo "${first}" first, which is newer and touches the same note, then "${title}".`,
 		tickedOverdue: (title) => `"${title}" is done. It stays in the list until another day is selected.`,
 		untickedOverdue: (title) => `"${title}" is not done.`,
 		noticesClosed: (count) => (count === 1 ? 'Closed the notice.' : `Closed ${count} notices.`),
@@ -825,6 +857,7 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		nowInNeither: (title) => `"${title}" is in neither note now. Undo in the calendar's list puts it back where it came from.`,
 		nowInNeitherOff: (title) => `"${title}" is in neither note now, and Undo is off because a note changed since the move. Its row in the calendar's list still has its lines to copy.`,
 		nowInBoth: (title) => `"${title}" is in both notes now. Undo in the calendar's list takes it out of the one it was moved to.`,
+		nowInBothOff: (title) => `"${title}" is in both notes now, and Undo is off because a note changed since the move. Remove the one you do not want.`,
 		undoOff: (title) => `Undo for "${title}" is off: the note changed.`,
 		undoOn: (title) => `Undo for "${title}" is available again.`,
 		undoDropped: (title) => `Undo for "${title}" is no longer kept (too many deletions and moves).`,
@@ -843,6 +876,7 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		noKindsNoTemplate: 'Set a template in Settings → Daily notes. Its top-level headings (# …) are the categories you add entries to.',
 		noKindsTemplateMissing: (path) => `The daily notes template "${path}" was not found. Fix it in Settings → Daily notes.`,
 		noKindsNoHeading: 'There are no categories yet. Add a top-level heading, such as "# Work", to the daily note template.',
+		noKindsVariable: 'There are no categories yet. A heading made of a template variable, such as "# {{date}}", does not count: add a top-level heading with a name, such as "# Work", to the daily note template.',
 		noKindsAllOff: 'Add a top-level heading (# …) to the daily note template, or turn a category on in the Sidebar Calendar settings.',
 		strayNote: (path, day, format) =>
 			`${path} seems to be the daily note of ${day}, but its name does not match the date format "${format}" in the language Obsidian uses now, so no second note was made. Rename it, or set the format back in Settings → Daily notes.`,
@@ -893,7 +927,7 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		couldNotCopy: (title) => `"${title}" 항목을 복사하지 못했습니다`,
 		couldNotRestore: (title) => `"${title}" 항목을 되돌리지 못했습니다`,
 		cannotUndo: (title) => `"${title}" 항목을 되돌리지 않았습니다. 지운 뒤에 노트가 바뀌었습니다(노트에서 Ctrl+Z를 한 경우도 포함). 아무것도 쓰지 않았고, 그 줄은 남아 있으며 줄을 복사할 수 있습니다.`,
-		undoNewerFirst: (title) => `같은 노트에서 더 나중에 지우거나 옮긴 항목을 먼저 되돌린 뒤 "${title}" 항목을 되돌리세요.`,
+		undoNewerFirst: (title, first) => `같은 노트에서 더 나중에 지우거나 옮긴 "${first}" 항목을 먼저 되돌린 뒤 "${title}" 항목을 되돌리세요.`,
 		tickedOverdue: (title) => `"${title}" 완료. 다른 날짜를 선택할 때까지 목록에 남아 있습니다.`,
 		untickedOverdue: (title) => `"${title}" 미완료.`,
 		noticesClosed: (count) => (count === 1 ? '알림을 닫았습니다.' : `알림 ${count}개를 닫았습니다.`),
@@ -906,6 +940,7 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		nowInNeither: (title) => `"${title}" 항목이 지금 두 노트 어디에도 없습니다. 캘린더 목록에서 되돌리기를 누르면 원래 노트에 다시 넣습니다.`,
 		nowInNeitherOff: (title) => `"${title}" 항목이 지금 두 노트 어디에도 없고, 옮긴 뒤에 노트가 바뀌어 되돌릴 수 없습니다. 캘린더 목록의 그 줄에서 항목의 줄을 복사할 수 있습니다.`,
 		nowInBoth: (title) => `"${title}" 항목이 지금 두 노트에 모두 있습니다. 캘린더 목록에서 되돌리기를 누르면 옮겨 간 노트에서 뺍니다.`,
+		nowInBothOff: (title) => `"${title}" 항목이 지금 두 노트에 모두 있고, 옮긴 뒤에 노트가 바뀌어 되돌릴 수 없습니다. 필요 없는 쪽을 지우세요.`,
 		undoOff: (title) => `"${title}" 항목의 되돌리기가 꺼졌습니다. 노트가 바뀌었습니다.`,
 		undoOn: (title) => `"${title}" 항목을 다시 되돌릴 수 있습니다.`,
 		undoDropped: (title) => `"${title}" 항목의 되돌리기는 더 이상 보관하지 않습니다(지우거나 옮긴 항목이 너무 많음).`,
@@ -924,6 +959,7 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		noKindsNoTemplate: '설정 → 일일 노트에서 템플릿을 지정하세요. 템플릿의 최상위 제목(# …)이 일정을 추가할 분류가 됩니다.',
 		noKindsTemplateMissing: (path) => `일일 노트 템플릿 "${path}" 파일을 찾을 수 없습니다. 설정 → 일일 노트에서 고치세요.`,
 		noKindsNoHeading: '아직 분류가 없습니다. 일일 노트 템플릿에 "# 업무"처럼 최상위 제목을 추가하세요.',
+		noKindsVariable: '아직 분류가 없습니다. "# {{date}}"처럼 템플릿 변수로 된 제목은 분류로 치지 않습니다. 일일 노트 템플릿에 "# 업무"처럼 이름이 있는 최상위 제목을 추가하세요.',
 		noKindsAllOff: '일일 노트 템플릿에 최상위 제목(# …)을 추가하거나, Sidebar Calendar 설정에서 분류를 켜세요.',
 		strayNote: (path, day, format) =>
 			`${path} 노트는 ${day} 일일 노트로 보이지만, 이름이 지금 Obsidian 언어의 날짜 형식 "${format}"에 맞지 않아 노트를 새로 만들지 않았습니다. 노트 이름을 바꾸거나, 설정 → 일일 노트에서 형식을 되돌리세요.`,

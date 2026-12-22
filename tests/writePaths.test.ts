@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
-import { join } from 'node:path';
+import { relative } from 'node:path';
 import { beforeEach, test } from 'node:test';
+import ts from 'typescript';
 import type * as Mock from './helpers/obsidian-mock';
 import type { EditOrigin } from '../src/main';
 
@@ -84,21 +85,86 @@ for (const [what, spoil, reason] of SPOILS) {
 	}
 }
 
-test('no way to write to a note is missing above: each goes through rewriteNote or rewriteLine, called by an edit in the list', () => {
-	const files = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.ts'));
-	const code = new Map(files.map((file) => [file.replace(/\\/g, '/'), readFileSync(join('src', file), 'utf8')]));
-	const having = (pattern: RegExp) => [...code].filter(([, text]) => pattern.test(text)).map(([file]) => file);
-	assert.deepEqual(having(/\bvault\s*\.\s*(process|modify|append)\w*\(|\badapter\s*\.\s*(append|process)\(|\.(replaceRange|setLine|replaceSelection|processFrontMatter|transaction)\(|\beditor\??\.setValue\(/), ['data/noteWrites.ts']);
-	assert.deepEqual(having(/\bvault\s*\.\s*create\(/), ['data/DailyNotes.ts'], 'a note is only made, from its template');
-	assert.deepEqual(having(/\b(rewriteNote|rewriteLine)\(/).sort(), ['data/noteWrites.ts', 'main.ts']);
+/** The methods of Obsidian's (and CodeMirror's) classes that can change a note or a file. */
+const WRITERS = /^(process|modify|append|create|write|trash|delete|remove|rmdir|mkdir|rename|copy|processFrontMatter|replace|set(Line|Value|ViewData)|transaction|exec|undo|redo|dispatch)/;
+const CLASSES = ['Vault', 'DataAdapter', 'FileSystemAdapter', 'CapacitorAdapter', 'FileManager', 'Editor', 'MarkdownView', 'MarkdownEditView', 'TextFileView', 'EditorView'];
 
+/**
+ * Every call in the plugin's source that can write, as `file: Class.method`, and every method of a
+ * class that calls `rewriteNote` or `rewriteLine`. Read with the compiler, so neither how a call is
+ * laid out nor what its receiver is named matters; a write on a value of type `any` counts too.
+ */
+function writesIn(sources: Record<string, string> = {}): { raw: string[]; callers: string[] } {
+	const config = ts.parseJsonConfigFileContent(ts.readConfigFile('tsconfig.json', (path) => ts.sys.readFile(path)).config, ts.sys, '.');
+	const host = ts.createCompilerHost(config.options);
+	const read = host.readFile.bind(host);
+	host.readFile = (path) => sources[relative('src', path).replace(/\\/g, '/')] ?? read(path);
+	const program = ts.createProgram(['src/main.ts'], { ...config.options, noEmit: true }, host);
+	const checker = program.getTypeChecker();
+	const raw = new Set<string>();
 	const callers = new Set<string>();
-	let method = '';
-	for (const line of (code.get('main.ts') ?? '').split(/\r?\n/)) {
-		method = /^\t(?:(?:private|public|async|static|override) )*(\w+)\(.*\{$/.exec(line)?.[1] ?? method;
-		if (/\b(rewriteNote|rewriteLine)\(/.test(line)) callers.add(method);
+	for (const file of program.getSourceFiles()) {
+		const name = relative('src', file.fileName).replace(/\\/g, '/');
+		if (name.startsWith('..')) continue;
+		const visit = (node: ts.Node): void => {
+			if (ts.isIdentifier(node) && ['rewriteNote', 'rewriteLine'].includes(node.text) && name !== 'data/noteWrites.ts' && !ts.isImportSpecifier(node.parent)) {
+				const member = ts.findAncestor(node, ts.isClassElement);
+				callers.add(member?.name && name === 'main.ts' ? member.name.getText(file) : `${name}: outside a method`);
+			}
+			// Named, not only called: `const { process } = vault` or passing it on would go unseen.
+			const method = ts.isPropertyAccessExpression(node) ? node.name : ts.isBindingElement(node) ? node.propertyName ?? node.name : null;
+			if (method && ts.isIdentifier(method) && WRITERS.test(method.text)) {
+				const of = checker.getNonNullableType(checker.getTypeAtLocation(ts.isPropertyAccessExpression(node) ? node.expression : node.parent));
+				const owners = (of.getProperty(method.text)?.declarations ?? []).map((declaration) => (declaration.parent as Partial<ts.ClassDeclaration>).name?.text ?? '');
+				if ((of.flags & ts.TypeFlags.Any) !== 0) raw.add(`${name}: any.${method.text}`);
+				for (const owner of owners) if (CLASSES.includes(owner)) raw.add(`${name}: ${owner}.${method.text}`);
+			}
+			if (ts.isElementAccessExpression(node) && CLASSES.includes(checker.getNonNullableType(checker.getTypeAtLocation(node.expression)).symbol?.name ?? '')) raw.add(`${name}: ${node.getText(file)}`);
+			ts.forEachChild(node, visit);
+		};
+		visit(file);
 	}
+	return { raw: [...raw].sort(), callers: [...callers].sort() };
+}
+
+const RAW = [
+	'data/DailyNotes.ts: FileManager.trashFile',
+	'data/DailyNotes.ts: Vault.create',
+	'data/DailyNotes.ts: Vault.createFolder',
+	'data/noteWrites.ts: Editor.replaceRange',
+	'data/noteWrites.ts: Editor.setLine',
+	'data/noteWrites.ts: Vault.process',
+	'main.ts: DataAdapter.copy',
+	'main.ts: EditorView.dispatch',
+];
+
+test('no way to write to a note is missing above: each goes through rewriteNote or rewriteLine, called by an edit in the list', () => {
+	const { raw, callers } = writesIn();
+	assert.deepEqual(raw, RAW, 'a note is made, or a new one trashed, in DailyNotes; a damaged data.json is copied, and the cursor put on the line right-clicked, in main');
 	const listed = new Set(PATHS.map(([name]) => name));
-	assert.deepEqual([...callers].filter((name) => !listed.has(name)), [], 'an edit that writes is not tested above');
-	assert.ok(callers.size >= 10, `the calls are found: ${[...callers].join(', ')}`);
+	assert.deepEqual(callers.filter((name) => !listed.has(name)), [], 'an edit that writes is not tested above');
+	assert.ok(callers.length >= 10, `the calls are found: ${callers.join(', ')}`);
+});
+
+test('that check sees a write however it is written', () => {
+	const main = readFileSync('src/main.ts', 'utf8').replace(/\r\n/g, '\n');
+	const added = `	async sneak(
+		path: string,
+	): Promise<void> {
+		await rewriteNote(this.app, path, (text) => text);
+		await this.app.vault.adapter.write(path, '');
+		await this.app.vault.adapter.writeBinary(path, new ArrayBuffer(0));
+		const ed = openEditor(this.app, path);
+		ed?.setValue('');
+		const { modify } = this.app.vault;
+		void modify;
+		await (this.app as any).vault.adapter.append(path, '');
+	}
+`;
+	const at = main.indexOf('	async addEntry(');
+	assert.ok(at > 0);
+	const doc = main.lastIndexOf('	/**', at);
+	const { raw, callers } = writesIn({ 'main.ts': main.slice(0, doc) + added + main.slice(doc) });
+	assert.ok(callers.includes('sneak'));
+	assert.deepEqual(raw.filter((write) => !RAW.includes(write)), ['main.ts: DataAdapter.write', 'main.ts: DataAdapter.writeBinary', 'main.ts: Editor.setValue', 'main.ts: Vault.modify', 'main.ts: any.append']);
 });

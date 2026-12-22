@@ -277,11 +277,11 @@ test('the rows and notices say plainly what happened, in both languages', () => 
 		assert.match(words.undoLabel('회의'), /회의/);
 		assert.match(words.dismissLabel('회의'), /회의/);
 		assert.match(words.copyLinesLabel('회의'), /회의/);
-		assert.equal(new Set([words.notPutBack, words.undoNewerFirst, words.noteMissing]).size, 3);
+		assert.equal(new Set([words.notPutBack, words.undoNewerFirst('x'), words.noteMissing]).size, 3);
 		assert.match(messages.cannotUndo('x'), /Ctrl\+Z/);
 		assert.match(messages.alreadyBack('x'), /x/);
 		assert.match(messages.undoDropped('x'), /x/);
-		assert.match(messages.undoNewerFirst('x'), /x/);
+		assert.match(messages.undoNewerFirst('x', 'y'), /y.*x/);
 		assert.doesNotMatch(messages.kindChanged('x', '개인'), /#/, 'no Markdown in a notice');
 	}
 });

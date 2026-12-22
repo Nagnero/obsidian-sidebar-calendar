@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { hasVariableH1 } from '../src/data/parseSchedule';
 import { dailyNotesWarnings, defaultSettingsLanguage, MESSAGE_STRINGS, noKindsMessage, SETTINGS_STRINGS, WARNING_STRINGS } from '../src/i18n';
 
 const en = WARNING_STRINGS.en;
@@ -127,4 +128,15 @@ test('why nothing can be added: turning a category on is suggested only when the
 	assert.equal(noKindsMessage({ status: 'off', h1s: [] }, en), en.coreOffAdd);
 	assert.equal(noKindsMessage({ status: 'no-template', h1s: [] }, en), en.noKindsNoTemplate);
 	assert.equal(noKindsMessage({ status: 'missing', path: 'T.md', h1s: [] }, en), en.noKindsTemplateMissing('T.md'));
+});
+
+test('a template whose only top-level headings are made of a variable is told that those do not count', () => {
+	for (const [heading, yes] of [['# {{date}}', true], ['# Log {{title}}', true], ['## {{date}}', false], ['# Work', false]] as const) assert.equal(hasVariableH1(`${heading}\n## Tasks\n`), yes, heading);
+	const template = { status: 'ok', path: 'T.md', h1s: [], variableH1: true } as const;
+	for (const lang of ['en', 'ko'] as const) {
+		const warnings = dailyNotesWarnings(template, [], WARNING_STRINGS[lang], { template: true, localeFormat: true });
+		assert.equal(warnings.length, 1);
+		for (const said of [...warnings, noKindsMessage(template, MESSAGE_STRINGS[lang]), SETTINGS_STRINGS[lang].noKindsVariable]) assert.ok(said.includes('# {{date}}'), said);
+	}
+	assert.deepEqual(dailyNotesWarnings({ ...template, h1s: ['Work'] }, [], WARNING_STRINGS.en, { template: true, localeFormat: true }), [], 'one with a name is enough');
 });
