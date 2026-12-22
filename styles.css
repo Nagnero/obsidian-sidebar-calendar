@@ -47,7 +47,6 @@
 .sidebar-calendar__title {
 	display: flex;
 	align-items: baseline;
-	gap: var(--size-4-2);
 	/* The buttons keep their room in a narrow pane; the title gives way. */
 	min-width: 0;
 	overflow: hidden;
@@ -55,22 +54,21 @@
 	font-size: 1.6em;
 	line-height: 1.2;
 	color: var(--text-normal);
-}
-
-.sidebar-calendar.is-narrow .sidebar-calendar__title {
-	font-size: 1.3em;
-}
-
-.sidebar-calendar.is-narrow .sidebar-calendar__title-year {
-	display: none;
+	/* One line high at every width: a year without room beside the month wraps out of sight under it. */
+	flex-wrap: wrap;
+	column-gap: var(--size-4-2);
+	row-gap: 0;
+	height: 1.2em;
 }
 
 .sidebar-calendar__title-month {
 	font-weight: var(--font-bold);
 }
 
-.sidebar-calendar__title.is-year-first .sidebar-calendar__title-year {
-	order: -1;
+/* From the right, so the year is still the one that wraps. */
+.sidebar-calendar__title.is-year-first {
+	flex-direction: row-reverse;
+	justify-content: flex-end;
 }
 
 .sidebar-calendar__title-year {
@@ -314,7 +312,7 @@ body.sidebar-calendar-is-moving:not(#_) * {
 }
 
 .sidebar-calendar__day-number-slot.is-other-month .sidebar-calendar__day-number {
-	color: var(--text-faint);
+	color: var(--text-muted);
 }
 
 .sidebar-calendar__day-number-slot.is-today .sidebar-calendar__day-number {
@@ -467,13 +465,26 @@ body.sidebar-calendar-is-moving:not(#_) * {
 	background-color: var(--background-modifier-hover);
 }
 
-/* Done entries fade, so a glance at a week tells what is finished, in either bar style. */
+/* Done entries fade, so a glance at a week tells what is finished. Only the fill does, so far that the
+   theme's own text reads on it whatever the category's color; a faded title would not. */
 .sidebar-calendar__bar.is-done {
-	opacity: 0.45;
+	background-color: color-mix(in srgb, var(--sidebar-calendar-bar-color, var(--interactive-accent)) 25%, transparent);
 }
 
 .sidebar-calendar__bar.is-done .sidebar-calendar__bar-title {
+	color: var(--text-normal);
 	text-decoration: line-through;
+}
+
+.sidebar-calendar__bar.is-done .sidebar-calendar__bar-handle::after {
+	background-color: var(--text-normal);
+}
+
+/* A thin line has no title to strike through: done, it is hollow. A titled one gets the same edge
+   when it lights up, as its fill stays faded. */
+.sidebar-calendar__weeks:not(.is-titled) .sidebar-calendar__bar.is-done:not(.is-held),
+.sidebar-calendar__bar.is-done.is-linked:not(.is-held) {
+	box-shadow: inset 0 0 0 1px var(--sidebar-calendar-bar-color, var(--interactive-accent));
 }
 
 /* A bar cut at the week edge runs to the edge with a flat end, so it reads as continuing. As
@@ -521,6 +532,11 @@ body.sidebar-calendar-is-moving:not(#_) * {
 	width: var(--sidebar-calendar-cut-mark, 0px);
 	background-image: repeating-linear-gradient(color-mix(in srgb, var(--sidebar-calendar-bar-text, var(--text-on-accent)) 60%, transparent) 0 2px, transparent 2px 4px);
 	pointer-events: none;
+}
+
+.sidebar-calendar__weeks.is-titled .sidebar-calendar__bar.is-done::before,
+.sidebar-calendar__weeks.is-titled .sidebar-calendar__bar.is-done::after {
+	background-image: repeating-linear-gradient(color-mix(in srgb, var(--text-normal) 60%, transparent) 0 2px, transparent 2px 4px);
 }
 
 .sidebar-calendar__bar.is-continued-before::before {
@@ -620,6 +636,10 @@ body.sidebar-calendar-is-moving:not(#_) * {
 	line-height: var(--line-height-tight);
 	color: var(--text-muted);
 	text-wrap: pretty;
+}
+
+.sidebar-calendar__day-list-unread {
+	margin-top: var(--size-4-2);
 }
 
 /* What was deleted last, with its Undo: a row of the list, so it never covers the header. */
@@ -1248,7 +1268,6 @@ body.sidebar-calendar-is-moving:not(#_) * {
 
 	.sidebar-calendar__weeks .sidebar-calendar__bar.is-done {
 		border-style: dashed;
-		opacity: 1;
 	}
 
 	/* The check is there for every task and hidden by its color until done, which is lost here. */

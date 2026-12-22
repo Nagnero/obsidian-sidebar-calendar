@@ -10,7 +10,7 @@ import { assertEditable, createEditQueue } from './data/editQueue';
 import { DeletionLog, DeletionRecord, hashText, restoredLine, RowState, undoText } from './data/deletions';
 import { EventStore } from './data/EventStore';
 import { inReadingView, noteText, openEditor, rewriteLine, rewriteNote } from './data/noteWrites';
-import { appendScheduleLine, changeEntryKind, convertEntry, copyEntry, countSubheadings, deleteEntry, lineTitle, NewEntry, parseSchedule, putEntry, rangeToken, retitleEntry, retitleLine, ScheduleRules, setEntryEnd, setEntryTask, takeEntry, templateSubheadingLevel } from './data/parseSchedule';
+import { appendScheduleLine, changeEntryKind, convertEntry, copyEntry, countSubheadings, deleteEntry, lineTitle, NewEntry, parseSchedule, putEntry, rangeToken, retitleEntry, retitleLine, ScheduleRules, setEntryEnd, setEntryTask, takeEntry, templateSubheadingLevel, UnreadItems, unreadItems } from './data/parseSchedule';
 import type { CalendarEvent } from './types';
 import { AddEntryModal, refuseTitle } from './ui/AddEntryModal';
 import { appLocale, CalendarView } from './ui/CalendarView';
@@ -18,7 +18,7 @@ import { DeleteModal } from './ui/DeleteModal';
 import { DurationModal } from './ui/DurationModal';
 import { KindModal } from './ui/KindModal';
 import { MoveModal } from './ui/MoveModal';
-import { Notice, setNoticeVoice } from './ui/Notice';
+import { LastingNotice, Notice, setNoticeVoice } from './ui/Notice';
 import { openDialog, setMenuLang } from './ui/openDialog';
 import { Speaker } from './ui/speaker';
 import { TitleModal } from './ui/TitleModal';
@@ -27,7 +27,7 @@ import { firstRunOpens, OPENED_KEY, openFirstTime } from './deviceState';
 import { confirmedOnScreen } from './notices';
 
 /** An entry as its context menu, its dialogs and their writes need it. */
-type EntryRef = Pick<CalendarEvent, 'path' | 'line' | 'title' | 'start' | 'end' | 'kind' | 'onCalendar' | 'task'>;
+export type EntryRef = Pick<CalendarEvent, 'path' | 'line' | 'title' | 'start' | 'end' | 'kind' | 'onCalendar' | 'task'>;
 
 /**
  * The calendar an edit was made in. It then selects and shows the day the entry went to, unless it
@@ -63,7 +63,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 	private queue = createEditQueue((failure, err) => {
 		console.error(err);
 		const m = this.messages();
-		new Notice(m.failed(failure(m), errorText(err, m)));
+		new LastingNotice(m.failed(failure(m), errorText(err, m)));
 	});
 	/** Reads the notices, and what else changes out of sight, out to a screen reader. */
 	readonly speaker = new Speaker(() => this.lang());
@@ -80,6 +80,13 @@ export default class SidebarCalendarPlugin extends Plugin {
 	private refreshedFor: string | null = null;
 
 	async onload() {
+		// Before the settings are read, which may have something to say themselves.
+		setNoticeVoice({ lang: () => this.lang(), say: (text) => this.speaker.say(text) });
+		this.speaker.prepare();
+		this.register(() => {
+			setNoticeVoice(null);
+			this.speaker.stop();
+		});
 		const damaged = await this.loadSettings();
 		this.dailyNotes = new DailyNotes(
 			this.app,
@@ -96,12 +103,6 @@ export default class SidebarCalendarPlugin extends Plugin {
 			void this.activateView();
 		});
 		this.ribbon.setAttr('lang', this.lang());
-		setNoticeVoice({ lang: () => this.lang(), say: (text) => this.speaker.say(text) });
-		this.speaker.prepare();
-		this.register(() => {
-			setNoticeVoice(null);
-			this.speaker.stop();
-		});
 		this.registerCommands();
 
 		this.calendarTab = new SidebarCalendarSettingTab(this.app, this);
@@ -177,6 +178,10 @@ export default class SidebarCalendarPlugin extends Plugin {
 
 		// Not reset by each keystroke, so the calendar keeps up with continuous typing.
 		const renderEdit = debounce(() => this.refreshViews(), 50);
+		// An item the calendar does not read changes no entry, but may change the empty day's hint.
+		const recheck = (path: string) => {
+			for (const view of this.calendarViews()) view.recheckUnread(path);
+		};
 		// A pending refresh must not run, and save settings, after the plugin is unloaded.
 		this.register(() => {
 			refresh.cancel();
@@ -191,6 +196,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 			if (file && this.deletions.has(file.path)) void this.deletionNoteChanged(file.path, editor.getValue());
 			const day = file ? this.dailyNotes.dayOf(file) : null;
 			if (file && day !== null && this.eventStore.updateNote(file.path, day, editor.getValue())) renderEdit();
+			if (file) recheck(file.path);
 		}));
 
 		this.registerEvent(this.app.metadataCache.on('changed', (file, data) => {
@@ -198,6 +204,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 				refresh();
 				return;
 			}
+			recheck(file.path);
 			const day = this.dailyNotes.dayOf(file);
 			// An open editor is never behind the saved text; typing there already updated the note.
 			if (day !== null && this.eventStore.updateNote(file.path, day, openEditor(this.app, file.path)?.getValue() ?? data)) renderEdit();
@@ -296,7 +303,8 @@ export default class SidebarCalendarPlugin extends Plugin {
 			callback: async () => {
 				await this.refresh();
 				this.eventStore.logToConsole();
-				new Notice(`Sidebar Calendar: ${this.eventStore.summary(this.messages())}`);
+				const read = this.dailyNotes.isAvailable() && this.activeKinds().length > 0;
+				new (read ? Notice : LastingNotice)(`Sidebar Calendar: ${this.eventStore.summary(this.messages())}`);
 			},
 		});
 		this.removeCommand('undo-delete');
@@ -533,7 +541,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 	 */
 	async openDayNote(day: DayKey, newLeaf: PaneType | boolean, from: WorkspaceLeaf | null): Promise<void> {
 		if (!this.dailyNotes.isAvailable()) {
-			new Notice(this.messages().coreOffOpen);
+			new LastingNotice(this.messages().coreOffOpen);
 			return;
 		}
 		const existing = this.dailyNotes.find(day);
@@ -557,7 +565,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 		const kinds = this.activeKinds();
 		const cannotAdd = this.cannotAdd();
 		if (cannotAdd !== null) {
-			new Notice(cannotAdd);
+			new LastingNotice(cannotAdd);
 			return;
 		}
 		const { settings } = this;
@@ -601,7 +609,8 @@ export default class SidebarCalendarPlugin extends Plugin {
 			const done = entry.task !== 'done';
 			add((item) =>
 				item.setTitle(done ? t.markDone : t.markNotDone).setIcon(done ? 'check' : 'circle').onClick(() => {
-					void this.setEntryTask(entry, done);
+					if (from?.stays) void from.view.tickOverdue(entry, done);
+					else void this.setEntryTask(entry, done);
 				}),
 			);
 		}
@@ -663,7 +672,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 			);
 			const m = this.messages();
 			if (!changed) {
-				new Notice(m.changedBeforeMove(entry.title));
+				new LastingNotice(m.changedBeforeMove(entry.title));
 				return;
 			}
 			this.follow(from, entry.start, entry.end);
@@ -684,7 +693,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 			);
 			const m = this.messages();
 			if (!changed) {
-				new Notice(m.changedBeforeConvert(entry.title));
+				new LastingNotice(m.changedBeforeConvert(entry.title));
 				return;
 			}
 			this.follow(from, entry.start, entry.end);
@@ -715,7 +724,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 				return out.text;
 			});
 			if (!changed || taken.before === undefined || taken.after === undefined || taken.removed === undefined || taken.offset === undefined) {
-				new Notice(this.messages().changedBeforeConvert(entry.title));
+				new LastingNotice(this.messages().changedBeforeConvert(entry.title));
 				return;
 			}
 			const { record, dropped } = this.deletions.add({ path: entry.path, title: entry.title, day: entry.start, before: taken.before, after: taken.after, offset: taken.offset, removed: taken.removed });
@@ -756,7 +765,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 		if (!record || this.undoing.has(record.id)) return;
 		const state = this.deletions.state(record.id);
 		if (state === 'blocked') {
-			new Notice(this.messages().undoNewerFirst(record.title));
+			new LastingNotice(this.messages().undoNewerFirst(record.title));
 			return;
 		}
 		this.undoing.add(record.id);
@@ -790,7 +799,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 					new Notice(this.messages().alreadyBack(record.title));
 				} else {
 					if (seen.text !== undefined) this.deletions.noteChanged(record.path, seen.text);
-					new Notice(this.messages().cannotUndo(record.title));
+					new LastingNotice(this.messages().cannotUndo(record.title));
 				}
 				const back = next ?? (seen.back ? seen.text : undefined);
 				if (back !== undefined) for (const view of this.calendarViews()) view.focusRestored(`${record.path}:${restoredLine(record, back)}`);
@@ -871,7 +880,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 			new Notice(m.copiedLines(record.title));
 		} catch (err) {
 			console.error(err);
-			new Notice(m.couldNotRestore(record.title));
+			new LastingNotice(m.couldNotRestore(record.title));
 		}
 	}
 
@@ -888,7 +897,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 		const text = await noteText(this.app, entry.path);
 		const line = text?.split(/\r?\n/)[entry.line];
 		if (text === null || line === undefined || !this.holds(text, entry)) {
-			new Notice(this.messages().changedBeforeConvert(entry.title));
+			new LastingNotice(this.messages().changedBeforeConvert(entry.title));
 			return;
 		}
 		openDialog(new TitleModal(this.app, this.strings(), lineTitle(line, entry.start) ?? entry.title, (title) => retitleLine(line, entry.start, title) !== null, (title) => void this.setEntryTitle(entry, title)), this.lang());
@@ -914,7 +923,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 			const source = await noteText(this.app, entry.path);
 			const copy = source !== null && this.holds(source, entry) ? copyEntry(source, entry.start, rules, entry.line, to) : null;
 			if (!copy) {
-				new Notice(this.messages().changedBeforeConvert(entry.title));
+				new LastingNotice(this.messages().changedBeforeConvert(entry.title));
 				return;
 			}
 			const level = this.subheadingLevel(copy.block.kind);
@@ -924,7 +933,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 				if (targetText !== null) assertEditable(target.path, targetText);
 				return rewriteNote(this.app, target.path, (text) => putEntry(assertEditable(target.path, text), copy.block, rules.hiddenSubheading, level));
 			});
-			if (written === null) new Notice(this.messages().coreOffAdd);
+			if (written === null) new LastingNotice(this.messages().coreOffAdd);
 			if (!written || this.confirmedOnScreen(from, to, copy.end)) return;
 			new Notice(this.messages().copied(entry.title, formatRange(to, copy.end, this.dateLocale())));
 		});
@@ -960,14 +969,14 @@ export default class SidebarCalendarPlugin extends Plugin {
 			const source = await noteText(this.app, entry.path);
 			const taken = source === null ? null : take(source);
 			if (!taken) {
-				new Notice(this.messages().changedBeforeMove(entry.title));
+				new LastingNotice(this.messages().changedBeforeMove(entry.title));
 				return;
 			}
 			let targetPath = '';
 			const copied = await this.dailyNotes.withNote(to, async (target) => {
 				targetPath = target.path;
 				if (target.path === entry.path) {
-					new Notice(this.messages().sameNote(entry.title));
+					new LastingNotice(this.messages().sameNote(entry.title));
 					return false;
 				}
 				// Checked before anything is written, so a note that cannot take the entry never costs it.
@@ -976,13 +985,13 @@ export default class SidebarCalendarPlugin extends Plugin {
 				const level = this.subheadingLevel(taken.block.kind);
 				return rewriteNote(this.app, target.path, (text) => putEntry(assertEditable(target.path, text), taken.block, rules.hiddenSubheading, level));
 			});
-			if (copied === null) new Notice(this.messages().coreOffMove);
+			if (copied === null) new LastingNotice(this.messages().coreOffMove);
 			if (!copied) return;
 			const removed = await rewriteNote(this.app, entry.path, (text) => take(text)?.text ?? null);
 			const m = this.messages();
 			const until = end ?? addDays(to, diffDays(entry.start, entry.end));
 			if (!removed) {
-				new Notice(m.copiedTwice(entry.title, targetPath, entry.path));
+				new LastingNotice(m.copiedTwice(entry.title, targetPath, entry.path));
 				return;
 			}
 			this.follow(from, to, until);
@@ -1004,7 +1013,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 			const added = await this.dailyNotes.withNote(entry.start, (note) =>
 				rewriteNote(this.app, note.path, (text) => appendScheduleLine(assertEditable(note.path, text), kind, entry, this.settings.hiddenSubheading, onCalendar, level)),
 			);
-			if (added === null) new Notice(this.messages().coreOffAdd);
+			if (added === null) new LastingNotice(this.messages().coreOffAdd);
 		});
 	}
 
@@ -1017,9 +1026,15 @@ export default class SidebarCalendarPlugin extends Plugin {
 		await this.queue((m) => m.couldNotChange(entry.title), () => rewriteLine(this.app, entry.path, entry.line, (text) => this.holds(text, entry) ? setEntryEnd(text, entry.start, this.scheduleRules(), entry.line, end) : null));
 	}
 
-	/** Checks or unchecks `entry`'s task box, by the same write path as `setEntryEnd`. */
-	async setEntryTask(entry: EntryRef, done: boolean): Promise<void> {
-		await this.queue((m) => m.couldNotChange(entry.title), () => rewriteLine(this.app, entry.path, entry.line, (text) => this.holds(text, entry) ? setEntryTask(text, entry.start, this.scheduleRules(), entry.line, done) : null));
+	/** Checks or unchecks `entry`'s task box, by the same write path as `setEntryEnd`; `written` hears when it is done, not when it fails. */
+	async setEntryTask(entry: EntryRef, done: boolean, written: () => void = () => {}): Promise<void> {
+		await this.queue((m) => m.couldNotChange(entry.title), () => rewriteLine(this.app, entry.path, entry.line, (text) => this.holds(text, entry) ? setEntryTask(text, entry.start, this.scheduleRules(), entry.line, done) : null).then(written));
+	}
+
+	/** Which list items of the note `file` the calendar does not read, for the empty day's hint; see `unreadItems`. */
+	async unreadIn(file: TFile): Promise<UnreadItems | null> {
+		const text = openEditor(this.app, file.path)?.getValue() ?? (await this.app.vault.cachedRead(file).catch(() => null));
+		return text === null ? null : unreadItems(text, this.scheduleRules());
 	}
 
 	/** Whether `text` still has `entry` on its line; a stale line may now hold another entry or none. */
@@ -1104,9 +1119,9 @@ export default class SidebarCalendarPlugin extends Plugin {
 	 */
 	private noticeMovedSetting(file: TAbstractFile, oldPath: string): void {
 		if (file instanceof TFolder && oldPath !== '' && oldPath === this.dailyNotes.folder()) {
-			new Notice(this.messages().folderMoved(file.path));
+			new LastingNotice(this.messages().folderMoved(file.path));
 		} else if (file instanceof TFile && this.template.status === 'ok' && oldPath === this.template.path) {
-			new Notice(this.messages().templateMoved(file.path));
+			new LastingNotice(this.messages().templateMoved(file.path));
 		}
 	}
 

@@ -1,4 +1,4 @@
-import { Menu, setIcon } from 'obsidian';
+import { Menu, setIcon, setTooltip } from 'obsidian';
 import { DayKey, todayKey } from '../date/dayKey';
 import type { DayListStrings } from '../i18n';
 import { LIST_SORTS, ListSort } from '../data/sortEntries';
@@ -39,7 +39,8 @@ export interface DayListHandlers {
 	onOpenEvent: (event: CalendarEvent, evt: MouseEvent | KeyboardEvent) => void;
 	/** The entry's menu, at the pointer or, from the keyboard, at its row; `overdue` for a row of the Overdue group. */
 	onEventMenu: (event: CalendarEvent, at: MouseEvent | { x: number; y: number }, overdue: boolean) => void;
-	onToggleTask: (event: CalendarEvent, done: boolean) => void;
+	/** `overdue` for a row of the Overdue group, where it stays listed. */
+	onToggleTask: (event: CalendarEvent, done: boolean, overdue: boolean) => void;
 	/**
 	 * A press on a row, which may become a drag onto a day of the calendar. `onMenu` opens the
 	 * entry's menu when a touch hold is released without dragging.
@@ -251,12 +252,19 @@ function renderItems(
 			check.addEventListener('click', (evt) => {
 				evt.stopPropagation();
 				// The second click of a double-click would undo the first.
-				if (evt.detail <= 1) handlers.onToggleTask(event, event.task !== 'done');
+				if (evt.detail <= 1) handlers.onToggleTask(event, event.task !== 'done', overdue);
 			});
 		}
 
 		const text = item.createDiv({ cls: 'sidebar-calendar__event-text' });
-		text.createDiv({ cls: 'sidebar-calendar__event-title', text: event.title });
+		const title = text.createDiv({ cls: 'sidebar-calendar__event-title', text: event.title });
+		// Only a title cut short has more to say; whether it is depends on the pane's width when it is pointed at.
+		// Not pointerenter: the app picks its tooltip on pointerover, which comes first.
+		title.addEventListener('pointerover', (evt) => {
+			if (evt.pointerType === 'touch') return;
+			if (title.scrollWidth > title.clientWidth) setTooltip(title, event.title, { placement: 'top' });
+			else title.removeAttribute('aria-label');
+		});
 		text.createSpan({ cls: 'sidebar-calendar__sr-only', text: state === null ? `, ${event.kind}` : `, ${state}, ${event.kind}` });
 		// The list's header names the day, so only an entry that runs longer, or is late, shows its dates.
 		if (range !== null || until !== null) text.createDiv({ cls: 'sidebar-calendar__event-range', text: range ?? until ?? '' });
@@ -268,7 +276,7 @@ function renderItems(
 				handlers.onOpenEvent(event, evt);
 			} else if (evt.key === ' ') {
 				evt.preventDefault();
-				if (event.task !== null) handlers.onToggleTask(event, event.task !== 'done');
+				if (event.task !== null) handlers.onToggleTask(event, event.task !== 'done', overdue);
 			} else if (evt.key === 'F10' && evt.shiftKey) {
 				// Windows and Linux would also fire `contextmenu` for it; macOS fires nothing.
 				evt.preventDefault();

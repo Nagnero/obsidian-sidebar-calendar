@@ -69,3 +69,21 @@ test('overdue: open to-dos of earlier days, most recent first, at most OVERDUE_S
 	assert.equal(all.shown.at(-1)?.title, 't1');
 	assert.equal(all.more, 0);
 });
+
+test('overdue: a to-do just ticked stays in its place, also when its line moved, and others already done do not come back', () => {
+	const todo = (day: number, title: string, line: number, task: TaskState): CalendarEvent => {
+		const start = `2026-09-${String(day).padStart(2, '0')}`;
+		return { id: `${start}.md:${line}`, path: `${start}.md`, line, title, start, end: start, kind: '업무', task, onCalendar: false };
+	};
+	const events = [todo(3, 'a', 2, 'open'), todo(2, 'b', 2, 'done'), todo(2, 'b', 9, 'done'), todo(2, 'c', 4, 'done'), todo(1, 'd', 2, 'open')];
+	const today = '2026-09-25';
+	assert.deepEqual(overdueEntries(events, today, false).shown.map((e) => e.id), ['2026-09-03.md:2', '2026-09-01.md:2']);
+	const ticked = [{ path: '2026-09-02.md', title: 'b', line: 8 }];
+	const kept = overdueEntries(events, today, false, ticked);
+	assert.deepEqual(kept.shown.map((e) => e.id), ['2026-09-03.md:2', '2026-09-02.md:9', '2026-09-01.md:2']);
+	assert.equal(kept.more, 0);
+	assert.deepEqual(overdueEntries(events.slice(0, 1), today, false, ticked).shown.map((e) => e.title), ['a'], 'one gone from its note is gone');
+	const many = Array.from({ length: 12 }, (_, i) => todo(i + 1, `t${i + 1}`, 1, i === 11 ? 'done' : 'open'));
+	const few = overdueEntries(many, today, false, [{ path: '2026-09-12.md', title: 't12', line: 1 }]);
+	assert.deepEqual([few.shown.length, few.shown[0]?.title, few.more], [OVERDUE_SHOWN, 't12', 2], 'no row moves up into its place');
+});

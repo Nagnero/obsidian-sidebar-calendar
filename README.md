@@ -136,14 +136,15 @@ Or right-click an event and choose **Change dates…**, which also works from th
 - Click a day to select it: the list below shows its entries. A click never opens a note, so the editor stays on what you are reading or writing.
 - **Open note** next to the day's name in the list opens that day's daily note. For a day without one it reads **Create note** and makes it from your template, as adding an entry would. Ctrl-click (Cmd-click on macOS) opens it in a new tab.
 - Click a bar or a row to open the daily note at that line, or choose **Open note** in its menu. With the calendar in the main area, a note that is already open in a tab opens in that tab.
-- Click the box next to an event (square) or a to-do (round) in the list to check it, or right-click it (on a bar too) and choose **Mark done** or **Mark not done**. `[x]`, `[X]` and `[-]` (cancelled) read as done and every other mark, such as `[/]` or `[>]`, as open; the calendar writes only `[x]` or `[ ]` when you check or uncheck a line, and leaves every other mark as it is.
+- Click the box next to an event (square) or a to-do (round) in the list to check it, or right-click it (on a bar too) and choose **Mark done** or **Mark not done**. `[x]`, `[X]` and `[-]` (cancelled) read as done and every other mark, such as `[/]` or `[>]`, as open; the calendar writes only `[x]` or `[ ]` when you check or uncheck a line, and leaves every other mark as it is. A done bar has a paler fill and its title struck through; as a **Thin line** it is hollow, with an outline in its category's color.
+- A title too long for its row in the list ends in …; point at it for the whole title.
 - A dot under a date marks a day with a daily note, and a ring next to it unchecked tasks in that note.
 - A bar that runs into the next week has a flat end where it is cut, and its title goes on in the next row where it stopped, so a long title reads across the rows. A word is never split into stray letters: it is cut only where both rows show at least four letters (two Korean syllables) of it. A shorter word goes on whole to a row that holds it, leaving the row before it empty, or, if no row holds it, ends in … in its own row. Otherwise only the last row shown ends in … when the title still does not fit. A title that fits in the first row leaves the rest of the bar plain. Point at any part of a bar for the whole title, its dates and its category. The entry's other rows and its line in the list light up with it, and pointing at the line, or moving to it with the keyboard, lights up its bars.
 - The calendar can have a window of its own: run **Move current tab to new window** on it. Notes it opens then open in the main window, so the calendar stays in view.
 
 ### Overdue to-dos
 
-When today is selected, **Overdue** lists unchecked to-dos from earlier days, the most recent first, with the year for those from another year. The arrow next to one moves it to today. Only the 10 most recent show at first, so an old backlog stays out of the way; **Show N more** lists the rest. Moving one with **Move to date…** or **Change category…** keeps today and the list where they were, so you can go on down the list: the row leaves **Overdue**, or shows its new date or category. On desktop a notice also says where it went. On a phone or tablet it is left out while the calendar shows the day the entry is on, since it would cover the calendar's header; a move to a day outside the weeks shown still gets one. To stop listing them, turn off **Show overdue to-dos** in the settings.
+When today is selected, **Overdue** lists unchecked to-dos from earlier days, the most recent first, with the year for those from another year. The arrow next to one moves it to today. Only the 10 most recent show at first, so an old backlog stays out of the way; **Show N more** lists the rest. One you check stays in its place, struck through, until you select another day, so a slip is undone by clicking its box again. Moving one with **Move to date…** or **Change category…** keeps today and the list where they were, so you can go on down the list: the row leaves **Overdue**, or shows its new date or category. On desktop a notice also says where it went. On a phone or tablet it is left out while the calendar shows the day the entry is on, since it would cover the calendar's header; a move to a day outside the weeks shown still gets one. To stop listing them, turn off **Show overdue to-dos** in the settings.
 
 ### Moving between dates
 
@@ -216,6 +217,8 @@ Check that:
 - it is a top-level item under a `#` heading of your template;
 - that heading is turned on under **Categories** in the settings.
 
+When the selected day has nothing to show but its note has list items that are not read, because they have no checkbox or stand outside a top-level heading, a line under the day's hint says which and how to write them.
+
 If the whole calendar is empty, see [Troubleshooting](#troubleshooting).
 
 ### I closed the calendar. How do I get it back?
@@ -276,7 +279,7 @@ The plugin's settings are in `data.json`, in its folder under `.obsidian/plugins
 
 ### An entry I added or changed did not appear, or a note was not written
 
-Every edit that cannot be made shows a notice saying why. The plugin refuses to edit a note whose structure it cannot read safely, such as one with an unclosed code block (` ``` ` or `~~~`) or unclosed front matter (`---`). A line like ` ```npm test``` failed ` is inline code, not a code block, and does not count. If the note changed since the calendar drew the entry (a sync arrived, or you edited the line), the edit is refused; try again. If a move finds its source changed before it can remove the entry, the entry ends up in both notes and a notice tells you to remove one. If a note for that day already exists in a sub-folder of the daily notes folder, the entry is written there rather than into a new note.
+Every edit that cannot be made shows a notice saying why, which stays until you click it; a notice that only confirms a change goes away by itself. The plugin refuses to edit a note whose structure it cannot read safely, such as one with an unclosed code block (` ``` ` or `~~~`) or unclosed front matter (`---`). A line like ` ```npm test``` failed ` is inline code, not a code block, and does not count. If the note changed since the calendar drew the entry (a sync arrived, or you edited the line), the edit is refused; try again. If a move finds its source changed before it can remove the entry, the entry ends up in both notes and a notice tells you to remove one. If a note for that day already exists in a sub-folder of the daily notes folder, the entry is written there rather than into a new note.
 
 ## Development
 

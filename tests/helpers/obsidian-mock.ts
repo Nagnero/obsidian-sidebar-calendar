@@ -19,10 +19,15 @@ export function normalizePath(path: string): string {
 
 export const notices: string[] = [];
 
+/** How long each of `notices` shows: undefined for Obsidian's own time, 0 until it is clicked. */
+export const durations: (number | undefined)[] = [];
+
 export class Notice {
-	constructor(message: string) {
+	constructor(message: string, duration?: number) {
 		notices.push(message);
+		durations.push(duration);
 	}
+	hide(): void {}
 }
 
 export class TAbstractFile {

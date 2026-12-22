@@ -253,6 +253,10 @@ export interface DayListStrings {
 	/** Shown instead of the groups for a day with nothing in them: how to add to it. */
 	addHint: string;
 	addHintTouch: string;
+	/** Under that hint, when the day's note has list items without a checkbox, which `setting` would show. */
+	unreadPlain: (setting: string) => string;
+	/** Under that hint, when the day's note has list items above every top-level heading; `boxes` when an entry also needs a checkbox. */
+	unreadOutside: (heading: string, boxes: boolean) => string;
 	overdue: string;
 	moveToToday: string;
 	moreOverdue: (count: number) => string;
@@ -298,6 +302,9 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		todos: 'To-dos',
 		addHint: 'Double-click a day, drag across days, or press Shift+Enter on a day to add an entry.',
 		addHintTouch: 'Touch and hold a day to add an entry.',
+		unreadPlain: (setting) => `This note has items without a checkbox, which are not shown. Write them as "- [ ]", or turn on "${setting}" in the settings.`,
+		unreadOutside: (heading, boxes) =>
+			`This note has items outside a top-level heading, which are not shown. Write entries under one, such as "${heading}"${boxes ? ', each with a checkbox (- [ ])' : ''}.`,
 		overdue: 'Overdue',
 		moveToToday: 'Move to today',
 		moreOverdue: (count) => `Show ${count} more`,
@@ -330,6 +337,9 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		todos: '할 일',
 		addHint: '날짜를 두 번 클릭하거나, 여러 날짜에 걸쳐 끌거나, 날짜에서 Shift+Enter를 누르면 일정을 추가할 수 있습니다.',
 		addHintTouch: '날짜를 길게 누르면 일정을 추가할 수 있습니다.',
+		unreadPlain: (setting) => `이 노트의 체크박스 없는 항목은 표시되지 않습니다. "- [ ]"로 적거나, 설정에서 "${setting}" 옵션을 켜세요.`,
+		unreadOutside: (heading, boxes) =>
+			`이 노트에서 최상위 제목 밖에 적은 항목은 표시되지 않습니다. "${heading}" 같은 제목 아래에 ${boxes ? '체크박스(- [ ])로 ' : ''}적으세요.`,
 		overdue: '지난 할 일',
 		moveToToday: '오늘로 옮기기',
 		moreOverdue: (count) => `${count}개 더 보기`,
@@ -670,6 +680,9 @@ export interface MessageStrings {
 	cannotUndo: (title: string) => string;
 	/** Undo of a deletion that has a newer one in the same note to be undone first. */
 	undoNewerFirst: (title: string) => string;
+	/** Spoken when an overdue to-do is ticked, or unticked again, in today's list, where it stays. */
+	tickedOverdue: (title: string) => string;
+	untickedOverdue: (title: string) => string;
 	/** Spoken after an Undo that went through; `day` is the entry's first day. */
 	restored: (title: string, day: string) => string;
 	/** The note is exactly as it was before the delete (Ctrl+Z): the row leaves, nothing was written. */
@@ -744,6 +757,8 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		couldNotRestore: (title) => `Could not undo the deletion of "${title}"`,
 		cannotUndo: (title) => `"${title}" was not put back: the note changed since it was deleted (Ctrl+Z in the note counts), so nothing was written. Its row stays, with a button to copy the lines.`,
 		undoNewerFirst: (title) => `Undo the newer deletion in this note first, then "${title}".`,
+		tickedOverdue: (title) => `"${title}" is done. It stays in the list until another day is selected.`,
+		untickedOverdue: (title) => `"${title}" is not done.`,
 		restored: (title, day) => `Restored "${title}" (${day}).`,
 		alreadyBack: (title) => `"${title}" is already back in the note (as after Ctrl+Z). Nothing was written.`,
 		undoOff: (title) => `Undo for "${title}" is off: the note changed.`,
@@ -815,6 +830,8 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		couldNotRestore: (title) => `"${title}" 항목을 되돌리지 못했습니다`,
 		cannotUndo: (title) => `"${title}" 항목을 되돌리지 않았습니다. 지운 뒤에 노트가 바뀌었습니다(노트에서 Ctrl+Z를 한 경우도 포함). 아무것도 쓰지 않았고, 그 줄은 남아 있으며 줄을 복사할 수 있습니다.`,
 		undoNewerFirst: (title) => `이 노트에서 더 나중에 지운 항목을 먼저 되돌린 뒤 "${title}" 항목을 되돌리세요.`,
+		tickedOverdue: (title) => `"${title}" 완료. 다른 날짜를 선택할 때까지 목록에 남아 있습니다.`,
+		untickedOverdue: (title) => `"${title}" 미완료.`,
 		restored: (title, day) => `"${title}" 항목을 되돌렸습니다 (${day}).`,
 		alreadyBack: (title) => `"${title}" 항목은 이미 노트에 돌아와 있습니다(Ctrl+Z로 되돌린 경우 등). 아무것도 쓰지 않았습니다.`,
 		undoOff: (title) => `"${title}" 항목의 되돌리기가 꺼졌습니다. 노트가 바뀌었습니다.`,

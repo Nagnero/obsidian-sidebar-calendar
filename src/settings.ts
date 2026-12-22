@@ -1,4 +1,4 @@
-import { App, debounce, Platform, PluginSettingTab, Setting } from 'obsidian';
+import { App, debounce, Platform, PluginSettingTab, Setting, ToggleComponent } from 'obsidian';
 import { sameSubheading } from './data/parseSchedule';
 import type { TemplateHeadings } from './data/DailyNotes';
 import { Around, dailyNotesWarnings, isSettingsLanguage, LANGUAGE_NAMES, SETTINGS_LANGUAGES, SETTINGS_STRINGS, SettingsStrings, WARNING_STRINGS } from './i18n';
@@ -18,7 +18,7 @@ import {
 import type SidebarCalendarPlugin from './main';
 import { canOpenSettingsTab, closeSettings, openSettingsTab } from './settingsNav';
 import { renderKindColorControl } from './ui/kindColorControl';
-import { Notice } from './ui/Notice';
+import { LastingNotice } from './ui/Notice';
 
 export { DEFAULT_SETTINGS, sanitizeSettings } from './settingsData';
 export type { SidebarCalendarSettings } from './settingsData';
@@ -197,10 +197,10 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 			.setName(t.showOverdue)
 			.setDesc(t.showOverdueDesc)
 			.addToggle((toggle) =>
-				toggle.setValue(settings.showOverdue).onChange(async (value) => {
+				reportState(toggle.setValue(settings.showOverdue).onChange(async (value) => {
 					settings.showOverdue = value;
 					await plugin.saveSettings();
-				}),
+				})),
 			);
 
 		// The level options show the sub-heading as it would be written, so they follow its name.
@@ -262,10 +262,10 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 			.setName(t.plainItems)
 			.setDesc(t.plainItemsDesc)
 			.addToggle((toggle) =>
-				toggle.setValue(settings.plainItems).onChange(async (value) => {
+				reportState(toggle.setValue(settings.plainItems).onChange(async (value) => {
 					settings.plainItems = value;
 					await plugin.saveSettings();
-				}),
+				})),
 			);
 		nameControls(containerEl);
 	}
@@ -278,7 +278,7 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 		this.dropColors();
 		const { settings } = this.plugin;
 		const warning = renameWarning(SETTINGS_STRINGS[settings.settingsLanguage], this.rename, settings.hiddenSubheading);
-		if (warning !== null) new Notice(warning, 10_000);
+		if (warning !== null) new LastingNotice(warning);
 		this.rename = null;
 	}
 
@@ -327,14 +327,14 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 			.then((setting) => setting.settingEl.setAttr('data-kind', kind.name))
 			.then((setting) => setting.setDesc(kind.enabled ? '' : t.kindOff))
 			.then((setting) => setting.addToggle((toggle) =>
-				toggle
+				reportState(toggle
 					.setTooltip(t.useAsKind)
 					.setValue(kind.enabled)
 					.onChange(async (value) => {
 						kind.enabled = value;
 						setting.setDesc(value ? '' : t.kindOff);
 						await plugin.saveSettings();
-					}),
+					})),
 			))
 			.then((setting) =>
 				this.closeColors.push(renderKindColorControl(plugin.app, setting.controlEl, idOf(setting.nameEl), kind.color, t, async (color) => {
@@ -370,6 +370,27 @@ function nameControls(tab: HTMLElement): void {
 			control.setAttr('aria-labelledby', tip && row.contains(tip) ? `${idOf(name)} ${idOf(tip)}` : idOf(name));
 		}
 	}
+}
+
+/**
+ * Has a switch report whether it is on. Obsidian draws that by a class and leaves the checkbox inside
+ * unchecked, which is what a screen reader hears. Newer versions put the focus on the box around the
+ * checkbox instead, so there the box is the switch. Only what is reported changes: Obsidian's own
+ * listeners, set before these, still do the switching.
+ */
+function reportState(toggle: ToggleComponent): void {
+	const box = toggle.toggleEl;
+	const input = box.querySelector('input');
+	const show = () => {
+		const on = toggle.getValue();
+		if (input) input.checked = on;
+		if (input && input.tabIndex >= 0) return;
+		box.setAttr('role', 'switch');
+		box.setAttr('aria-checked', String(on));
+	};
+	show();
+	box.addEventListener('change', show);
+	box.addEventListener('keydown', show);
 }
 
 /** A note's path as Obsidian names it in links and its own settings: without `.md`. */

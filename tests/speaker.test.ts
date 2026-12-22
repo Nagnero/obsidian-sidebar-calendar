@@ -4,9 +4,9 @@ import { mock, test } from 'node:test';
 import type * as Mock from './helpers/obsidian-mock';
 
 register('./helpers/obsidian-hooks.ts', import.meta.url);
-const { FakeDocument, FakeElement, notices } = (await import('obsidian')) as unknown as typeof Mock;
+const { durations, FakeDocument, FakeElement, Notice: ObsidianNotice, notices } = (await import('obsidian')) as unknown as typeof Mock;
 const { Speaker } = await import('../src/ui/speaker');
-const { Notice, setNoticeVoice } = await import('../src/ui/Notice');
+const { LastingNotice, Notice, setNoticeVoice } = await import('../src/ui/Notice');
 
 /** A window with a body, in use; `heard` is every text that came into its region, with its language. */
 function openWindow() {
@@ -69,4 +69,21 @@ test('every notice is read out while the plugin is loaded, one with a button by 
 	new Notice('after');
 	assert.deepEqual(said, ['Could not move "a"', 'Deleted "a"']);
 	assert.equal(notices.length, 3, 'each is shown as before');
+});
+
+test('a refusal stays until it is clicked, and said again takes the place of the one before', () => {
+	const from = notices.length;
+	const hidden: string[] = [];
+	const hide = Object.getOwnPropertyDescriptor(ObsidianNotice.prototype, 'hide');
+	ObsidianNotice.prototype.hide = function () {
+		hidden.push('hidden');
+	};
+	new LastingNotice('Could not move "a"');
+	new LastingNotice('Could not move "b"');
+	assert.deepEqual(hidden, []);
+	new LastingNotice('Could not move "a"');
+	assert.deepEqual(hidden, ['hidden']);
+	assert.deepEqual(notices.slice(from).length, 3);
+	assert.deepEqual(durations.slice(-3), [0, 0, 0]);
+	if (hide) Object.defineProperty(ObsidianNotice.prototype, 'hide', hide);
 });

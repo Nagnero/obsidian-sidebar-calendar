@@ -29,3 +29,18 @@ export class Notice extends ObsidianNotice {
 		voice.say(text);
 	}
 }
+
+/** The lasting notices on screen, by what they say. */
+const lasting = new Map<string, Notice>();
+
+/**
+ * A notice that refuses something or asks the person to do something: it stays until it is clicked,
+ * so nobody has to read it against the clock. Said again, it takes the place of the one before.
+ */
+export class LastingNotice extends Notice {
+	constructor(message: string) {
+		lasting.get(message)?.hide();
+		super(message, 0);
+		lasting.set(message, this);
+	}
+}

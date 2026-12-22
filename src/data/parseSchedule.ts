@@ -107,6 +107,39 @@ export function parseSchedule(text: string, day: DayKey, rules: ScheduleRules): 
 }
 
 /**
+ * Why a note's list items are not entries, when there are any: `plain`, items without a checkbox in a
+ * category while those are not read; `outside`, items above every top-level heading.
+ */
+export type UnreadItems = 'plain' | 'outside';
+
+/**
+ * Whether `text` has top-level list items that `parseSchedule` leaves out for a reason the person may
+ * not know, `plain` before `outside`, since a setting alone shows those. Not counted: what is left out
+ * on purpose (items under a top-level heading that is no category or a category turned off, plain ones
+ * under the to-do sub-heading), items without words, and what is no top-level item: the lines indented
+ * under one, quotes, numbered lists, code blocks and frontmatter.
+ */
+export function unreadItems(text: string, rules: ScheduleRules): UnreadItems | null {
+	const { lines } = splitLines(text);
+	if (opensFrontmatter(lines) && frontmatterEnd(lines) < 0) return null;
+	const { classes } = classify(lines);
+	const sections = h1Sections(classes);
+	// The day only turns a `~` end into a date, which does not matter here.
+	const item = (i: number) => {
+		const match = classes[i]?.kind === 'text' ? ITEM_RE.exec(withoutBom(lines[i] ?? '', i)) : null;
+		return match ? parseItem(match[1] ?? '', '2000-01-01') : null;
+	};
+	for (const section of sections) {
+		if (rules.plainItems || !rules.kinds.some((kind) => sameName(kind, section.h1))) continue;
+		const hidden = hiddenLines(classes, section, rules.hiddenSubheading);
+		for (let i = section.from; i < section.to; i++) if (!hidden[i - section.from] && item(i)?.task === null) return 'plain';
+	}
+	const first = sections[0] ? sections[0].from - 1 : lines.length;
+	for (let i = 0; i < first; i++) if (item(i)) return 'outside';
+	return null;
+}
+
+/**
  * The H1 texts of a template in order, without duplicates. H1s in code blocks or frontmatter,
  * and H1s with a template variable such as `# {{date}}`, are not kinds.
  */

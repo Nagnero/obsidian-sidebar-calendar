@@ -1,4 +1,4 @@
-import { ItemView, Keymap, Menu, moment, Platform, setIcon, WorkspaceLeaf } from 'obsidian';
+import { ItemView, Keymap, Menu, moment, Platform, setIcon, TFile, WorkspaceLeaf } from 'obsidian';
 import { VIEW_TYPE_SIDEBAR_CALENDAR } from '../constants';
 import { DayKey, makeDayKey, todayKey } from '../date/dayKey';
 import {
@@ -25,8 +25,10 @@ import { DAY_LIST_STRINGS, dailyNotesWarnings, lacksHeadings, SETTINGS_STRINGS, 
 import { barTextColor, isTransparent, kindColorCss, Rgb } from '../kindColor';
 import { canOpenSettingsTab, showSettingsTab } from '../settingsNav';
 import { sortEntries } from '../data/sortEntries';
-import { overdueEntries, visibleEvents } from '../data/visibleEvents';
+import { overdueEntries, sameTodo, visibleEvents } from '../data/visibleEvents';
+import type { UnreadItems } from '../data/parseSchedule';
 import type SidebarCalendarPlugin from '../main';
+import type { EntryRef } from '../main';
 import type { SidebarCalendarSettings } from '../settingsData';
 import type { CalendarEvent } from '../types';
 import { BarTitles } from './barTitles';
@@ -86,6 +88,11 @@ export class CalendarView extends ItemView {
 	private stale = false;
 	/** The user asked to see every overdue to-do, not only the most recent ones. */
 	private allOverdue = false;
+	/** The to-dos ticked in the Overdue group since `tickedOn` was selected: they stay listed until another day is. */
+	private ticked: EntryRef[] = [];
+	private tickedOn: DayKey | null = null;
+	/** The note of a selected day with nothing to show, and which of its items are not read, once known; see `checkUnread`. */
+	private unread: { file: TFile; items: UnreadItems | null } | null = null;
 	/** On a phone, whether the Undo rows past the newest are shown; see `DayListModel.foldDeleted`. */
 	private deletedOpen = false;
 	private wheelSteps = createWheelSteps();
@@ -366,8 +373,12 @@ export class CalendarView extends ItemView {
 		);
 		this.titles.prefill(this.weeksEl);
 
+		if (this.tickedOn !== this.selectedDay) {
+			this.ticked = [];
+			this.tickedOn = this.selectedDay;
+		}
 		const overdue = settings.showOverdue && this.selectedDay === today
-			? overdueEntries(events, today, this.allOverdue)
+			? overdueEntries(events, today, this.allOverdue, this.ticked)
 			: { shown: [], more: 0 };
 		// With a single row nothing is folded; the next time there are several they start folded again.
 		// Only the newest row shows, on every screen, so the day's own entries stay in sight; the rest are behind a button.
@@ -401,7 +412,7 @@ export class CalendarView extends ItemView {
 				onOpenNote: (evt) => this.openNote(evt),
 				onOpenEvent: openEvent,
 				onEventMenu: eventMenu,
-				onToggleTask: (event, done) => void this.plugin.setEntryTask(event, done),
+				onToggleTask: (event, done, late) => void (late ? this.tickOverdue(event, done) : this.plugin.setEntryTask(event, done)),
 				// The list is what a thumb scrolls on a phone, so picking a row up takes a longer hold.
 				onStartMove: (event, evt, onMenu) => this.drag.startMove(event, evt, onMenu, LIST_HOLD_MS),
 				onMoveToToday: (event) => void this.plugin.moveEntry(event, today, { view: this }),
@@ -426,7 +437,7 @@ export class CalendarView extends ItemView {
 				onShowAllOverdue: () => {
 					this.allOverdue = true;
 					// The focus goes on to the first row it brings.
-					const first = overdueEntries(events, today, true).shown[overdue.shown.length];
+					const first = overdueEntries(events, today, true, this.ticked).shown[overdue.shown.length];
 					if (first) this.nextFocus = [`entry:${first.id}`];
 					this.render();
 				},
@@ -442,6 +453,12 @@ export class CalendarView extends ItemView {
 				},
 			},
 		);
+
+		// Only for a day the calendar reads nothing on: done entries hidden by the filter are the person's choice.
+		const unreadable = this.plugin.cannotAdd() === null && eventsOnDay(events, this.selectedDay).length === 0 ? dailyNotes?.find(this.selectedDay) : null;
+		this.unread = unreadable ? { file: unreadable, items: this.unread?.file === unreadable ? this.unread.items : null } : null;
+		this.showUnread();
+		void this.checkUnread();
 
 		this.weeksEl.addEventListener('wheel', (evt) => this.onWeeksWheel(evt), { passive: false });
 		// Before the focus, which the arrow keys may have moved to a day it must scroll into sight.
@@ -518,6 +535,53 @@ export class CalendarView extends ItemView {
 	/** Whether the view is in sight with a day from `start` to `end` among the rows shown, where its bar or its day's mark is seen. */
 	showsAny(start: DayKey, end: DayKey): boolean {
 		return !this.isHidden() && windowWeeks({ ...this.window, rows: this.shownRows() }).flat().some((day) => start <= day && day <= end);
+	}
+
+	/**
+	 * Checks or unchecks a to-do of the Overdue group. Done, it stays there, struck through, until
+	 * another day is selected, so a slip can be taken back where it was made; a screen reader is told.
+	 */
+	async tickOverdue(entry: EntryRef, done: boolean): Promise<void> {
+		const before = sameTodo(this.ticked, entry);
+		this.ticked = this.ticked.filter((other) => other !== before);
+		if (done) this.ticked.push(entry);
+		let written = false;
+		await this.plugin.setEntryTask(entry, done, () => {
+			written = true;
+			const m = this.plugin.messages();
+			this.plugin.speaker.say(done ? m.tickedOverdue(entry.title) : m.untickedOverdue(entry.title));
+		});
+		if (!written) this.ticked = this.ticked.filter((other) => other !== entry);
+	}
+
+	/** The note `path` changed, perhaps without any entry changing, which draws nothing again. */
+	recheckUnread(path: string): void {
+		if (this.unread?.file.path === path) void this.checkUnread();
+	}
+
+	/** Reads which items of the empty day's note are not read, and says so under the hint. */
+	private async checkUnread(): Promise<void> {
+		const { unread } = this;
+		if (!unread) return;
+		const items = await this.plugin.unreadIn(unread.file);
+		// Another day, or a later draw of this one, has its own check.
+		if (this.unread !== unread || unread.items === items) return;
+		unread.items = items;
+		this.showUnread();
+	}
+
+	/** Puts the line about the items not read under the empty day's hint, or takes it away. */
+	private showUnread(): void {
+		this.contentEl.querySelector('.sidebar-calendar__day-list-unread')?.remove();
+		const items = this.unread?.items ?? null;
+		const hint = this.contentEl.querySelector<HTMLElement>('.sidebar-calendar__day-list-empty');
+		if (items === null || !hint) return;
+		const { settingsLanguage, plainItems } = this.plugin.settings;
+		const words = DAY_LIST_STRINGS[settingsLanguage];
+		const text = items === 'plain'
+			? words.unreadPlain(SETTINGS_STRINGS[settingsLanguage].plainItems)
+			: words.unreadOutside(`# ${this.plugin.activeKinds()[0]?.name ?? ''}`, !plainItems);
+		hint.createDiv({ cls: 'sidebar-calendar__day-list-unread', text });
 	}
 
 	/** Makes `day` the one the list is about. */
