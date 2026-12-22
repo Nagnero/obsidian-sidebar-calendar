@@ -306,9 +306,9 @@ export default class SidebarCalendarPlugin extends Plugin {
 		this.addCommand({
 			id: 'open-view',
 			name: t.commandOpen,
-			callback: () => {
-				void this.activateView();
-			},
+			// Asked for by a person, so the focus goes along: it is the keyboard's way back from a note. The
+			// ribbon only shows the calendar: it is pressed with the pointer, often to look while writing on.
+			callback: () => void this.withView((view) => view.focusSelected()),
 		});
 		this.removeCommand('reload-events');
 		this.addCommand({
@@ -386,6 +386,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 		for (const view of this.calendarViews()) view.applyLanguage();
 	}
 
+	/** Shows the calendar, opening it first if it is closed. The focus is left to the caller; see `CalendarView.focusSelected`. */
 	async activateView(reveal = true): Promise<void> {
 		const { workspace } = this.app;
 		let leaf: WorkspaceLeaf | null =
@@ -393,7 +394,8 @@ export default class SidebarCalendarPlugin extends Plugin {
 		if (!leaf) {
 			leaf = workspace.getRightLeaf(false);
 			if (!leaf) return;
-			await leaf.setViewState({ type: VIEW_TYPE_SIDEBAR_CALENDAR, active: true });
+			// Not active, which would take the focus from the note and give it to nothing.
+			await leaf.setViewState({ type: VIEW_TYPE_SIDEBAR_CALENDAR, active: false });
 		}
 		if (reveal) await workspace.revealLeaf(leaf);
 	}

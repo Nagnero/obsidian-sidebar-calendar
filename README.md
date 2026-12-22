@@ -67,7 +67,7 @@ The calendar uses the folder and date format you have set for Daily notes, but i
 | <pre>## Work<br>- Dentist 3pm<br>- [ ] Send invoice</pre> | <pre># Work<br>- [ ] 3pm Dentist<br>- [ ] Send invoice</pre> |
 
 1. Add `# Work`, or any headings you like, to your template. New notes then work.
-2. In the old notes you want on the calendar, change the headings to match. The rest can stay as they are; the plugin does not rewrite them.
+2. In the old notes you want on the calendar, change the headings to match. The rest can stay as they are; the plugin does not rewrite them. A `#` heading takes everything below it, `##` sections included, up to the next `#` heading. If other sections follow, make their headings `#` too, or move the calendar's section to the end of the note. Otherwise their tasks show as entries. The same goes for your template.
 3. If you write plain bullets, turn on **Show items without a checkbox** in the plugin's settings instead of adding checkboxes.
 
 When a day's note has items that are not read, the list under the calendar often says why.
@@ -77,7 +77,7 @@ When a day's note has items that are not read, the list under the calendar often
 - **Add:** double-click a day, or drag across several.
 - **Move:** drag a bar, or a row in the list, to another day.
 - **Change dates:** drag either end of a bar.
-- **Check off:** click the box next to an entry in the list. Unfinished to-dos of earlier days show under **Overdue** on today.
+- **Check off:** click the box next to an entry in the list. To-dos left unfinished after their last day show under **Overdue** on today.
 - **Everything else:** right-click an entry to edit its title, copy it, change its category, turn it into a to-do or delete it.
 - **Undo:** after a move or a delete, press **Undo** in the list. Undo other changes with Ctrl+Z in the note, if it is open for editing.
 - **Open a day's note:** click the day, then **Open note**. A click alone only selects the day.
@@ -87,7 +87,7 @@ Closed the calendar? Click **Open sidebar calendar** in the left ribbon.
 ## Learn more
 
 - [Writing entries](docs/writing-entries.md): the note format in full
-- [Using the calendar](docs/using-the-calendar.md): every action, and how the calendar fits its pane
+- [Using the calendar](docs/using-the-calendar.md): every action, what the marks under a date mean, and how the calendar fits its pane
 - [Undo](docs/undo.md): what can be undone, and when
 - [Keyboard and screen readers](docs/keyboard.md)
 - [Phones and tablets](docs/mobile.md)

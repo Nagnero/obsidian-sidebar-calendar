@@ -16,7 +16,7 @@ The calendar works without a pointer. **Tab** stops at the header's buttons (`â€
 - `q-notices` Escape with the focus in the calendar, or **Close notices** from anywhere, closes every lasting notice, says `Closed the notice.` or `Closed N notices.`, and leaves the focus where it was; an Escape that closes a menu or dialog or cancels a drag leaves them. At most 3 are up; a fourth hides the oldest.
 - `q-forced` with forced colors emulated (`Emulation.setEmulatedMedia`), open boxes are empty and done ones checked, and the selected day, today, focus, pressed buttons, swatches and note dots are visible, in both bar styles; the plugin's notices have a border.
 - `q-more` Enter on **Show N more** lists the rest and moves the focus to the first row it brings.
-- `q-commands` **Go to today** (reveals a collapsed sidebar and focuses today's day), **Show previous month or week**, **Show next month or week**, **Add entry to today**, **Add entry to the selected day**, **Open the selected day's note**, **Close notices** (in the palette only while a lasting notice is up), named in the language setting.
+- `q-commands` **Open calendar** (opens or reveals the calendar, in the sidebar or its own window, and focuses the selected day; the ribbon button, startup and enabling leave the focus alone), **Go to today** (reveals a collapsed sidebar and focuses today's day), **Show previous month or week**, **Show next month or week**, **Add entry to today**, **Add entry to the selected day**, **Open the selected day's note**, **Close notices** (in the palette only while a lasting notice is up), named in the language setting.
 
 ## Recipe
 

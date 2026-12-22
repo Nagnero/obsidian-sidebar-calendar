@@ -522,6 +522,14 @@ export class CalendarView extends ItemView {
 		this.sayShown();
 	}
 
+	/** Gives the selected day the keyboard focus, in a window of its own too, showing its week if other weeks are shown. */
+	focusSelected(): void {
+		this.window = windowShowing(this.window, this.shownRows(), this.selectedDay, this.byWeek(), this.plugin.settings.weekStart);
+		this.render();
+		this.contentEl.win.focus();
+		this.tabStop()?.focus();
+	}
+
 	/**
 	 * Shows the month, or the week, before (-1) or after (1), as the header's arrows do. A view of a
 	 * few weeks steps a week, or the weeks between a month's first rows would be out of reach.
