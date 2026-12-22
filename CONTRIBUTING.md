@@ -66,6 +66,18 @@ node $V stop
 2. Start Obsidian with `--user-data-dir=<that folder>` and `--remote-debugging-port=<port>`. Without your own `--user-data-dir`, it uses your real vaults.
 3. Follow a feature's recipe by hand, or connect Playwright to the port with `chromium.connectOverCDP`.
 
+## Retake the pictures
+
+When the interface changes, retake the pictures in `docs/images/`. This script makes all 20, in English and Korean, from made-up notes:
+
+```bash
+npm i --no-save playwright-core
+node .claude/skills/verify-sidebar-calendar/scripts/readme-shots.cjs            # makes them in .verify-artifacts/readme-shots and compares
+node .claude/skills/verify-sidebar-calendar/scripts/readme-shots.cjs --update   # also replaces the ones in docs/images
+```
+
+It has been run only on Windows 11 with Obsidian 1.15.1. Elsewhere, set `OBSIDIAN_BIN` to the Obsidian executable; fonts and date formats will look a little different. If your installed Obsidian is older inside than the version it shows, set `OBSIDIAN_ASAR` as the top of the script explains.
+
 ## Add a language
 
 All text is in `src/i18n.ts`. For a new language:

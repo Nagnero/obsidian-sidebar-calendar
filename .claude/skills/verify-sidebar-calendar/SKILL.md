@@ -98,6 +98,18 @@ node $V stop
 
 Kills only the process group this run started (from its PID file, never by name), waits for it to exit, and deletes this run's vault and config. Artifacts stay in `.verify-artifacts/<run>/`. Run it after every attempt, failed ones included. The Obsidian download stays cached in `~/.cache/verify-sidebar-calendar/`.
 
+## README pictures
+
+`scripts/readme-shots.cjs` makes the 20 pictures in `docs/images`, 10 in English and 10 in Korean, from its own throwaway vaults of made-up notes. It does not use `verify.cjs` or its fixtures.
+
+```bash
+npm i --no-save playwright-core
+node .claude/skills/verify-sidebar-calendar/scripts/readme-shots.cjs            # makes and compares them; docs/images stays as it is
+node .claude/skills/verify-sidebar-calendar/scripts/readme-shots.cjs --update   # also replaces the ones in docs/images
+```
+
+It has been run only on Windows 11 (Korean system) with Obsidian 1.15.1, never on Linux or macOS. Set `OBSIDIAN_BIN` there. The top of the script lists the settings it takes.
+
 ## Maintenance
 
 When a feature or handle changes, update the matching file under [features/](features/README.md). Use `/maintain-verification-skill` to bring this map back in line with the app.
