@@ -72,6 +72,8 @@ export class CalendarView extends ItemView {
 	 * there: a `data-focus` key, or a kind of them such as `entry:` for the first one; see `restoreFocus`.
 	 */
 	private nextFocus: string[] = [];
+	/** The row an edit just gave another key, for a menu or dialog that closes after it; see `focusMoved`. */
+	private movedRow: { from: string; to: string } | null = null;
 	/** Bar text colors by bar color, for the theme shown now; see `barText`. */
 	private barTexts = new Map<string, string>();
 	private canvas: CanvasRenderingContext2D | null = null;
@@ -188,7 +190,7 @@ export class CalendarView extends ItemView {
 			this.render();
 		}));
 		// A font the theme names finished loading after the titles were measured in a fallback.
-		const fonts = this.contentEl.doc.fonts;
+		let { fonts } = this.contentEl.doc;
 		const refit = () => {
 			this.titles.forget();
 			this.fitTitles();
@@ -204,6 +206,16 @@ export class CalendarView extends ItemView {
 				this.plugin.rowReleased();
 			}, 0);
 		});
+		// Moved to another window, or back: what was taken from the old one is taken from this one.
+		this.register(this.contentEl.onWindowMigrated(() => {
+			this.drag.cancel();
+			this.canvas = null;
+			this.titles.forget();
+			fonts.removeEventListener('loadingdone', refit);
+			({ fonts } = this.contentEl.doc);
+			fonts.addEventListener('loadingdone', refit);
+			this.render();
+		}));
 		// Escape closes the notices that stay. By the view's scope, not a listener: an open menu or dialog
 		// has its own and comes first. False keeps the app from taking the key too, and moving the focus.
 		this.scope = new Scope(this.app.scope);
@@ -233,7 +245,8 @@ export class CalendarView extends ItemView {
 				if (chose()) return;
 				if (active && active !== doc.body && (clickedAway || this.contentEl.contains(active))) return;
 				if (doc.querySelector('.modal-container')) return;
-				this.contentEl.querySelector<HTMLElement>(`[data-focus="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+				const now = this.movedRow?.from === key ? this.movedRow.to : key;
+				this.contentEl.querySelector<HTMLElement>(`[data-focus="${CSS.escape(now)}"]`)?.focus({ preventScroll: true });
 			}, 0);
 		});
 	}
@@ -569,7 +582,7 @@ export class CalendarView extends ItemView {
 		await this.plugin.setEntryTask(entry, done, () => {
 			written = true;
 			const m = this.plugin.messages();
-			this.plugin.speaker.say(done ? m.tickedOverdue(entry.title) : m.untickedOverdue(entry.title));
+			this.plugin.speaker.say(done ? m.tickedOverdue(entry.title) : m.untickedOverdue(entry.title), `tick:${entry.path}:${entry.line}`);
 		});
 		if (!written) this.ticked = this.ticked.filter((other) => other !== entry);
 	}
@@ -626,11 +639,11 @@ export class CalendarView extends ItemView {
 	 * What has the keyboard focus in the view, as its `data-focus` key and its place among the
 	 * controls of its kind, so a render can give it back.
 	 */
-	private focused(): { key: string; index: number } | null {
+	private focused(): { key: string; index: number; title: string | null } | null {
 		const el = this.contentEl.ownerDocument.activeElement;
 		if (!el?.instanceOf(HTMLElement) || !this.contentEl.contains(el) || el.dataset.focus === undefined) return null;
 		const key = el.dataset.focus;
-		return { key, index: this.focusables(focusKind(key)).indexOf(el) };
+		return { key, index: this.focusables(focusKind(key)).indexOf(el), title: rowTitle(el) };
 	}
 
 	private focusables(kind: string): HTMLElement[] {
@@ -654,7 +667,7 @@ export class CalendarView extends ItemView {
 	 * row that left the list, the row now in its place. The days have one stop, which the arrow keys
 	 * moved to the day they went to; only then is it scrolled into sight.
 	 */
-	private restoreFocus(focus: { key: string; index: number } | null): void {
+	private restoreFocus(focus: { key: string; index: number; title: string | null } | null): void {
 		const reveal = this.revealFocus;
 		const next = this.nextFocus;
 		this.revealFocus = false;
@@ -662,8 +675,29 @@ export class CalendarView extends ItemView {
 		if (!focus) return;
 		const asked = next.map((key) => this.focusable(key)).find((el) => el !== null);
 		const same = this.focusables(focusKind(focus.key));
-		const el = asked ?? this.focusable(focus.key) ?? same[Math.min(focus.index, same.length - 1)] ?? this.tabStop();
+		const el = asked ?? this.sameRow(focus) ?? this.focusable(focus.key) ?? same[Math.min(focus.index, same.length - 1)] ?? this.tabStop();
 		el?.focus({ preventScroll: !reveal });
+	}
+
+	/**
+	 * The row of the entry that had the focus, when a line put in above it gave its key to another: the
+	 * one row of its note with its title. Null when its key still names it, or that is not certain.
+	 */
+	private sameRow({ key, title }: { key: string; title: string | null }): HTMLElement | null {
+		const at = this.focusable(key);
+		if (title === null || (at && rowTitle(at) === title)) return null;
+		const note = key.slice(0, key.lastIndexOf(':') + 1);
+		const rows = this.focusables(note).filter((el) => rowTitle(el) === title);
+		return rows.length === 1 ? (rows[0] ?? null) : null;
+	}
+
+	/**
+	 * An edit gave the entry on the row `from` the id `to`: the focus goes along when it is on a row
+	 * now, or comes back to that one when the menu or dialog the edit was made from has closed.
+	 */
+	focusMoved(from: string, to: string): void {
+		this.movedRow = { from: `entry:${from}`, to: `entry:${to}` };
+		if (this.focused()?.key.startsWith('entry:')) this.nextFocus = [`entry:${to}`];
 	}
 
 	/** The control `key` names, or for a kind such as `entry:` the first of them; for a day the grid's one stop. */
@@ -945,6 +979,11 @@ export class CalendarView extends ItemView {
 function fixedRows(settings: SidebarCalendarSettings): number | null {
 	const weeks = Platform.isPhone ? settings.phoneWeeksShown : settings.weeksShown;
 	return weeks === 'month' ? null : weeks;
+}
+
+/** The title an entry's row shows; null for any other control. */
+function rowTitle(el: HTMLElement): string | null {
+	return el.querySelector('.sidebar-calendar__event-title')?.textContent ?? null;
 }
 
 /** The kind of control a `data-focus` key names: `day:`, `entry:`, `nav:` and so on. */

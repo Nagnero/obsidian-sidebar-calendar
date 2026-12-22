@@ -52,7 +52,8 @@ export function renderKindColorControl(
 	};
 
 	let popover: HTMLElement | null = null;
-	const doc = wrap.ownerDocument;
+	/** The settings' own window on newer versions of Obsidian, which the row is moved into once drawn. */
+	let doc = wrap.ownerDocument;
 	// Obsidian takes Escape for the dialog the settings are in before a listener here hears of it.
 	const keys = new Scope();
 	keys.register([], 'Escape', () => {
@@ -88,6 +89,7 @@ export function renderKindColorControl(
 			});
 		}
 		swatch.setAttr('aria-expanded', 'true');
+		doc = wrap.ownerDocument;
 		doc.addEventListener('pointerdown', onOutside, true);
 		app.keymap.pushScope(keys);
 		popover.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();

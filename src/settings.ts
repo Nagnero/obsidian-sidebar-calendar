@@ -385,6 +385,8 @@ function reportState(toggle: ToggleComponent): void {
 		const on = toggle.getValue();
 		if (input) input.checked = on;
 		if (input && input.tabIndex >= 0) return;
+		// Else it would be read as a second control of the same name.
+		input?.setAttr('aria-hidden', 'true');
 		box.setAttr('role', 'switch');
 		box.setAttr('aria-checked', String(on));
 	};

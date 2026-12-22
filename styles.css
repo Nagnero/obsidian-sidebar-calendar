@@ -1216,6 +1216,12 @@ body.sidebar-calendar-is-moving:not(#_) * {
    borders and outlines in the system's colors instead. A category keeps its own color where it is
    what is shown, in its swatches. */
 @media (forced-colors: active) {
+	/* Obsidian sets its notices apart by color and shadow alone, and neither is drawn here. */
+	.sidebar-calendar-notice {
+		border: 2px solid CanvasText;
+		background-color: Canvas;
+	}
+
 	.sidebar-calendar__day.is-selected {
 		border: 2px solid Highlight;
 	}

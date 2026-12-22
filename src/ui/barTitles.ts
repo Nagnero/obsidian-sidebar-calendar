@@ -72,6 +72,8 @@ export class BarTitles {
 
 	/** Measures again from scratch: a font has finished loading, so text of the same font name may be wider. */
 	forget(): void {
+		// The canvas is of the window the view was in, whose fonts it measures.
+		this.ctx = undefined;
 		this.font = '';
 		this.widths.clear();
 		this.pieces.clear();

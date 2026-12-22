@@ -166,6 +166,7 @@ When today is selected, **Overdue** lists unchecked to-dos from earlier days, th
 - In the calendar, the arrow keys move the selection a day or a week, **Home** and **End** to the ends of the week, and **Page Up** and **Page Down** a month; the list below follows, and so does the calendar into other weeks and months.
 - **Enter** opens the selected day's note (or creates it, as **Create note** does), and **Shift+Enter** adds an entry to it.
 - In the list, **↑** and **↓** move between rows. **Enter** opens the entry, **Space** checks or unchecks it, and the menu key or **Shift+F10** opens its menu.
+- After an edit from a row's menu the focus stays on that entry, wherever in the list it now is.
 - After **Undo** the focus goes to the entry that is back, when the selected day lists it. After a dismiss it goes to the next Undo row, or the first entry.
 - In a dialog, **Tab** stays inside it, and keys never reach the calendar behind. In the add dialog the categories are one **Tab** stop and the types another; the arrow keys choose within each.
 - Commands: **Go to today** (which also moves the keyboard into the calendar), **Show previous month or week**, **Show next month or week**, **Add entry to today**, **Add entry to the selected day**, **Open the selected day's note** and **Close notices**. Give them hotkeys in Settings → Hotkeys.

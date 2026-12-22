@@ -109,3 +109,56 @@ test('lasting notices are closed together, at most three stay, and one clicked a
 	assert.equal(lastingCount(), 0);
 	if (hide) Object.defineProperty(ObsidianNotice.prototype, 'hide', hide);
 });
+
+/** Runs `act` with a speaker, letting the time in ms it returns or waits for pass, and gives what was heard. */
+function listenTo(act: (speaker: InstanceType<typeof Speaker>, wait: (ms: number) => void) => void): string[] {
+	mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+	const { heard, close } = openWindow();
+	const wait = (ms: number) => {
+		for (let i = 0; i < ms / 50; i++) mock.timers.tick(50);
+	};
+	const speaker = new Speaker(() => 'en');
+	act(speaker, wait);
+	wait(60000);
+	close();
+	mock.timers.reset();
+	return heard.map((text) => text.replace('en: ', ''));
+}
+
+test('of a to-do ticked and unticked quickly, only the first and the last state are read', () => {
+	const heard = listenTo((speaker, wait) => {
+		for (let i = 0; i < 6; i++) {
+			speaker.say(i % 2 === 0 ? 'done' : 'not done', 'tick:a');
+			wait(700);
+		}
+	});
+	assert.deepEqual(heard, ['done', 'not done']);
+});
+
+test('a state that waits is replaced, or dropped once it is over; those of other things stay', () => {
+	const heard = listenTo((speaker) => {
+		speaker.say('Copied.');
+		speaker.say('Deleted a', 'place:a');
+		speaker.say('Undo is off', 'undo:1');
+		speaker.say('Deleted b', 'place:b');
+		speaker.say('Restored a', 'place:a');
+		speaker.drop('undo:1');
+	});
+	assert.deepEqual(heard, ['Copied.', 'Deleted b', 'Restored a']);
+});
+
+test('a refusal is read before what only confirms, and loses none of it that was not read yet', () => {
+	const heard = listenTo((speaker, wait) => {
+		speaker.say('Moved a');
+		wait(500);
+		speaker.say('Moved b');
+		speaker.say('Could not move c', null, true);
+		speaker.say('Could not move d', null, true);
+		speaker.say('Could not move d', null, true);
+	});
+	assert.deepEqual(heard, ['Moved a', 'Could not move c', 'Could not move d', 'Moved b']);
+	assert.deepEqual(listenTo((speaker) => {
+		speaker.say('Moved a');
+		speaker.say('Could not move c', null, true);
+	}), ['Could not move c', 'Moved a']);
+});

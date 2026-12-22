@@ -13,6 +13,8 @@ An event or a to-do moves to another day by dragging its bar, or its row in the 
 - **Waiting.** `First undo "<title>".` names the newest record that has to go first. The command `sidebar-calendar:undo-delete` undoes the newest record that can be, with a row or without; for one without, a notice says `Moved "<title>" back to <day>.`
 - After Undo the focus goes to the entry's row if the selected day lists it. A move from a note's own menu also has **Undo** in its notice for 20 s. A note made for the move stays.
 
+**Another window.** Every drag (a bar, a row, a bar's end, a range of days, by mouse or by a held finger) works in a window the calendar was moved to with **Move current tab to new window**, in one it was opened in, and after it is moved back. A drag under way when the view changes windows is cancelled.
+
 ## Sub-features
 
 - `p-undo` undoes a move from its row, with both notes open, one, none, or in reading view; after Ctrl+Z in either note; after a second move, a delete or a typed line in one of them.

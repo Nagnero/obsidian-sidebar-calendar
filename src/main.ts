@@ -38,6 +38,9 @@ export interface EditOrigin {
 	stays?: boolean;
 }
 
+/** What a read-out is about that says where the entry `title` of the note `path` is: deleted, moved there, or back. */
+const placeTopic = (path: string, title: string) => `place:${path}:${title}`;
+
 export default class SidebarCalendarPlugin extends Plugin {
 	/** The deletions and moves that can be undone, each shown in the calendars' day lists with its own Undo; see `DeletionLog`. */
 	readonly deletions = new DeletionLog();
@@ -87,7 +90,11 @@ export default class SidebarCalendarPlugin extends Plugin {
 
 	async onload() {
 		// Before the settings are read, which may have something to say themselves.
-		setNoticeVoice({ lang: () => this.lang(), say: (text) => this.speaker.say(text) });
+		setNoticeVoice({ lang: () => this.lang(), say: (text, topic, urgent) => {
+			// One that comes up now was not among those closed.
+			if (urgent) this.speaker.drop('closed');
+			this.speaker.say(text, topic, urgent);
+		} });
 		this.speaker.prepare();
 		this.register(() => {
 			setNoticeVoice(null);
@@ -310,7 +317,9 @@ export default class SidebarCalendarPlugin extends Plugin {
 				await this.refresh();
 				this.eventStore.logToConsole();
 				const read = this.dailyNotes.isAvailable() && this.activeKinds().length > 0;
-				new (read ? Notice : LastingNotice)(`Sidebar Calendar: ${this.eventStore.summary(this.messages())}`);
+				const said = `Sidebar Calendar: ${this.eventStore.summary(this.messages())}`;
+				if (read) new Notice(said, undefined, said, 'reload');
+				else new LastingNotice(said, 'reload');
 			},
 		});
 		this.removeCommand('undo-delete');
@@ -357,7 +366,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 		const count = lastingCount();
 		if (count === 0) return false;
 		closeLasting();
-		this.speaker.say(this.messages().noticesClosed(count));
+		this.speaker.say(this.messages().noticesClosed(count), 'closed');
 		return true;
 	}
 
@@ -700,8 +709,10 @@ export default class SidebarCalendarPlugin extends Plugin {
 				new LastingNotice(m.changedBeforeMove(entry.title));
 				return;
 			}
+			await this.focusFollows(entry, entry.path, kind, entry.onCalendar);
 			this.follow(from, entry.start, entry.end);
-			if (!this.confirmedOnScreen(from, entry.start, entry.end)) new Notice(m.kindChanged(entry.title, kind));
+			this.refreshViews();
+			if (!this.confirmedOnScreen(from, entry.start, entry.end)) this.confirm(m.kindChanged(entry.title, kind), `kind:${entry.path}:${entry.title}`);
 		});
 	}
 
@@ -721,8 +732,10 @@ export default class SidebarCalendarPlugin extends Plugin {
 				new LastingNotice(m.changedBeforeConvert(entry.title));
 				return;
 			}
+			await this.focusFollows(entry, entry.path, entry.kind, !toDo);
 			this.follow(from, entry.start, entry.end);
-			if (!this.confirmedOnScreen(from, entry.start, entry.end)) new Notice(toDo ? m.madeTodo(entry.title) : m.madeEvent(entry.title));
+			this.refreshViews();
+			if (!this.confirmedOnScreen(from, entry.start, entry.end)) this.confirm(toDo ? m.madeTodo(entry.title) : m.madeEvent(entry.title), `type:${entry.path}:${entry.title}`);
 		});
 	}
 
@@ -756,8 +769,9 @@ export default class SidebarCalendarPlugin extends Plugin {
 			if (dropped) this.offerDropped(dropped);
 			const words = DAY_LIST_STRINGS[this.settings.settingsLanguage];
 			const said = this.undoRowLabel(entry.title, entry.start, null);
-			if (from) this.speaker.say(said);
-			else this.noticeWithUndo(said, words.undoLabel(entry.title), record.id);
+			const topic = placeTopic(entry.path, entry.title);
+			if (from) this.speaker.say(said, topic);
+			else this.noticeWithUndo(said, words.undoLabel(entry.title), record.id, topic);
 		}));
 	}
 
@@ -765,7 +779,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 	 * Says `said` in a notice with the Undo of the record `id`, for a change made from a note's own menu.
 	 * It stays long enough to be found, and the command and the day list's row stay after it goes.
 	 */
-	private noticeWithUndo(said: string, label: string, id: number): void {
+	private noticeWithUndo(said: string, label: string, id: number, topic: string): void {
 		const note = new Notice(
 			createFragment((frag) => {
 				frag.createSpan({ text: said });
@@ -777,6 +791,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 			}),
 			20000,
 			said,
+			topic,
 		);
 	}
 
@@ -825,10 +840,13 @@ export default class SidebarCalendarPlugin extends Plugin {
 					const day = formatRange(record.day, record.day, this.dateLocale());
 					const said = record.target ? m.movedBack(record.title, day) : m.restored(record.title, day);
 					// A notice is read out by itself.
-					if (unseen) new Notice(said);
-					else this.speaker.say(said);
+					const topic = placeTopic(record.path, record.title);
+					this.forgetUndone(record);
+					if (unseen) this.confirm(said, topic);
+					else this.speaker.say(said, topic);
 				} else if (state === 'back') {
-					new Notice(record.target ? m.moveAlreadyBack(record.title) : m.alreadyBack(record.title));
+					this.forgetUndone(record);
+					this.confirm(record.target ? m.moveAlreadyBack(record.title) : m.alreadyBack(record.title), placeTopic(record.path, record.title));
 				} else {
 					new LastingNotice(record.target ? m.cannotUndoMove(record.title) : m.cannotUndo(record.title));
 					return;
@@ -897,7 +915,8 @@ export default class SidebarCalendarPlugin extends Plugin {
 		const words = this.messages();
 		for (const record of this.deletions.backRows(this.undoing)) {
 			this.deletions.close(record.id);
-			if (!own && this.shownStates.has(record.id)) new Notice(record.target ? words.moveAlreadyBack(record.title) : words.alreadyBack(record.title));
+			this.forgetUndone(record);
+			if (!own && this.shownStates.has(record.id)) this.confirm(record.target ? words.moveAlreadyBack(record.title) : words.alreadyBack(record.title), placeTopic(record.path, record.title));
 		}
 		const { off, on } = this.deletions.moves(this.shownStates, this.undoing);
 		const states = this.deletions.states();
@@ -908,6 +927,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 		for (const [id, notice] of this.troubleNotices) {
 			if (this.undoing.has(id) || (this.deletions.trouble(id) !== null && this.deletions.list().some((record) => record.id === id))) continue;
 			notice.hide();
+			this.speaker.drop(`undo:${id}`);
 			this.troubleNotices.delete(id);
 		}
 		for (const { id, title } of this.deletions.list()) {
@@ -925,10 +945,10 @@ export default class SidebarCalendarPlugin extends Plugin {
 			told.add(id);
 			const said = now === 'both' ? (undoable ? words.nowInBoth(title) : words.nowInBothOff(title)) : undoable ? words.nowInNeither(title) : words.nowInNeitherOff(title);
 			this.troubleNotices.get(id)?.hide();
-			this.troubleNotices.set(id, new LastingNotice(said));
+			this.troubleNotices.set(id, new LastingNotice(said, `undo:${id}`));
 		}
-		for (const record of off) if (!told.has(record.id)) this.announce(words.undoOff(record.title));
-		for (const record of on) if (!told.has(record.id)) this.announce(words.undoOn(record.title));
+		for (const record of off) if (!told.has(record.id)) this.announce(words.undoOff(record.title), `undo:${record.id}`);
+		for (const record of on) if (!told.has(record.id)) this.announce(words.undoOn(record.title), `undo:${record.id}`);
 		this.shownStates = new Map(this.deletions.list().map(({ id }) => [id, states.get(id) ?? 'changed']));
 		this.shownTrouble = trouble;
 		this.refreshViews();
@@ -978,8 +998,38 @@ export default class SidebarCalendarPlugin extends Plugin {
 	}
 
 	/** Has a screen reader told `text` about the rows, when a calendar has them. */
-	private announce(text: string): void {
-		if (this.calendarViews().length > 0) this.speaker.say(text);
+	private announce(text: string, topic: string): void {
+		if (this.calendarViews().length > 0) this.speaker.say(text, topic);
+	}
+
+	/** A notice that only confirms; a later one of the same `topic` is read out in its place. */
+	private confirm(text: string, topic: string): void {
+		new Notice(text, undefined, text, topic);
+	}
+
+	/** What waits to be read of a deletion or move that is over: where its entry went, and whether it could be undone. */
+	private forgetUndone(record: DeletionRecord): void {
+		this.speaker.drop(`undo:${record.id}`);
+		if (record.target) this.speaker.drop(placeTopic(record.target.path, record.title));
+	}
+
+	/**
+	 * After an edit gave `entry` another line, or another note `path`, the focus goes along with it to
+	 * its row there: rows are told apart by their line, which now is another entry's. The entry is the
+	 * last one that fits, since it is put after the others of its kind.
+	 */
+	private async focusFollows(entry: EntryRef, path: string, kind: string, onCalendar: boolean): Promise<void> {
+		// Read now, so its row is there when the lists are drawn next, which the caller sees to: the change is no news to the store after.
+		for (const note of new Set([entry.path, path])) {
+			const day = this.dailyNotes.dayAt(note);
+			// The edit is done by now; a note that cannot be read only leaves the focus where it falls.
+			const text = await noteText(this.app, note).catch(() => null);
+			if (day !== null && text !== null) this.eventStore.updateNote(note, day, text);
+		}
+		const line = Math.max(...this.eventStore.getEvents()
+			.filter((e) => e.path === path && e.title === entry.title && e.kind === kind && e.onCalendar === onCalendar)
+			.map((e) => e.line));
+		if (line >= 0) for (const view of this.calendarViews()) view.focusMoved(`${entry.path}:${entry.line}`, `${path}:${line}`);
 	}
 
 	/**
@@ -1190,20 +1240,26 @@ export default class SidebarCalendarPlugin extends Plugin {
 			});
 			// Typed into it, or synced, while the other note was written.
 			await this.deletionNoteChanged(targetPath).catch((err: unknown) => console.error(err));
+			// Shown where it went before the rows are drawn, so the focus is not first put on another entry.
+			if (!failed) {
+				await this.focusFollows(entry, targetPath, entry.kind, entry.onCalendar);
+				this.follow(from, to, until);
+			}
 			this.reconcileDeletions(true);
 			if (dropped) this.offerDropped(dropped);
 			// In both notes, as its row and a notice now say; here comes why.
 			if (failed) throw failed.err;
-			this.follow(from, to, until);
+			const topic = placeTopic(targetPath, entry.title);
+			this.speaker.drop(placeTopic(entry.path, entry.title));
 			// A notice is read out by itself.
 			if (this.confirmedOnScreen(from, to, until)) {
-				this.announce(this.undoRowLabel(entry.title, entry.start, record.target));
+				this.announce(this.undoRowLabel(entry.title, entry.start, record.target), topic);
 				return;
 			}
 			const range = formatRange(to, until, this.dateLocale());
 			const said = end === undefined ? m.moved(entry.title, range) : m.datesChanged(entry.title, range);
-			if (from) new Notice(said);
-			else this.noticeWithUndo(said, DAY_LIST_STRINGS[this.settings.settingsLanguage].undoMoveLabel(entry.title), record.id);
+			if (from) this.confirm(said, topic);
+			else this.noticeWithUndo(said, DAY_LIST_STRINGS[this.settings.settingsLanguage].undoMoveLabel(entry.title), record.id, topic);
 		}));
 	}
 
@@ -1325,9 +1381,9 @@ export default class SidebarCalendarPlugin extends Plugin {
 	 */
 	private noticeMovedSetting(file: TAbstractFile, oldPath: string): void {
 		if (file instanceof TFolder && oldPath !== '' && oldPath === this.dailyNotes.folder()) {
-			new LastingNotice(this.messages().folderMoved(file.path));
+			new LastingNotice(this.messages().folderMoved(file.path), 'folder');
 		} else if (file instanceof TFile && this.template.status === 'ok' && oldPath === this.template.path) {
-			new LastingNotice(this.messages().templateMoved(file.path));
+			new LastingNotice(this.messages().templateMoved(file.path), 'template');
 		}
 	}
 
