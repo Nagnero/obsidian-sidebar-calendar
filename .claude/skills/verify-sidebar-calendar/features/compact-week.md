@@ -5,7 +5,7 @@ When the pane is too short for the whole month plus the start of the day list (9
 ## Sub-features
 
 - `o-switch` turns the one-week view on and off as the window height changes.
-- `o-wheel` moves one week per gesture and crosses month boundaries.
+- `o-wheel` moves one week per notch of a mouse wheel and crosses month boundaries. On a trackpad a flick moves a week or two whatever its force, fingers that keep moving go on (at most a week every 400 ms), and Ctrl with the wheel (a pinch) moves nothing (`createWheelSteps`).
 - `o-arrows` steps one week per arrow click in the one-week view.
 - `o-drop` keeps the drop day's week in view after a drag into the rows a drag opens.
 - `o-fixed` shows a set number of weeks that never folds, steps a week, and keeps the list reachable on a short pane.

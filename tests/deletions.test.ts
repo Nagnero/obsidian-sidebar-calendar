@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DELETIONS_MAX, DeletionLog, hashText, lineBreaks, undoText } from '../src/data/deletions';
+import { DELETIONS_MAX, DeletionLog, hashText, lineBreaks, restoredLine, undoText } from '../src/data/deletions';
 import { deleteEntry } from '../src/data/parseSchedule';
 import { DAY_LIST_STRINGS, MESSAGE_STRINGS } from '../src/i18n';
 
@@ -327,4 +327,19 @@ test('which rows lost or regained Undo since they were drawn, and none for a row
 	assert.deepEqual(back.off, []);
 	// A row being undone is not a move.
 	assert.deepEqual(v.log.moves(shown, new Set([newer.id])), { off: [], on: [] });
+});
+
+test('the line an entry is back on, for the focus: a first, a middle and a last entry, with either line break', () => {
+	for (const text of ['# 업무\n- [ ] A\n- [ ] B\n  - note\n- [ ] C\n', '# 업무\n- [ ] A\n- [ ] B\n- [ ] C', '# 업무\r\n- [ ] A\r\n- [ ] B\r\n- [ ] C']) {
+		const lines = text.split(/\r?\n/);
+		for (const title of ['A', 'B', 'C']) {
+			const line = lines.indexOf(`- [ ] ${title}`);
+			const out = deleteEntry(text, DAY, RULES, line);
+			assert.ok(out);
+			const { record } = new DeletionLog().add({ path: 'a.md', title, day: DAY, before: text, after: out.text, offset: out.offset, removed: out.removed });
+			const back = undoText(record, out.text);
+			assert.equal(back, text);
+			assert.equal(restoredLine(record, text), line, `${title} in ${JSON.stringify(text)}`);
+		}
+	}
 });

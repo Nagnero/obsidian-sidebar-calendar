@@ -77,6 +77,7 @@ export class Plugin {
 /** Only there to be extended or compared with; no test draws them. */
 export class ItemView {}
 export class Menu {}
+export class Scope {}
 export class Setting {}
 export class SuggestModal {}
 export class WorkspaceLeaf {}
@@ -133,6 +134,7 @@ export class FakeElement {
 	cls: string;
 	text: string;
 	type: string;
+	id = '';
 	value = '';
 	min = '';
 	max = '';
@@ -176,6 +178,9 @@ export class FakeElement {
 		this.text += text;
 	}
 	setCssProps(): void {}
+	addClass(cls: string): void {
+		this.cls = `${this.cls} ${cls}`.trim();
+	}
 	setAttr(name: string, value: string | number | boolean): void {
 		this.attrs[name] = String(value);
 	}

@@ -32,7 +32,7 @@ const en = {
 		before: 'Template ',
 		after: ' not found. Categories and colors are kept; set the template again in the Daily notes settings.',
 	},
-	templateNone: 'No template is set. Choose one in the Daily notes settings.',
+	templateNone: 'No template is set, so there are no categories to add entries to. Make a note with a top-level heading for each category, such as "# Work" and "# Personal", each on a line of its own, and choose it as the template in the Daily notes settings.',
 	templateOff: 'The core Daily notes plugin is off. Turn it on to use your daily notes.',
 	openTemplate: 'Open template',
 	openDailyNotesSettings: 'Daily notes settings',
@@ -101,7 +101,7 @@ const ko: SettingsStrings = {
 		before: '템플릿 ',
 		after: ' 파일을 찾을 수 없습니다. 분류는 그대로 남아 있으니 일일 노트 설정에서 템플릿을 다시 지정하세요.',
 	},
-	templateNone: '템플릿이 지정되지 않았습니다. 일일 노트 설정에서 템플릿을 고르세요.',
+	templateNone: '템플릿이 지정되지 않아 일정을 추가할 분류가 없습니다. "# 업무", "# 개인"처럼 분류마다 최상위 제목을 한 줄씩 적은 노트를 만들고, 일일 노트 설정에서 그 노트를 템플릿으로 고르세요.',
 	templateOff: "코어 플러그인 '일일 노트'가 꺼져 있습니다. 켜야 일일 노트를 쓸 수 있습니다.",
 	openTemplate: '템플릿 열기',
 	openDailyNotesSettings: '일일 노트 설정',
@@ -175,6 +175,8 @@ export interface WarningStrings {
 	notesOutside: (count: number, places: readonly string[], folder: string) => string;
 	templateMissing: (path: string) => string;
 	templateNone: string;
+	/** The template was read and has no top-level heading, so it gives no category. */
+	templateNoHeading: (path: string) => string;
 	localeFormat: (format: string) => string;
 	unrecognizedNotes: (count: number, folder: string, format: string, example: string) => string;
 	/** Daily notes whose file could not be read: the paths to name, and how many `more` there are. */
@@ -207,6 +209,8 @@ export const WARNING_STRINGS: Record<SettingsLanguage, WarningStrings> = {
 		templateMissing: (path) =>
 			`The template "${path}" was not found. The calendar keeps its last headings; fix it in Settings → Daily notes.`,
 		templateNone: en.templateNone,
+		templateNoHeading: (path) =>
+			`The template "${path}" has no top-level heading, so there are no categories to show or add entries under. Add one for each category, each on a line of its own, such as "# Work". Only headings with a single # count, not ## ones.`,
 		localeFormat: (format) =>
 			`The date format "${format}" uses month or weekday names, so notes named in another language are not shown. Use numbers only if you switch Obsidian's language.`,
 		unrecognizedNotes: (count, folder, format, example) =>
@@ -230,6 +234,8 @@ export const WARNING_STRINGS: Record<SettingsLanguage, WarningStrings> = {
 		templateMissing: (path) =>
 			`템플릿 "${path}" 파일을 찾을 수 없습니다. 마지막으로 읽은 제목을 그대로 씁니다. 설정 → 일일 노트에서 고치세요.`,
 		templateNone: ko.templateNone,
+		templateNoHeading: (path) =>
+			`템플릿 "${path}"에 최상위 제목이 없어 일정을 표시하거나 추가할 분류가 없습니다. "# 업무"처럼 분류마다 제목을 한 줄씩 추가하세요. #이 하나인 제목만 분류가 되고, ## 제목은 분류가 되지 않습니다.`,
 		localeFormat: (format) =>
 			`날짜 형식 "${format}"에 월이나 요일 이름이 들어 있어, 다른 언어로 만든 노트는 표시되지 않습니다. Obsidian 언어를 바꿔 가며 쓴다면 숫자로만 된 형식을 고르세요.`,
 		unrecognizedNotes: (count, folder, format, example) =>
@@ -290,7 +296,7 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 	en: {
 		events: 'Events',
 		todos: 'To-dos',
-		addHint: 'Double-click a day, or drag across days, to add an entry.',
+		addHint: 'Double-click a day, drag across days, or press Shift+Enter on a day to add an entry.',
 		addHintTouch: 'Touch and hold a day to add an entry.',
 		overdue: 'Overdue',
 		moveToToday: 'Move to today',
@@ -322,7 +328,7 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 	ko: {
 		events: '일정',
 		todos: '할 일',
-		addHint: '날짜를 두 번 클릭하거나 여러 날짜에 걸쳐 끌면 일정을 추가할 수 있습니다.',
+		addHint: '날짜를 두 번 클릭하거나, 여러 날짜에 걸쳐 끌거나, 날짜에서 Shift+Enter를 누르면 일정을 추가할 수 있습니다.',
 		addHintTouch: '날짜를 길게 누르면 일정을 추가할 수 있습니다.',
 		overdue: '지난 할 일',
 		moveToToday: '오늘로 옮기기',
@@ -388,6 +394,7 @@ export function dailyNotesWarnings(
 	if (show.template && template.status === 'missing') warnings.push(t.templateMissing(template.path));
 	// Every add fails until a template is set, and a new vault starts this way.
 	if (show.template && template.status === 'no-template') warnings.push(t.templateNone);
+	if (show.template && lacksHeadings(template)) warnings.push(t.templateNoHeading(template.path));
 	return warnings;
 }
 
@@ -399,6 +406,25 @@ export function unreadableWarning(paths: readonly string[], t: WarningStrings): 
 	if (paths.length === 0) return null;
 	const named = paths.slice(0, UNREADABLE_NAMED);
 	return t.unreadableNotes(named, paths.length - named.length);
+}
+
+/** Whether the template was read and has no top-level heading, as one written with `##` headings has none. */
+export function lacksHeadings(template: TemplateHeadings): template is Extract<TemplateHeadings, { path: string }> {
+	return template.status === 'ok' && template.h1s.length === 0;
+}
+
+/** Why there is no category to add an entry to, and what to do about it. */
+export function noKindsMessage(template: TemplateHeadings, m: MessageStrings): string {
+	switch (template.status) {
+		case 'off':
+			return m.coreOffAdd;
+		case 'no-template':
+			return m.noKindsNoTemplate;
+		case 'missing':
+			return m.noKindsTemplateMissing(template.path);
+		case 'ok':
+			return lacksHeadings(template) ? m.noKindsNoHeading : m.noKindsAllOff;
+	}
 }
 
 /** The header buttons' labels for one way of stepping through the calendar. */
@@ -644,6 +670,8 @@ export interface MessageStrings {
 	cannotUndo: (title: string) => string;
 	/** Undo of a deletion that has a newer one in the same note to be undone first. */
 	undoNewerFirst: (title: string) => string;
+	/** Spoken after an Undo that went through; `day` is the entry's first day. */
+	restored: (title: string, day: string) => string;
 	/** The note is exactly as it was before the delete (Ctrl+Z): the row leaves, nothing was written. */
 	alreadyBack: (title: string) => string;
 	/** Spoken when a row loses its Undo because the note changed, and when it gets it back. */
@@ -666,6 +694,8 @@ export interface MessageStrings {
 	templateMoved: (path: string) => string;
 	noKindsNoTemplate: string;
 	noKindsTemplateMissing: (path: string) => string;
+	/** The template has no top-level heading, so no category could be turned on either. */
+	noKindsNoHeading: string;
 	noKindsAllOff: string;
 	strayNote: (path: string, day: string, format: string) => string;
 	movedNote: (path: string, day: string, folder: string) => string;
@@ -714,6 +744,7 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		couldNotRestore: (title) => `Could not undo the deletion of "${title}"`,
 		cannotUndo: (title) => `"${title}" was not put back: the note changed since it was deleted (Ctrl+Z in the note counts), so nothing was written. Its row stays, with a button to copy the lines.`,
 		undoNewerFirst: (title) => `Undo the newer deletion in this note first, then "${title}".`,
+		restored: (title, day) => `Restored "${title}" (${day}).`,
 		alreadyBack: (title) => `"${title}" is already back in the note (as after Ctrl+Z). Nothing was written.`,
 		undoOff: (title) => `Undo for "${title}" is off: the note changed.`,
 		undoOn: (title) => `Undo for "${title}" is available again.`,
@@ -732,6 +763,7 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		templateMoved: (path) => `The daily notes template moved to "${path}". Update the template in Settings → Daily notes.`,
 		noKindsNoTemplate: 'Set a template in Settings → Daily notes. Its top-level headings (# …) are the categories you add entries to.',
 		noKindsTemplateMissing: (path) => `The daily notes template "${path}" was not found. Fix it in Settings → Daily notes.`,
+		noKindsNoHeading: 'There are no categories yet. Add a top-level heading, such as "# Work", to the daily note template.',
 		noKindsAllOff: 'Add a top-level heading (# …) to the daily note template, or turn a category on in the Sidebar Calendar settings.',
 		strayNote: (path, day, format) =>
 			`${path} seems to be the daily note of ${day}, but its name does not match the date format "${format}" in the language Obsidian uses now, so no second note was made. Rename it, or set the format back in Settings → Daily notes.`,
@@ -783,6 +815,7 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		couldNotRestore: (title) => `"${title}" 항목을 되돌리지 못했습니다`,
 		cannotUndo: (title) => `"${title}" 항목을 되돌리지 않았습니다. 지운 뒤에 노트가 바뀌었습니다(노트에서 Ctrl+Z를 한 경우도 포함). 아무것도 쓰지 않았고, 그 줄은 남아 있으며 줄을 복사할 수 있습니다.`,
 		undoNewerFirst: (title) => `이 노트에서 더 나중에 지운 항목을 먼저 되돌린 뒤 "${title}" 항목을 되돌리세요.`,
+		restored: (title, day) => `"${title}" 항목을 되돌렸습니다 (${day}).`,
 		alreadyBack: (title) => `"${title}" 항목은 이미 노트에 돌아와 있습니다(Ctrl+Z로 되돌린 경우 등). 아무것도 쓰지 않았습니다.`,
 		undoOff: (title) => `"${title}" 항목의 되돌리기가 꺼졌습니다. 노트가 바뀌었습니다.`,
 		undoOn: (title) => `"${title}" 항목을 다시 되돌릴 수 있습니다.`,
@@ -801,6 +834,7 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		templateMoved: (path) => `일일 노트 템플릿이 옮겨졌습니다(새 위치: "${path}"). 설정 → 일일 노트에서 템플릿을 바꾸세요.`,
 		noKindsNoTemplate: '설정 → 일일 노트에서 템플릿을 지정하세요. 템플릿의 최상위 제목(# …)이 일정을 추가할 분류가 됩니다.',
 		noKindsTemplateMissing: (path) => `일일 노트 템플릿 "${path}" 파일을 찾을 수 없습니다. 설정 → 일일 노트에서 고치세요.`,
+		noKindsNoHeading: '아직 분류가 없습니다. 일일 노트 템플릿에 "# 업무"처럼 최상위 제목을 추가하세요.',
 		noKindsAllOff: '일일 노트 템플릿에 최상위 제목(# …)을 추가하거나, Sidebar Calendar 설정에서 분류를 켜세요.',
 		strayNote: (path, day, format) =>
 			`${path} 노트는 ${day} 일일 노트로 보이지만, 이름이 지금 Obsidian 언어의 날짜 형식 "${format}"에 맞지 않아 노트를 새로 만들지 않았습니다. 노트 이름을 바꾸거나, 설정 → 일일 노트에서 형식을 되돌리세요.`,

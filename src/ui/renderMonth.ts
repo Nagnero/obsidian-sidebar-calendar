@@ -186,7 +186,7 @@ function renderWeek(
 		if (model.barStyle === 'title') barEl.createSpan({ cls: 'sidebar-calendar__bar-title', text: withoutLeadingTime(bar.event.title) });
 		barEl.setCssProps(model.paint(bar.event));
 		barEl.setCssStyles({ gridColumn: `${bar.startCol + 1} / ${bar.endCol + 2}`, gridRow: String(bar.lane + 2) });
-		setTooltip(barEl, `${bar.event.title}\n${formatRange(bar.event.start, bar.event.end, model.locale)}`, {
+		setTooltip(barEl, `${bar.event.title}\n${formatRange(bar.event.start, bar.event.end, model.locale)}\n${bar.event.kind}`, {
 			placement: 'top',
 		});
 		barEl.addEventListener('click', (evt) => handlers.onOpenEvent(bar.event, evt));
@@ -251,8 +251,8 @@ function dayLabel(day: DayKey, mark: NoteMark, events: number, model: MonthViewM
 	return parts.join(', ');
 }
 
-/** "December 2026" or "2026년 12월", for the grid's label. */
-function formatMonthLong(year: number, month: number, locale: string): string {
+/** "December 2026" or "2026년 12월", for the grid's label and a change of month read out. */
+export function formatMonthLong(year: number, month: number, locale: string): string {
 	return dateFormat(locale, { year: 'numeric', month: 'long', timeZone: 'UTC' }).format(utcDate(makeDayKey(year, month, 1)));
 }
 

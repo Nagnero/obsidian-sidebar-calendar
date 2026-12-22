@@ -21,6 +21,8 @@ export interface DayListModel {
 	/** The deletions that can be undone, newest first: each is a row under the day's name with its own Undo. */
 	/** Newest first; only the first `foldDeleted` show until `deletedOpen`. */
 	deleted: readonly { id: number; text: string; label: string; undoLabel: string; dismissLabel: string; copyLabel: string; state: 'live' | 'blocked' | 'changed' | 'missing' | 'back' }[];
+	/** Why no entry can be added, shown instead of how to; null when one can. */
+	cannotAdd: string | null;
 	/** Whether entries are added by a long press, rather than by a double-click or a drag. */
 	touch: boolean;
 	/** How many of the newest Undo rows show before the rest fold behind a button (one on a phone, whose list pane is small); `deletedOpen` shows the rest. */
@@ -144,7 +146,7 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 
 	// A day with nothing to list says how to add to it, the one place a gesture can be taught.
 	if (model.events.length === 0) {
-		list.createDiv({ cls: 'sidebar-calendar__day-list-empty', text: model.touch ? model.strings.addHintTouch : model.strings.addHint });
+		list.createDiv({ cls: 'sidebar-calendar__day-list-empty', text: model.cannotAdd ?? (model.touch ? model.strings.addHintTouch : model.strings.addHint) });
 	}
 	renderGroup(list, model.strings.events, model.events.filter((event) => event.onCalendar), model, handlers);
 	renderGroup(list, model.strings.todos, model.events.filter((event) => !event.onCalendar), model, handlers);
@@ -207,8 +209,8 @@ function groupId(): string {
  * an entry but its box or "Mark done". `overdue` rows show their day and a button that moves them
  * to today.
  *
- * Each row is one stop for the Tab key and is read out as its title, state and dates: Enter opens
- * it, Space checks it, and the menu key or Shift+F10 opens its menu. Its box is for the pointer.
+ * Each row is one stop for the Tab key and is read out as its title, state, category and dates: Enter opens
+ * it, Space checks it, and the menu key or Shift+F10 opens its menu, which it says it has. Its box is for the pointer.
  * The rows are named by the group heading `headingId`. The words for screen readers are hidden
  * text, not `aria-label`, which Obsidian shows as a tooltip on hover.
  */
@@ -234,6 +236,8 @@ function renderItems(
 				'data-focus': `entry:${event.id}`,
 				role: 'listitem',
 				tabindex: '0',
+				'aria-haspopup': 'menu',
+				'aria-keyshortcuts': 'Shift+F10',
 			},
 		});
 		if (event.task === 'done') item.addClass('is-done');
@@ -253,7 +257,7 @@ function renderItems(
 
 		const text = item.createDiv({ cls: 'sidebar-calendar__event-text' });
 		text.createDiv({ cls: 'sidebar-calendar__event-title', text: event.title });
-		if (state !== null) text.createSpan({ cls: 'sidebar-calendar__sr-only', text: `, ${state}` });
+		text.createSpan({ cls: 'sidebar-calendar__sr-only', text: state === null ? `, ${event.kind}` : `, ${state}, ${event.kind}` });
 		// The list's header names the day, so only an entry that runs longer, or is late, shows its dates.
 		if (range !== null || until !== null) text.createDiv({ cls: 'sidebar-calendar__event-range', text: range ?? until ?? '' });
 		item.addEventListener('click', (evt) => handlers.onOpenEvent(event, evt));

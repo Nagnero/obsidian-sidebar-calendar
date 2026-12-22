@@ -1,4 +1,4 @@
-import { App, debounce, Notice, Platform, PluginSettingTab, Setting } from 'obsidian';
+import { App, debounce, Platform, PluginSettingTab, Setting } from 'obsidian';
 import { sameSubheading } from './data/parseSchedule';
 import type { TemplateHeadings } from './data/DailyNotes';
 import { Around, dailyNotesWarnings, isSettingsLanguage, LANGUAGE_NAMES, SETTINGS_LANGUAGES, SETTINGS_STRINGS, SettingsStrings, WARNING_STRINGS } from './i18n';
@@ -18,6 +18,7 @@ import {
 import type SidebarCalendarPlugin from './main';
 import { canOpenSettingsTab, closeSettings, openSettingsTab } from './settingsNav';
 import { renderKindColorControl } from './ui/kindColorControl';
+import { Notice } from './ui/Notice';
 
 export { DEFAULT_SETTINGS, sanitizeSettings } from './settingsData';
 export type { SidebarCalendarSettings } from './settingsData';
@@ -29,6 +30,8 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 	 * it is renamed; see `hide`. Kept on the tab, so a render for another language keeps the warning.
 	 */
 	private rename: SubheadingRename | null = null;
+	/** Closes the color popover that is open, if any; it must not outlive the row it is in. */
+	private closeColors: (() => void)[] = [];
 
 	constructor(app: App, plugin: SidebarCalendarPlugin) {
 		super(app, plugin);
@@ -54,7 +57,10 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 		const { containerEl, plugin } = this;
 		const { settings, template } = plugin;
 		const t = SETTINGS_STRINGS[settings.settingsLanguage];
+		this.dropColors();
 		containerEl.empty();
+		containerEl.addClass('sidebar-calendar-settings');
+		containerEl.setAttr('lang', settings.settingsLanguage);
 
 		new Setting(containerEl)
 			.setName(t.language)
@@ -261,6 +267,7 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 					await plugin.saveSettings();
 				}),
 			);
+		nameControls(containerEl);
 	}
 
 	/**
@@ -268,10 +275,16 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 	 * once more, as a notice, in case the warning under the field went unread.
 	 */
 	hide(): void {
+		this.dropColors();
 		const { settings } = this.plugin;
 		const warning = renameWarning(SETTINGS_STRINGS[settings.settingsLanguage], this.rename, settings.hiddenSubheading);
 		if (warning !== null) new Notice(warning, 10_000);
 		this.rename = null;
+	}
+
+	private dropColors(): void {
+		for (const close of this.closeColors) close();
+		this.closeColors = [];
 	}
 
 	/**
@@ -324,11 +337,38 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 					}),
 			))
 			.then((setting) =>
-				renderKindColorControl(setting.controlEl, kind.color, t, async (color) => {
+				this.closeColors.push(renderKindColorControl(plugin.app, setting.controlEl, idOf(setting.nameEl), kind.color, t, async (color) => {
 					kind.color = color;
 					await plugin.saveSettings();
-				}),
+				})),
 			);
+	}
+}
+
+/** Tells the elements that name others apart. */
+let ids = 0;
+
+function idOf(el: HTMLElement): string {
+	el.id ||= `sidebar-calendar-setting-${++ids}`;
+	return el.id;
+}
+
+/**
+ * Names each dropdown, slider, field, switch and icon button after its row, which Obsidian leaves to
+ * the eye. One with a tooltip, such as a category's switch, is named by both: "Work Use this
+ * category". Not `aria-label`, which Obsidian shows as a tooltip on hover. The color controls name
+ * their own (see `renderKindColorControl`).
+ */
+function nameControls(tab: HTMLElement): void {
+	for (const row of Array.from(tab.querySelectorAll<HTMLElement>('.setting-item'))) {
+		const name = row.querySelector<HTMLElement>('.setting-item-name');
+		if (!name) continue;
+		for (const control of Array.from(row.querySelectorAll<HTMLElement>('select, input, .checkbox-container, .clickable-icon'))) {
+			if (control.closest('.sidebar-calendar-color')) continue;
+			// A switch is a box with the tooltip around the input that has the focus.
+			const tip = control.closest<HTMLElement>('[aria-label]');
+			control.setAttr('aria-labelledby', tip && row.contains(tip) ? `${idOf(name)} ${idOf(tip)}` : idOf(name));
+		}
 	}
 }
 

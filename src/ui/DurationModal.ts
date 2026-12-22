@@ -14,6 +14,9 @@ export type EntryRange = Pick<CalendarEvent, 'title' | 'start' | 'end'>;
 /** The preset chips' lengths in days. */
 const PRESETS = [1, 2, 3, 7] as const;
 
+/** Tells the dialogs' number of days fields apart, so each is named by its own word. */
+let dayFields = 0;
+
 /**
  * Asks when an entry starts and how long it lasts: a start date, a number of days with − and +
  * buttons, preset chips, and an end date, kept in sync (see `editDates`: a new start keeps the
@@ -54,12 +57,14 @@ export class DurationModal extends Modal {
 		});
 
 		const daysRow = contentEl.createDiv({ cls: 'sidebar-calendar__duration' });
-		daysRow.createSpan({ cls: 'sidebar-calendar__duration-label', text: t.days });
+		// The buttons share the row, so it is no label element; the word names the field by its id.
+		const daysLabel = `sidebar-calendar-days-${++dayFields}`;
+		daysRow.createSpan({ cls: 'sidebar-calendar__duration-label', text: t.days, attr: { id: daysLabel } });
 		const minus = daysRow.createEl('button', { cls: 'sidebar-calendar__duration-step', text: '−', attr: { 'aria-label': t.oneDayShorter } });
 		const input = daysRow.createEl('input', {
 			type: 'number',
 			cls: 'sidebar-calendar__duration-input',
-			attr: { min: 1, step: 1 },
+			attr: { min: 1, step: 1, 'aria-labelledby': daysLabel },
 		});
 		const plus = daysRow.createEl('button', { cls: 'sidebar-calendar__duration-step', text: '+', attr: { 'aria-label': t.oneDayLonger } });
 

@@ -1,13 +1,13 @@
 import { EditorView } from '@codemirror/view';
-import { debounce, Menu, moment, Notice, PaneType, Platform, Plugin, requireApiVersion, TAbstractFile, TFile, TFolder, WorkspaceLeaf, WorkspaceWindow } from 'obsidian';
+import { debounce, Menu, moment, MenuItem, OpenViewState, PaneType, Platform, Plugin, requireApiVersion, TAbstractFile, TFile, TFolder, WorkspaceLeaf, WorkspaceWindow } from 'obsidian';
 import { VIEW_TYPE_SIDEBAR_CALENDAR } from './constants';
 import { sanitizeSettings, SidebarCalendarSettings, SidebarCalendarSettingTab } from './settings';
 import { activeKinds, confirmFormat, isSettingsData, Kind, kindsTemplate, mergeSettings, previousFormat, reconcileKinds } from './settingsData';
 import { addDays, DayKey, diffDays, todayKey } from './date/dayKey';
-import { CALENDAR_STRINGS, CalendarStrings, DAY_LIST_STRINGS, dateLocale, defaultSettingsLanguage, errorText, MESSAGE_STRINGS, MessageStrings } from './i18n';
+import { CALENDAR_STRINGS, CalendarStrings, DAY_LIST_STRINGS, dateLocale, defaultSettingsLanguage, errorText, MESSAGE_STRINGS, MessageStrings, noKindsMessage, SettingsLanguage } from './i18n';
 import { DailyNotes, TemplateHeadings } from './data/DailyNotes';
 import { assertEditable, createEditQueue } from './data/editQueue';
-import { DeletionLog, DeletionRecord, hashText, RowState, undoText } from './data/deletions';
+import { DeletionLog, DeletionRecord, hashText, restoredLine, RowState, undoText } from './data/deletions';
 import { EventStore } from './data/EventStore';
 import { inReadingView, noteText, openEditor, rewriteLine, rewriteNote } from './data/noteWrites';
 import { appendScheduleLine, changeEntryKind, convertEntry, copyEntry, countSubheadings, deleteEntry, lineTitle, NewEntry, parseSchedule, putEntry, rangeToken, retitleEntry, retitleLine, ScheduleRules, setEntryEnd, setEntryTask, takeEntry, templateSubheadingLevel } from './data/parseSchedule';
@@ -18,6 +18,9 @@ import { DeleteModal } from './ui/DeleteModal';
 import { DurationModal } from './ui/DurationModal';
 import { KindModal } from './ui/KindModal';
 import { MoveModal } from './ui/MoveModal';
+import { Notice, setNoticeVoice } from './ui/Notice';
+import { openDialog, setMenuLang } from './ui/openDialog';
+import { Speaker } from './ui/speaker';
 import { TitleModal } from './ui/TitleModal';
 import { formatRange } from './date/formatDay';
 import { firstRunOpens, OPENED_KEY, openFirstTime } from './deviceState';
@@ -62,6 +65,8 @@ export default class SidebarCalendarPlugin extends Plugin {
 		const m = this.messages();
 		new Notice(m.failed(failure(m), errorText(err, m)));
 	});
+	/** Reads the notices, and what else changes out of sight, out to a screen reader. */
+	readonly speaker = new Speaker(() => this.lang());
 	/** The ribbon button, whose tooltip follows the language. */
 	private ribbon: HTMLElement | null = null;
 	/**
@@ -89,6 +94,13 @@ export default class SidebarCalendarPlugin extends Plugin {
 
 		this.ribbon = this.addRibbonIcon('calendar-range', this.strings().ribbon, () => {
 			void this.activateView();
+		});
+		this.ribbon.setAttr('lang', this.lang());
+		setNoticeVoice({ lang: () => this.lang(), say: (text) => this.speaker.say(text) });
+		this.speaker.prepare();
+		this.register(() => {
+			setNoticeVoice(null);
+			this.speaker.stop();
 		});
 		this.registerCommands();
 
@@ -243,6 +255,11 @@ export default class SidebarCalendarPlugin extends Plugin {
 		}, 60_000));
 	}
 
+	/** The language set now; English until the settings are read. */
+	lang(): SettingsLanguage {
+		return (this.settings as SidebarCalendarSettings | undefined)?.settingsLanguage ?? 'en';
+	}
+
 	/** The calendar's words in the language set now. */
 	strings(): CalendarStrings {
 		return CALENDAR_STRINGS[this.settings.settingsLanguage];
@@ -326,6 +343,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 	applyLanguage(): void {
 		this.registerCommands();
 		this.ribbon?.setAttr('aria-label', this.strings().ribbon);
+		this.ribbon?.setAttr('lang', this.lang());
 		for (const view of this.calendarViews()) view.applyLanguage();
 	}
 
@@ -483,7 +501,34 @@ export default class SidebarCalendarPlugin extends Plugin {
 	}
 
 	/**
-	 * Opens the daily note of `day` (see `noteLeaf`), made first from the template when there is
+	 * Opens `file` for the calendar in `from`, where `noteLeaf` puts it, except that a calendar in the
+	 * main area goes to a tab that already has the note: each click would otherwise put one more copy
+	 * of it over the calendar.
+	 */
+	async openNote(file: TFile, newLeaf: PaneType | boolean, from: WorkspaceLeaf | null, state?: OpenViewState): Promise<void> {
+		const { workspace } = this.app;
+		const open = newLeaf === false && from?.getRoot() === workspace.rootSplit ? this.tabOf(file) : null;
+		if (!open) {
+			await this.noteLeaf(newLeaf, from).openFile(file, state);
+			return;
+		}
+		// Opened again only to go to a line; otherwise the note stays scrolled where it was.
+		if (state) await open.openFile(file, state);
+		workspace.setActiveLeaf(open, { focus: true });
+	}
+
+	/** The tab of the main window or a popout that has `file` open, the main window's first; one in a sidebar is no tab. */
+	private tabOf(file: TFile): WorkspaceLeaf | null {
+		const { workspace } = this.app;
+		const tabs = workspace.getLeavesOfType('markdown').filter((leaf) =>
+			// A tab not shown since startup has no file yet, only its state.
+			leaf.getViewState().state?.file === file.path && leaf.getRoot() !== workspace.leftSplit && leaf.getRoot() !== workspace.rightSplit,
+		);
+		return tabs.find((leaf) => leaf.getRoot() === workspace.rootSplit) ?? tabs[0] ?? null;
+	}
+
+	/**
+	 * Opens the daily note of `day` (see `openNote`), made first from the template when there is
 	 * none, the same way adding an entry makes it, so a day with notes elsewhere gets no second one.
 	 */
 	async openDayNote(day: DayKey, newLeaf: PaneType | boolean, from: WorkspaceLeaf | null): Promise<void> {
@@ -493,12 +538,12 @@ export default class SidebarCalendarPlugin extends Plugin {
 		}
 		const existing = this.dailyNotes.find(day);
 		if (existing) {
-			await this.noteLeaf(newLeaf, from).openFile(existing);
+			await this.openNote(existing, newLeaf, from);
 			return;
 		}
 		await this.queue((m) => m.couldNotCreateNote(formatRange(day, day, this.dateLocale())), async () => {
 			const note = await this.dailyNotes.noteFor(day);
-			if (note) await this.noteLeaf(newLeaf, from).openFile(note);
+			if (note) await this.openNote(note, newLeaf, from);
 		});
 	}
 
@@ -510,8 +555,9 @@ export default class SidebarCalendarPlugin extends Plugin {
 	async promptEntry(start: DayKey, end: DayKey, view?: CalendarView): Promise<void> {
 		if (await this.syncKinds()) void this.reloadEvents();
 		const kinds = this.activeKinds();
-		if (kinds.length === 0) {
-			new Notice(noKindsMessage(this.template, this.messages()));
+		const cannotAdd = this.cannotAdd();
+		if (cannotAdd !== null) {
+			new Notice(cannotAdd);
 			return;
 		}
 		const { settings } = this;
@@ -521,12 +567,17 @@ export default class SidebarCalendarPlugin extends Plugin {
 		const until = addDays(start, 2);
 		const hint = start === end ? { token: rangeToken(start, until).trim(), until: formatRange(until, until, locale) } : null;
 		const t = this.strings();
-		new AddEntryModal(this.app, t, range, hint, kinds, settings.lastKind, start !== end, refuseTitle(t, start, end), (title, kind, onCalendar) => {
+		openDialog(new AddEntryModal(this.app, t, range, hint, kinds, settings.lastKind, start !== end, refuseTitle(t, start, end), (title, kind, onCalendar) => {
 			settings.lastKind = kind;
 			void this.persistSettings();
 			view?.showDay(start);
 			void this.addEntry({ title, start, end }, kind, onCalendar);
-		}).open();
+		}), this.lang());
+	}
+
+	/** Why there is no category to add an entry to, and what to do about it; null when there is one. */
+	cannotAdd(): string | null {
+		return this.activeKinds().length > 0 ? null : noKindsMessage(this.template, this.messages());
 	}
 
 	/**
@@ -539,52 +590,58 @@ export default class SidebarCalendarPlugin extends Plugin {
 	 */
 	addEntryItems(menu: Menu, entry: EntryRef, open?: (evt: MouseEvent | KeyboardEvent) => void, from?: EditOrigin): void {
 		const t = this.strings();
-		if (open) menu.addItem((item) => item.setTitle(t.openNote).setIcon('file-text').onClick(open));
+		const lang = this.lang();
+		// Each item, not the menu: a note's own menu is Obsidian's.
+		const add = (build: (item: MenuItem) => unknown) => menu.addItem((item) => {
+			build(item);
+			setMenuLang(item, lang);
+		});
+		if (open) add((item) => item.setTitle(t.openNote).setIcon('file-text').onClick(open));
 		if (entry.task !== null) {
 			const done = entry.task !== 'done';
-			menu.addItem((item) =>
+			add((item) =>
 				item.setTitle(done ? t.markDone : t.markNotDone).setIcon(done ? 'check' : 'circle').onClick(() => {
 					void this.setEntryTask(entry, done);
 				}),
 			);
 		}
 		if (entry.onCalendar) {
-			menu.addItem((item) =>
+			add((item) =>
 				item.setTitle(t.changeDuration).setIcon('calendar-range').onClick(() => {
-					new DurationModal(this.app, entry, this.strings(), this.dateLocale(), (start, end) => void this.changeEntryDates(entry, start, end, from)).open();
+					openDialog(new DurationModal(this.app, entry, this.strings(), this.dateLocale(), (start, end) => void this.changeEntryDates(entry, start, end, from)), this.lang());
 				}),
 			);
 		}
-		menu.addItem((item) =>
+		add((item) =>
 			item.setTitle(t.moveToDate).setIcon('calendar-days').onClick(() => {
-				new MoveModal(this.app, entry, this.strings(), this.dateLocale(), (to) => void this.moveEntry(entry, to, from)).open();
+				openDialog(new MoveModal(this.app, entry, this.strings(), this.dateLocale(), (to) => void this.moveEntry(entry, to, from)), this.lang());
 			}),
 		);
-		menu.addItem((item) =>
+		add((item) =>
 			item.setTitle(t.copyToDate).setIcon('copy').onClick(() => {
-				new MoveModal(this.app, entry, this.strings(), this.dateLocale(), (to) => void this.copyEntryTo(entry, to, from), true).open();
+				openDialog(new MoveModal(this.app, entry, this.strings(), this.dateLocale(), (to) => void this.copyEntryTo(entry, to, from), true), this.lang());
 			}),
 		);
-		menu.addItem((item) =>
+		add((item) =>
 			item.setTitle(t.editTitle).setIcon('pencil').onClick(() => void this.promptTitle(entry)),
 		);
-		menu.addItem((item) =>
+		add((item) =>
 			item.setTitle(entry.onCalendar ? t.makeTodo : t.makeEvent).setIcon(entry.onCalendar ? 'list-todo' : 'calendar').onClick(() => {
 				void this.convertEntry(entry, entry.onCalendar, from);
 			}),
 		);
 		const others = this.activeKinds().filter((kind) => kind.name !== entry.kind);
 		if (others.length > 0) {
-			menu.addItem((item) =>
+			add((item) =>
 				item.setTitle(t.changeCategory).setIcon('folder-input').onClick(() => {
-					new KindModal(this.app, others, this.strings().chooseCategory, (kind) => void this.changeEntryKind(entry, kind, from)).open();
+					openDialog(new KindModal(this.app, others, this.strings().chooseCategory, (kind) => void this.changeEntryKind(entry, kind, from)), this.lang());
 				}),
 			);
 		}
 		menu.addSeparator();
-		menu.addItem((item) =>
+		add((item) =>
 			item.setTitle(t.deleteEntry).setIcon('trash').setWarning(true).onClick(() => {
-				new DeleteModal(this.app, this.strings(), entry.title, formatRange(entry.start, entry.end, this.dateLocale()), () => void this.removeEntry(entry, from)).open();
+				openDialog(new DeleteModal(this.app, this.strings(), entry.title, formatRange(entry.start, entry.end, this.dateLocale()), () => void this.removeEntry(entry, from)), this.lang());
 			}),
 		);
 	}
@@ -666,8 +723,10 @@ export default class SidebarCalendarPlugin extends Plugin {
 			if (dropped) this.offerDropped(dropped);
 			const words = DAY_LIST_STRINGS[this.settings.settingsLanguage];
 			const said = words.deleted(entry.title, formatRange(entry.start, entry.start, this.dateLocale()));
-			for (const view of this.calendarViews()) view.say(said);
-			if (from) return;
+			if (from) {
+				this.speaker.say(said);
+				return;
+			}
 			// Long enough to be found, and the command and the day list's row stay after it goes.
 			const note = new Notice(
 				createFragment((frag) => {
@@ -679,6 +738,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 					});
 				}),
 				20000,
+				said,
 			);
 		});
 	}
@@ -721,6 +781,10 @@ export default class SidebarCalendarPlugin extends Plugin {
 				if (next !== null) {
 					this.deletions.noteChanged(record.path, next);
 					this.deletions.take(record.id);
+					// Read now, so the entry's row is there for the focus when the lists are drawn below.
+					const day = this.dailyNotes.dayAt(record.path);
+					if (day !== null) this.eventStore.updateNote(record.path, day, next);
+					this.speaker.say(this.messages().restored(record.title, formatRange(record.day, record.day, this.dateLocale())));
 				} else if (seen.back) {
 					this.deletions.take(record.id);
 					new Notice(this.messages().alreadyBack(record.title));
@@ -728,6 +792,8 @@ export default class SidebarCalendarPlugin extends Plugin {
 					if (seen.text !== undefined) this.deletions.noteChanged(record.path, seen.text);
 					new Notice(this.messages().cannotUndo(record.title));
 				}
+				const back = next ?? (seen.back ? seen.text : undefined);
+				if (back !== undefined) for (const view of this.calendarViews()) view.focusRestored(`${record.path}:${restoredLine(record, back)}`);
 				this.reconcileDeletions();
 			});
 		} finally {
@@ -753,9 +819,9 @@ export default class SidebarCalendarPlugin extends Plugin {
 		this.refreshViews();
 	}
 
-	/** Has every calendar's screen-reader region say `text`, after what it is already saying. */
+	/** Has a screen reader told `text` about the rows, when a calendar has them. */
 	private announce(text: string): void {
-		for (const view of this.calendarViews()) view.say(text);
+		if (this.calendarViews().length > 0) this.speaker.say(text);
 	}
 
 	/**
@@ -777,9 +843,10 @@ export default class SidebarCalendarPlugin extends Plugin {
 	/** A record that was pushed out to make room: its lines are offered for 20 s before they go. */
 	private offerDropped(dropped: DeletionRecord): void {
 		const words = DAY_LIST_STRINGS[this.settings.settingsLanguage];
+		const said = this.messages().undoDropped(dropped.title);
 		const note = new Notice(
 			createFragment((frag) => {
-				frag.createSpan({ text: this.messages().undoDropped(dropped.title) });
+				frag.createSpan({ text: said });
 				const copy = frag.createEl('button', { cls: 'sidebar-calendar__notice-button', text: words.copyLines, attr: { 'aria-label': words.copyLinesLabel(dropped.title) } });
 				copy.addEventListener('click', () => {
 					note.hide();
@@ -787,6 +854,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 				});
 			}),
 			20000,
+			said,
 		);
 	}
 
@@ -823,7 +891,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 			new Notice(this.messages().changedBeforeConvert(entry.title));
 			return;
 		}
-		new TitleModal(this.app, this.strings(), lineTitle(line, entry.start) ?? entry.title, (title) => retitleLine(line, entry.start, title) !== null, (title) => void this.setEntryTitle(entry, title)).open();
+		openDialog(new TitleModal(this.app, this.strings(), lineTitle(line, entry.start) ?? entry.title, (title) => retitleLine(line, entry.start, title) !== null, (title) => void this.setEntryTitle(entry, title)), this.lang());
 	}
 
 	/** Replaces the title of `entry`'s line, and nothing else of the note, by the same write path as `setEntryEnd`. */
@@ -1071,18 +1139,3 @@ export default class SidebarCalendarPlugin extends Plugin {
 		return confirmedOnScreen(Platform.isMobile, from?.view, start, end);
 	}
 }
-
-/** Why there is no kind to add an entry to, and what to do about it. */
-function noKindsMessage(template: TemplateHeadings, m: MessageStrings): string {
-	switch (template.status) {
-		case 'off':
-			return m.coreOffAdd;
-		case 'no-template':
-			return m.noKindsNoTemplate;
-		case 'missing':
-			return m.noKindsTemplateMissing(template.path);
-		case 'ok':
-			return m.noKindsAllOff;
-	}
-}
-

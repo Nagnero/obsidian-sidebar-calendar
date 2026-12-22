@@ -61,7 +61,7 @@ Once enabled, the calendar opens in the right sidebar. On a desktop it opens bes
    # Personal
    ```
 
-2. Choose that note as the template of the core **Daily notes** plugin, under **Settings → Daily notes → Template file location**. Until you do, a warning at the top of the calendar has a button that goes there.
+2. Choose that note as the template of the core **Daily notes** plugin, under **Settings → Daily notes → Template file location**. Until you do, a warning at the top of the calendar says what the template needs and has a button that goes there. A template without a top-level heading gets a warning too, with a button that opens it.
 3. In the calendar, drag across the days the entry should cover, or double-click a single day. A dialog opens: type a title and press Enter. The entry is added to that day's daily note, made from your template if it did not exist.
 4. Click a day to see its entries in the list below. **Open note** next to the day's name opens its daily note, and right-clicking an entry shows what else you can do with it.
 
@@ -135,10 +135,10 @@ Or right-click an event and choose **Change dates…**, which also works from th
 
 - Click a day to select it: the list below shows its entries. A click never opens a note, so the editor stays on what you are reading or writing.
 - **Open note** next to the day's name in the list opens that day's daily note. For a day without one it reads **Create note** and makes it from your template, as adding an entry would. Ctrl-click (Cmd-click on macOS) opens it in a new tab.
-- Click a bar or a row to open the daily note at that line, or choose **Open note** in its menu.
+- Click a bar or a row to open the daily note at that line, or choose **Open note** in its menu. With the calendar in the main area, a note that is already open in a tab opens in that tab.
 - Click the box next to an event (square) or a to-do (round) in the list to check it, or right-click it (on a bar too) and choose **Mark done** or **Mark not done**. `[x]`, `[X]` and `[-]` (cancelled) read as done and every other mark, such as `[/]` or `[>]`, as open; the calendar writes only `[x]` or `[ ]` when you check or uncheck a line, and leaves every other mark as it is.
 - A dot under a date marks a day with a daily note, and a ring next to it unchecked tasks in that note.
-- A bar that runs into the next week has a flat end where it is cut, and its title goes on in the next row where it stopped, so a long title reads across the rows. A word is never split into stray letters: it is cut only where both rows show at least four letters (two Korean syllables) of it. A shorter word goes on whole to a row that holds it, leaving the row before it empty, or, if no row holds it, ends in … in its own row. Otherwise only the last row shown ends in … when the title still does not fit. A title that fits in the first row leaves the rest of the bar plain. Point at any part of a bar for the whole title and its dates. The entry's other rows and its line in the list light up with it, and pointing at the line, or moving to it with the keyboard, lights up its bars.
+- A bar that runs into the next week has a flat end where it is cut, and its title goes on in the next row where it stopped, so a long title reads across the rows. A word is never split into stray letters: it is cut only where both rows show at least four letters (two Korean syllables) of it. A shorter word goes on whole to a row that holds it, leaving the row before it empty, or, if no row holds it, ends in … in its own row. Otherwise only the last row shown ends in … when the title still does not fit. A title that fits in the first row leaves the rest of the bar plain. Point at any part of a bar for the whole title, its dates and its category. The entry's other rows and its line in the list light up with it, and pointing at the line, or moving to it with the keyboard, lights up its bars.
 - The calendar can have a window of its own: run **Move current tab to new window** on it. Notes it opens then open in the main window, so the calendar stays in view.
 
 ### Overdue to-dos
@@ -147,7 +147,7 @@ When today is selected, **Overdue** lists unchecked to-dos from earlier days, th
 
 ### Moving between dates
 
-- The wheel over the calendar scrolls a week at a time; on a touch screen, swipe sideways over the weeks. The header shows the month of the top row.
+- The wheel over the calendar scrolls a week at a time. On a trackpad, a flick moves a week or two, and fingers that keep moving go on; a pinch does not scroll it. On a touch screen, swipe sideways over the weeks. The header shows the month of the top row.
 - **‹** and **›** jump by month, and **Today** comes back.
 - **Whole month** keeps the month whole whenever the pane fits its weeks and the start of the list below them; the list then scrolls. A pane a little short for that, as a laptop window is for a month with six rows, shows fewer bar rows instead (the rest as `+N`). Only a pane too short even with one bar row a day (under about 590 px for a month with six rows, 520 px for five, at the default sizes) shows one week. Scrolling with the wheel or a swipe keeps the rows you see; only stepping into a month that does not fit folds it. **‹** and **›** then step one week, and **Today** shows this week; the whole month comes back as soon as the month you reach fits. The list scrolls on its own under the weeks when there is room for a good part of it; otherwise, as in a phone held sideways, the whole pane scrolls down to it. After you drop an entry into one of the weeks a drag opens, that week stays in view with the drop day selected.
 - On a phone or tablet the screen does not grow, so the week rows adapt to it: they show fewer bar rows, down to one, when that keeps the list in view (the rest show as `+N`). A phone upright shows the whole month with one bar row a day and the list below; a tablet shows it with two.
@@ -163,8 +163,10 @@ When today is selected, **Overdue** lists unchecked to-dos from earlier days, th
 - In the calendar, the arrow keys move the selection a day or a week, **Home** and **End** to the ends of the week, and **Page Up** and **Page Down** a month; the list below follows, and so does the calendar into other weeks and months.
 - **Enter** opens the selected day's note (or creates it, as **Create note** does), and **Shift+Enter** adds an entry to it.
 - In the list, **↑** and **↓** move between rows. **Enter** opens the entry, **Space** checks or unchecks it, and the menu key or **Shift+F10** opens its menu.
+- After **Undo** the focus goes to the entry that is back, when the selected day lists it. After a dismiss it goes to the next Undo row, or the first entry.
 - In a dialog, **Tab** stays inside it, and keys never reach the calendar behind. In the add dialog the categories are one **Tab** stop and the types another; the arrow keys choose within each.
 - Commands: **Go to today** (which also moves the keyboard into the calendar), **Show previous month or week**, **Show next month or week**, **Add entry to today**, **Add entry to the selected day** and **Open the selected day's note**. Give them hotkeys in Settings → Hotkeys.
+- For a screen reader, each row says its category and that it has a menu, and every notice is read out, whether or not the calendar is open. In a high contrast theme of the system, such as Windows', the calendar is drawn in the system's colors.
 
 ## Settings
 
@@ -174,7 +176,7 @@ Settings → **Sidebar Calendar** is grouped the same way as below.
 
 **Daily notes**
 
-- **Daily note template**: The template the core **Daily notes** plugin uses, such as `Templates/Daily`. **Open template** opens it in a new tab; **Daily notes settings** jumps to the core plugin's settings to choose another one. When the core plugin is off, or no template is set or found, the row says so and offers the matching button (**Core plugins** or **Daily notes settings**).
+- **Daily note template**: The template the core **Daily notes** plugin uses, such as `Templates/Daily`. **Open template** opens it in a new tab; **Daily notes settings** jumps to the core plugin's settings to choose another one. When the core plugin is off, or no template is set or found, the row says what to do and offers the matching button (**Core plugins** or **Daily notes settings**).
 - Warnings about the core settings appear under it: a missing folder, daily notes in a folder the settings do not name, or left outside the one they name, notes that do not match the date format, or a format with month or weekday names. See [Troubleshooting](#troubleshooting).
 
 **Categories**

@@ -10,6 +10,7 @@ const { MoveModal } = await import('../src/ui/MoveModal');
 const { TitleModal } = await import('../src/ui/TitleModal');
 const { DeleteModal } = await import('../src/ui/DeleteModal');
 const { CALENDAR_STRINGS } = await import('../src/i18n');
+const { openDialog } = await import('../src/ui/openDialog');
 
 const app = () => new MockApp() as unknown as App;
 const parts = (modal: unknown) => {
@@ -95,4 +96,22 @@ test('Delete asks first, naming the entry and its days, with the focus on Cancel
 		confirm.listeners.click?.forEach((fn) => fn({}));
 		assert.equal(deleted, 1);
 	}
+});
+
+test('each dialog says it is one, is named by its title, and is marked with its language', () => {
+	const entry = { title: 'Trip', start: '2026-12-20', end: '2026-12-22' };
+	const t = CALENDAR_STRINGS.ko;
+	const ids = [
+		new MoveModal(app(), entry, t, 'ko', () => {}),
+		new TitleModal(app(), t, 'a', () => true, () => {}),
+		new DeleteModal(app(), t, 'a', '12월 20일', () => {}),
+	].map((modal) => {
+		openDialog(modal, 'ko');
+		const { modalEl, titleEl } = modal as unknown as Mock.Modal;
+		assert.deepEqual([modalEl.attrs.role, modalEl.attrs['aria-modal'], modalEl.attrs.lang], ['dialog', 'true', 'ko']);
+		assert.equal(modalEl.attrs['aria-labelledby'], titleEl.id);
+		assert.notEqual(titleEl.text, '');
+		return titleEl.id;
+	});
+	assert.equal(new Set(ids).size, 3, 'no two share a title');
 });

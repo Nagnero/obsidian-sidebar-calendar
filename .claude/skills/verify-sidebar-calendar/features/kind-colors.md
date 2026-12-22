@@ -8,7 +8,7 @@ The categories are the H1 headings of the core Daily notes template. Each catego
 - `e-accent` uses the theme accent for a category with an empty color (`개인`).
 - `e-status` shows the template status line and one row per category in template order.
 - `e-toggle` turns a category off, which removes its bars at once and saves it; turning it on brings them back.
-- `e-popover` opens the color popover from a row's swatch: nine dots with no text (theme accent, then the eight named colors), the current one ringed, each with a tooltip; picking one saves it and closes; Escape and an outside click close it without closing Settings.
+- `e-popover` opens the color popover from a row's swatch: nine dots with no text (theme accent, then the eight named colors), the current one ringed, each with a tooltip; picking one saves it and closes; Escape and an outside click close it without closing Settings, and the focus goes back to the swatch. A focused swatch, `+` or dot has a ring in the muted text color.
 - `e-theme` a named color follows the theme: the same `green` category draws with the light theme's `--color-green`, then the dark theme's.
 - `e-text` a bar's title is black or white, whichever reads better on its color, worked out again when the theme changes: black on `yellow`, `cyan` and a custom `#ffd400`, white on a custom `#1e3a8a`, and the theme's own `--text-on-accent` where that reads at 4.5:1 or more.
 - `e-custom` the dashed `+` clicks a hidden `input[type=color]`, opened on the swatch's current color; the hex the user picks is saved and drawn.

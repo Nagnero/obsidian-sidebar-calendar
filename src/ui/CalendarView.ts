@@ -21,7 +21,7 @@ import {
 	windowWeeks,
 } from '../date/weekWindow';
 import { eventsOnDay } from '../layout/weekLayout';
-import { DAY_LIST_STRINGS, dailyNotesWarnings, SETTINGS_STRINGS, unreadableWarning, WARNING_STRINGS } from '../i18n';
+import { DAY_LIST_STRINGS, dailyNotesWarnings, lacksHeadings, SETTINGS_STRINGS, unreadableWarning, WARNING_STRINGS } from '../i18n';
 import { barTextColor, isTransparent, kindColorCss, Rgb } from '../kindColor';
 import { canOpenSettingsTab, showSettingsTab } from '../settingsNav';
 import { sortEntries } from '../data/sortEntries';
@@ -36,12 +36,10 @@ import { LIST_HOLD_MS } from './longPress';
 import { renderDayList } from './renderDayList';
 import { formatRange } from '../date/formatDay';
 import { inSight } from '../notices';
-import { KindPaint, NoteMark, renderMonth } from './renderMonth';
+import { setMenuLang } from './openDialog';
+import { formatMonthLong, KindPaint, NoteMark, renderMonth } from './renderMonth';
+import { createWheelSteps } from './wheelSteps';
 
-/** Wheel distance in pixels that slides the calendar one week. A mouse wheel notch is about 100. */
-const WHEEL_STEP_PX = 50;
-/** A pause this long between wheel events drops distance left over from the last scroll. */
-const WHEEL_IDLE_MS = 300;
 /** Below this width the header drops the year and the weekdays are a letter long. */
 const NARROW_PX = 240;
 /** CSS for each choice of `barTextColor`. */
@@ -63,13 +61,11 @@ export class CalendarView extends ItemView {
 	private selectedDay: DayKey;
 	/** The keyboard moved the selection, so the day it moved to is scrolled into sight; see `restoreFocus`. */
 	private revealFocus = false;
-	/** What gets the focus after the next render instead of what has it now; see `restoreFocus`. */
-	private nextFocus: string | null = null;
-	/** The unseen line `say` reads from, once made. */
-	private live: HTMLElement | null = null;
-	/** What `say` still has to read out, and whether it is reading one now. */
-	private sayQueue: string[] = [];
-	private saying = false;
+	/**
+	 * What gets the focus after the next render instead of what has it now, the first of these that is
+	 * there: a `data-focus` key, or a kind of them such as `entry:` for the first one; see `restoreFocus`.
+	 */
+	private nextFocus: string[] = [];
 	/** Bar text colors by bar color, for the theme shown now; see `barText`. */
 	private barTexts = new Map<string, string>();
 	private canvas: CanvasRenderingContext2D | null = null;
@@ -92,8 +88,7 @@ export class CalendarView extends ItemView {
 	private allOverdue = false;
 	/** On a phone, whether the Undo rows past the newest are shown; see `DayListModel.foldDeleted`. */
 	private deletedOpen = false;
-	private wheelDistance = 0;
-	private lastWheel = -Infinity;
+	private wheelSteps = createWheelSteps();
 	/** The window when the current drag began, shown again if the drag ends without doing anything. */
 	private windowAtDragStart: WeekWindow | null = null;
 	private resizeObserver: ResizeObserver | null = null;
@@ -219,41 +214,7 @@ export class CalendarView extends ItemView {
 		});
 	}
 
-	/**
-	 * Has a screen reader say `text` politely. The region is made once and never rebuilt, since one
-	 * made along with its text is often not read out; the text is cleared after a moment.
-	 */
-	say(text: string): void {
-		this.sayQueue.push(text);
-		if (!this.saying) this.sayNext();
-	}
-
-	/**
-	 * One announcement at a time, each left in the region long enough to be read whole, so a later one never
-	 * cuts an earlier one short. Whatever came while one was read is joined into the next, in order, so a burst
-	 * is read once, completely, and no text in it is dropped.
-	 */
-	private sayNext(): void {
-		const text = this.sayQueue.splice(0).join(' ');
-		if (text === '') {
-			this.saying = false;
-			return;
-		}
-		this.saying = true;
-		const region = (this.live ??= this.containerEl.createDiv({ cls: 'sidebar-calendar__sr-only', attr: { 'aria-live': 'polite', 'aria-atomic': 'true' } }));
-		region.setText('');
-		const win = this.containerEl.win;
-		win.setTimeout(() => region.setText(text), 100);
-		win.setTimeout(() => {
-			region.setText('');
-			this.sayNext();
-		}, Math.max(4000, 1500 + 70 * text.length));
-	}
-
 	async onClose(): Promise<void> {
-		this.live?.remove();
-		this.live = null;
-		this.sayQueue = [];
 		this.resizeObserver?.disconnect();
 		this.drag.cancel();
 		this.contentEl.empty();
@@ -381,7 +342,10 @@ export class CalendarView extends ItemView {
 			{
 				onPrev: () => this.step(-1),
 				onNext: () => this.step(1),
-				onToday: () => this.goToToday(false),
+				onToday: () => {
+					this.goToToday(false);
+					this.sayShown();
+				},
 				// A click only selects: the editor stays on the note being read or written while days are
 				// looked through, and the second click of a double-click is free to add an entry.
 				onSelectDay: (day) => this.select(day),
@@ -425,6 +389,7 @@ export class CalendarView extends ItemView {
 					// Under its own day the row is shorter, to leave room for the day's entries; the day stays in its name for a screen reader.
 					return { id: d.id, text: d.day === this.selectedDay ? words.deletedHere(d.title) : full, label: full, undoLabel: words.undoLabel(d.title), dismissLabel: words.dismissLabel(d.title), copyLabel: words.copyLinesLabel(d.title), state: this.plugin.deletions.state(d.id) };
 				}),
+				cannotAdd: this.plugin.cannotAdd(),
 				touch: Platform.isMobile,
 				foldDeleted: folded,
 				deletedOpen: this.deletedOpen,
@@ -441,19 +406,28 @@ export class CalendarView extends ItemView {
 				onStartMove: (event, evt, onMenu) => this.drag.startMove(event, evt, onMenu, LIST_HOLD_MS),
 				onMoveToToday: (event) => void this.plugin.moveEntry(event, today, { view: this }),
 				onUndoDelete: (id) => void this.plugin.undoDelete(id),
-				onDismissDeleted: (id) => this.plugin.dismissDeleted(id),
+				onDismissDeleted: (id) => {
+					// On to the row that takes its place, the next older one, or else the one before it.
+					const rows = this.plugin.deletions.list();
+					const at = rows.findIndex((row) => row.id === id);
+					this.focusAfterRow((rows[at + 1] ?? rows[at - 1])?.id);
+					this.plugin.dismissDeleted(id);
+				},
 				onCopyDeleted: (id) => void this.plugin.copyDeleted(id),
-				onSortMenu: (menu) => this.returnFocus(menu, 'list:sort'),
+				onSortMenu: (menu) => {
+					setMenuLang(menu, settings.settingsLanguage);
+					this.returnFocus(menu, 'list:sort');
+				},
 				onToggleDeleted: (open) => {
 					this.deletedOpen = open;
-					this.nextFocus = 'list:deleted-more';
+					this.nextFocus = ['list:deleted-more'];
 					this.render();
 				},
 				onShowAllOverdue: () => {
 					this.allOverdue = true;
 					// The focus goes on to the first row it brings.
 					const first = overdueEntries(events, today, true).shown[overdue.shown.length];
-					if (first) this.nextFocus = `entry:${first.id}`;
+					if (first) this.nextFocus = [`entry:${first.id}`];
 					this.render();
 				},
 				onSort: (sort) => {
@@ -505,6 +479,17 @@ export class CalendarView extends ItemView {
 	step(direction: -1 | 1): void {
 		if (this.byWeek()) this.slideWeeks(direction);
 		else this.stepMonth(direction);
+		this.sayShown();
+	}
+
+	/** Has a screen reader told what a header button brought into view: the month, or the days of the weeks shown. */
+	private sayShown(): void {
+		const locale = this.plugin.dateLocale();
+		const { year, month } = windowMonth(this.window);
+		const days = windowWeeks({ ...this.window, rows: this.shownRows() }).flat();
+		const [first, last] = [days[0], days[days.length - 1]];
+		const shown = this.byWeek() && first !== undefined && last !== undefined ? formatRange(first, last, locale) : formatMonthLong(year, month, locale);
+		this.plugin.speaker.say(shown, 'shown');
 	}
 
 	/** The day selected, which the commands for the selected day act on. */
@@ -581,13 +566,37 @@ export class CalendarView extends ItemView {
 		const reveal = this.revealFocus;
 		const next = this.nextFocus;
 		this.revealFocus = false;
-		this.nextFocus = null;
+		this.nextFocus = [];
 		if (!focus) return;
-		const key = next ?? focus.key;
-		const kind = focusKind(key);
-		const same = this.focusables(kind);
-		const el = kind === 'day:' ? this.tabStop() : (same.find((e) => e.dataset.focus === key) ?? same[Math.min(focus.index, same.length - 1)] ?? this.tabStop());
+		const asked = next.map((key) => this.focusable(key)).find((el) => el !== null);
+		const same = this.focusables(focusKind(focus.key));
+		const el = asked ?? this.focusable(focus.key) ?? same[Math.min(focus.index, same.length - 1)] ?? this.tabStop();
 		el?.focus({ preventScroll: !reveal });
+	}
+
+	/** The control `key` names, or for a kind such as `entry:` the first of them; for a day the grid's one stop. */
+	private focusable(key: string): HTMLElement | null {
+		if (key.startsWith('day:')) return this.tabStop();
+		return this.focusables(key).find((el) => key.endsWith(':') || el.dataset.focus === key) ?? null;
+	}
+
+	/**
+	 * After an Undo here, the focus goes to the row of the entry that is back, `id`. Its day may not be
+	 * the one selected, which stays: then it goes where it would after a dismiss.
+	 */
+	focusRestored(id: string): void {
+		if (this.focused() === null) return;
+		this.focusAfterRow(this.plugin.deletions.list()[0]?.id);
+		this.nextFocus.unshift(`entry:${id}`);
+	}
+
+	/**
+	 * After an Undo row left, the focus goes to the row `next`, on its first button, so that Enter pressed
+	 * once more never drops a deletion unread; without one, to the first entry, or else the day.
+	 */
+	private focusAfterRow(next: number | undefined): void {
+		this.revealFocus = true;
+		this.nextFocus = [...(next === undefined ? [] : [`list:undo:${next}`, `list:copy:${next}`]), 'entry:', 'day:'];
 	}
 
 	/** The CSS properties a kind's color paints a bar or a row with; null is the theme accent. */
@@ -675,6 +684,11 @@ export class CalendarView extends ItemView {
 			const button = content.createEl('button', { text: label, attr: { 'data-focus': 'warning:settings' } });
 			button.addEventListener('click', () => showSettingsTab(this.app, tab));
 		}
+		const template = lacksHeadings(plugin.template) ? this.app.vault.getFileByPath(plugin.template.path) : null;
+		if (template) {
+			const button = content.createEl('button', { cls: 'mod-cta', text: s.openTemplate, attr: { 'data-focus': 'warning:template' } });
+			button.addEventListener('click', (evt) => void plugin.openNote(template, Keymap.isModEvent(evt), this.leaf));
+		}
 	}
 
 	/**
@@ -758,23 +772,14 @@ export class CalendarView extends ItemView {
 	}
 
 	/**
-	 * Wheeling over the calendar slides the window a week per `WHEEL_STEP_PX`, also while an entry
-	 * is being dragged, so the next month's first weeks come in under the current month's last. A
-	 * mouse wheel notch is one week; a trackpad moves a week each time its scroll adds up to a step.
+	 * Wheeling over the calendar slides the window a week at a time (see `createWheelSteps`), also while
+	 * an entry is being dragged, so the next month's first weeks come in under the current month's last.
 	 */
 	private onWeeksWheel(evt: WheelEvent): void {
-		if (evt.deltaY === 0) return;
+		if (evt.deltaY === 0 || evt.ctrlKey) return;
 		evt.preventDefault();
-		const px = evt.deltaY * (evt.deltaMode === WheelEvent.DOM_DELTA_LINE ? 33 : evt.deltaMode === WheelEvent.DOM_DELTA_PAGE ? 300 : 1);
-		if (evt.timeStamp - this.lastWheel > WHEEL_IDLE_MS || Math.sign(px) !== Math.sign(this.wheelDistance)) {
-			this.wheelDistance = 0;
-		}
-		this.lastWheel = evt.timeStamp;
-		this.wheelDistance += px;
-		if (Math.abs(this.wheelDistance) < WHEEL_STEP_PX) return;
-		const weeks = Math.sign(this.wheelDistance);
-		this.wheelDistance = 0;
-		this.slideWeeks(weeks);
+		const weeks = this.wheelSteps(evt);
+		if (weeks !== 0) this.slideWeeks(weeks);
 	}
 
 	private slideWeeks(weeks: number): void {
@@ -800,7 +805,7 @@ export class CalendarView extends ItemView {
 	private async openEvent(event: CalendarEvent, evt: MouseEvent | KeyboardEvent): Promise<void> {
 		const file = this.app.vault.getFileByPath(event.path);
 		if (!file) return;
-		await this.plugin.noteLeaf(Keymap.isModEvent(evt), this.leaf).openFile(file, { eState: { line: event.line } });
+		await this.plugin.openNote(file, Keymap.isModEvent(evt), this.leaf, { eState: { line: event.line } });
 	}
 
 	private stepMonth(months: number): void {

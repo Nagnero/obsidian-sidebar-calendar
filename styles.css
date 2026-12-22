@@ -147,9 +147,17 @@
 	background-color: var(--background-modifier-hover);
 }
 
+/* The plugin's own focus rings are drawn in the muted text color, which reads on a sidebar in every
+   theme; the theme's border for a focused field is too faint there. */
 .sidebar-calendar__day:focus-visible {
 	outline: none;
-	box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
+	box-shadow: inset 0 0 0 2px var(--text-muted);
+}
+
+.sidebar-calendar .clickable-icon:focus-visible,
+.sidebar-calendar .sidebar-calendar__day-list-undo-button:focus-visible {
+	outline: none;
+	box-shadow: inset 0 0 0 2px var(--text-muted);
 }
 
 .sidebar-calendar__weeks {
@@ -277,7 +285,7 @@ body.sidebar-calendar-is-moving:not(#_) * {
 }
 
 .sidebar-calendar__day.is-selected:focus-visible {
-	box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus), inset 0 0 0 3.5px var(--interactive-accent);
+	box-shadow: inset 0 0 0 2px var(--text-muted), inset 0 0 0 3.5px var(--interactive-accent);
 }
 
 .sidebar-calendar__day.is-in-range {
@@ -562,15 +570,18 @@ body.sidebar-calendar-is-moving:not(#_) * {
 	border-top: 1px solid var(--background-modifier-border);
 }
 
+/* The buttons go under the day's name when its longest word would not fit beside them. */
 .sidebar-calendar__day-list-header {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
 	margin-bottom: var(--size-4-1);
 }
 
 .sidebar-calendar__day-list-title {
-	min-width: 0;
+	flex: 1 1 min-content;
+	min-width: min-content;
 	font-size: var(--font-ui-small);
 	font-weight: var(--font-semibold);
 	color: var(--text-normal);
@@ -578,6 +589,7 @@ body.sidebar-calendar-is-moving:not(#_) * {
 
 .sidebar-calendar__day-list-actions {
 	flex: none;
+	margin-inline-start: auto;
 	display: flex;
 	align-items: center;
 	gap: var(--size-2-1);
@@ -606,7 +618,7 @@ body.sidebar-calendar-is-moving:not(#_) * {
 	padding: var(--size-4-1) var(--size-4-2);
 	font-size: var(--font-ui-small);
 	line-height: var(--line-height-tight);
-	color: var(--text-faint);
+	color: var(--text-muted);
 	text-wrap: pretty;
 }
 
@@ -714,7 +726,7 @@ body.sidebar-calendar-is-moving:not(#_) * {
 
 .sidebar-calendar__event-item:focus-visible {
 	outline: none;
-	box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
+	box-shadow: inset 0 0 0 2px var(--text-muted);
 }
 
 /* As wide as a box, so the titles line up. */
@@ -1066,6 +1078,18 @@ body.sidebar-calendar-is-moving:not(#_) * {
 	box-shadow: 0 0 0 2px var(--background-primary), 0 0 0 4px var(--text-normal);
 }
 
+/* Outside the ring of the color in use, so the two are told apart. */
+.sidebar-calendar-color .sidebar-calendar-color__swatch:focus-visible,
+.sidebar-calendar-color .sidebar-calendar-color__custom:focus-visible,
+.sidebar-calendar-color .sidebar-calendar-color__dot:focus-visible {
+	outline: 2px solid var(--text-muted);
+	outline-offset: 2px;
+}
+
+.sidebar-calendar-color .sidebar-calendar-color__dot[aria-pressed="true"]:focus-visible {
+	outline-offset: 5px;
+}
+
 /* The warnings read at the sidebar's size, not an editor callout's, so they do not crowd out the month. */
 .sidebar-calendar__warning {
 	--callout-padding: var(--size-4-2) var(--size-4-3);
@@ -1103,6 +1127,12 @@ body.sidebar-calendar-is-moving:not(#_) * {
 	white-space: nowrap;
 }
 
+/* The line the notices are read from, at the end of the window's body. */
+.sidebar-calendar__live {
+	top: 0;
+	inset-inline-start: 0;
+}
+
 /* Probes the theme for the color a bar of some kind is painted, and the text on it; see `barText`. */
 .sidebar-calendar__color-probe {
 	display: none;
@@ -1137,4 +1167,124 @@ body.sidebar-calendar-is-moving:not(#_) * {
 	min-width: var(--sidebar-calendar-target);
 	font-size: var(--font-ui-small);
 	color: var(--text-muted);
+}
+
+/* Windows high contrast and the like: the system's few colors replace the theme's, and backgrounds,
+   shadows and transparent text go, which is how most of the above is told apart. Here it is drawn with
+   borders and outlines in the system's colors instead. A category keeps its own color where it is
+   what is shown, in its swatches. */
+@media (forced-colors: active) {
+	.sidebar-calendar__day.is-selected {
+		border: 2px solid Highlight;
+	}
+
+	.sidebar-calendar__day.is-in-range {
+		border: 2px dashed Highlight;
+	}
+
+	/* Inside the selected day's border, so both are seen. */
+	.sidebar-calendar__day:focus-visible,
+	.sidebar-calendar__day.is-selected:focus-visible {
+		outline: 2px solid CanvasText;
+		outline-offset: -5px;
+	}
+
+	.sidebar-calendar__event-item:focus-visible {
+		outline: 2px solid Highlight;
+		outline-offset: -2px;
+	}
+
+	.sidebar-calendar button:focus-visible,
+	.sidebar-calendar .clickable-icon:focus-visible,
+	.sidebar-calendar .sidebar-calendar__day-list-undo-button:focus-visible,
+	.sidebar-calendar summary:focus-visible,
+	.sidebar-calendar-dialog button:focus-visible,
+	.sidebar-calendar-dialog input:focus-visible,
+	.sidebar-calendar-settings button:focus-visible,
+	.sidebar-calendar-settings select:focus-visible,
+	.sidebar-calendar-settings input:focus-visible,
+	.sidebar-calendar-settings .clickable-icon:focus-visible,
+	.sidebar-calendar-settings .checkbox-container:focus-within {
+		outline: 3px solid Highlight;
+		outline-offset: 1px;
+	}
+
+	.sidebar-calendar__day-number-slot.is-today .sidebar-calendar__day-number {
+		forced-color-adjust: none;
+		background-color: Highlight;
+		color: HighlightText;
+	}
+
+	.sidebar-calendar__note-dot {
+		background-color: CanvasText;
+	}
+
+	.sidebar-calendar__weeks .sidebar-calendar__bar {
+		border-inline: 1px solid CanvasText;
+	}
+
+	.sidebar-calendar__weeks .sidebar-calendar__bar.is-continued-before {
+		border-inline-start: none;
+	}
+
+	.sidebar-calendar__weeks .sidebar-calendar__bar.is-continued-after {
+		border-inline-end: none;
+	}
+
+	.sidebar-calendar__weeks .sidebar-calendar__bar.is-linked {
+		outline: 2px solid Highlight;
+	}
+
+	/* A thin line is filled, with a gap to the next one, and only outlined once done. */
+	.sidebar-calendar__weeks:not(.is-titled) .sidebar-calendar__bar {
+		border-block-color: Canvas;
+		background-color: CanvasText;
+	}
+
+	.sidebar-calendar__weeks:not(.is-titled) .sidebar-calendar__bar.is-done {
+		border-block-color: CanvasText;
+		background-color: Canvas;
+	}
+
+	.sidebar-calendar__weeks .sidebar-calendar__bar.is-done {
+		border-style: dashed;
+		opacity: 1;
+	}
+
+	/* The check is there for every task and hidden by its color until done, which is lost here. */
+	.sidebar-calendar__event-item:not(.is-done) .sidebar-calendar__event-check svg {
+		visibility: hidden;
+	}
+
+	.sidebar-calendar__event-item.is-done .sidebar-calendar__event-check {
+		opacity: 1;
+	}
+
+	.sidebar-calendar__event-swatch,
+	.sidebar-calendar__kind-swatch,
+	.sidebar-calendar-color .sidebar-calendar-color__swatch,
+	.sidebar-calendar-color .sidebar-calendar-color__dot {
+		forced-color-adjust: none;
+		outline: 1px solid CanvasText;
+	}
+
+	.sidebar-calendar__kind-buttons .sidebar-calendar__kind-btn[aria-pressed="true"],
+	.sidebar-calendar__duration-preset[aria-pressed="true"] {
+		forced-color-adjust: none;
+		background-color: Highlight;
+		box-shadow: none;
+		color: HighlightText;
+	}
+
+	.sidebar-calendar-color .sidebar-calendar-color__dot[aria-pressed="true"] {
+		outline: 3px double CanvasText;
+		outline-offset: 2px;
+	}
+
+	.sidebar-calendar-color .sidebar-calendar-color__swatch:focus-visible,
+	.sidebar-calendar-color .sidebar-calendar-color__dot:focus-visible,
+	.sidebar-calendar-color .sidebar-calendar-color__dot[aria-pressed="true"]:focus-visible {
+		outline: 3px solid Highlight;
+		outline-offset: 2px;
+	}
 }

@@ -75,6 +75,13 @@ export function undoText(record: Pick<DeletionRecord, 'offset' | 'removed' | 'be
 	return style === 'crlf' ? next.replace(/\n/g, '\r\n') : next;
 }
 
+/** The 0-based line of the entry of `record` in `text`, the note with its lines put back. */
+export function restoredLine(record: Pick<DeletionRecord, 'offset' | 'removed'>, text: string): number {
+	// The last entry of a note without a final line break took the break before it along.
+	const above = normal(text).slice(0, record.offset + (record.removed.startsWith('\n') ? 1 : 0));
+	return above.split('\n').length - 1;
+}
+
 /** Which line breaks a text has: only `\n` (or none), only `\r\n`, or a mix (a lone `\r` counts as a mix). */
 export function lineBreaks(text: string): 'lf' | 'crlf' | 'mixed' {
 	const crlf = (text.match(/\r\n/g) ?? []).length;
