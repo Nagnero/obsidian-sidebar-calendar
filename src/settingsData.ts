@@ -106,6 +106,11 @@ export const DEFAULT_SETTINGS: SidebarCalendarSettings = {
 	previousDailyNoteFormat: '',
 };
 
+/** The first day of the week for a first run, from the locale's (0 is Sunday, 6 Saturday): Monday, or else Sunday, the two there are to choose from. */
+export function defaultWeekStart(firstDay: number): Weekday {
+	return firstDay === 1 ? 1 : 0;
+}
+
 export const MIN_LANES = 1;
 export const MAX_LANES = 6;
 

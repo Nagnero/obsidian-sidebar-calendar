@@ -70,6 +70,7 @@ const copies = (data: Map<string, string>) => [...data.keys()].filter((path) => 
 for (const [what, bad] of [['cut short', '{"weekStart":1,"kinds":[{"name":"Work",'], ['empty', ''], ['a list', '[1]']] as const) {
 	test(`a damaged data.json (${what}) is copied beside itself before anything is written, and a notice says where`, async () => {
 		const app = await startPlugin(NOTE, bad);
+		for (let i = 0; i < 40 && app.data.get(DATA) === bad; i++) await app.settle();
 		const [copy, ...more] = copies(app.data);
 		assert.ok(copy !== undefined && copy.startsWith(`${DIR}/data-damaged-`));
 		assert.deepEqual(more, []);
@@ -118,4 +119,21 @@ test('a file that is only half written by a sync is read again, not taken for da
 	await saving;
 	assert.equal(app.saved().weekStart, 1);
 	assert.deepEqual([copies(app.data), notices], [[], []]);
+});
+
+test('a first install starts the week as Obsidian\'s locale does; settings there are, sound or damaged, see no change', async () => {
+	const { moment } = (await import('obsidian')) as unknown as { moment: { localeData: () => { firstDayOfWeek: () => number } } };
+	const real = moment.localeData;
+	try {
+		for (const [first, start] of [[1, 1], [0, 0], [6, 0]] as const) {
+			moment.localeData = () => ({ firstDayOfWeek: () => first });
+			assert.equal((await startPlugin(NOTE)).plugin.settings.weekStart, start, `locale starting on ${first}`);
+			assert.equal((await startPlugin(NOTE, { weekStart: 1 })).plugin.settings.weekStart, 1);
+			assert.equal((await startPlugin(NOTE, { weekStart: 0 })).plugin.settings.weekStart, 0);
+			assert.equal((await startPlugin(NOTE, { barStyle: 'line' })).plugin.settings.weekStart, 0, 'saved before by a version that left it out');
+			assert.equal((await startPlugin(NOTE, '{"week')).plugin.settings.weekStart, 0);
+		}
+	} finally {
+		moment.localeData = real;
+	}
 });

@@ -1,11 +1,15 @@
 import type { App, Editor, MarkdownView, TFile } from 'obsidian';
 import { LocalizedError } from '../i18n';
+import { assertEditable } from './editQueue';
 
 /**
  * Writes to notes the way an edit from the calendar should: a note being edited in a tab (Live
  * Preview or Source mode) is changed in that editor, so the change can be undone there, is never
  * overwritten by the editor's pending save, and reaches the calendar through `editor-change` at
  * once; a note that is closed, or open only in reading view, is changed on disk.
+ *
+ * Every write to an existing note goes through `rewriteNote` or `rewriteLine`, which refuse one with
+ * an unclosed code block or front matter (`assertEditable`), so no edit has to remember to.
  */
 
 /** `saving` is not in the API's types, but every `TextFileView` has it: whether a save is under way. */
@@ -70,10 +74,12 @@ export async function noteText(app: App, path: string): Promise<string | null> {
 }
 
 /**
- * Replaces the note's text with `rewrite` of it; an open editor gets only the changed span.
- * Returns false when `rewrite` gave null, so nothing was written. Throws when the note is gone.
+ * Replaces the note's text with `change` of it; an open editor gets only the changed span.
+ * Returns false when `change` gave null, so nothing was written. Throws when the note is gone, or
+ * must not be written to.
  */
-export async function rewriteNote(app: App, path: string, rewrite: (text: string) => string | null): Promise<boolean> {
+export async function rewriteNote(app: App, path: string, change: (text: string) => string | null): Promise<boolean> {
+	const rewrite = (text: string) => change(assertEditable(path, text));
 	const editor = await settledEditor(app, path);
 	if (editor) {
 		const before = editor.getValue();
@@ -94,11 +100,12 @@ export async function rewriteNote(app: App, path: string, rewrite: (text: string
 
 /**
  * Like `rewriteNote` for a change of the one 0-based `line`: an open editor gets just that line.
- * `rewrite` gives null when the note no longer has the entry the calendar showed there (a sync
+ * `change` gives null when the note no longer has the entry the calendar showed there (a sync
  * or an edit moved it); that throws, like a missing note, so the edit queue says why instead of
  * the edit doing nothing without a word.
  */
-export async function rewriteLine(app: App, path: string, line: number, rewrite: (text: string) => string | null): Promise<void> {
+export async function rewriteLine(app: App, path: string, line: number, change: (text: string) => string | null): Promise<void> {
+	const rewrite = (text: string) => change(assertEditable(path, text));
 	const changed = new LocalizedError((m) => m.noteChanged(path));
 	const editor = await settledEditor(app, path);
 	if (editor) {

@@ -531,7 +531,7 @@ export function setEntryEnd(text: string, day: DayKey, rules: ScheduleRules, lin
  * An entry's `line`, read on `day`, with its range token rewritten for an entry from `start` to
  * `end`. A token just before trailing parentheses is rewritten in place. A `~` date that names no
  * day, such as `~02-30` or `~30-40`, is part of the title (see `parseItem`) and stays: the new
- * token, if any, goes after it.
+ * token, if any, goes after it. A token there is keeps its form (see `keptToken`).
  */
 function withRange(line: string, day: DayKey, start: DayKey, end: DayKey): string {
 	const body = line.trimEnd();
@@ -546,7 +546,7 @@ function withRange(line: string, day: DayKey, start: DayKey, end: DayKey): strin
 	const head = found ? rest.slice(0, found.index) : rest;
 	// `~02-29` names no day from a start with no Feb 29 in the year ahead, but may from a new start:
 	// a one-day end written after it keeps it title text there.
-	const range = rangeToken(start, end) || (titleEnd(head + tail, start)?.end ? ` ~${end.slice(5)}` : '');
+	const range = (found ? keptToken(found, start, end) : rangeToken(start, end)) || (titleEnd(head + tail, start)?.end ? ` ~${end.slice(5)}` : '');
 	return head + range + tail + line.slice(body.length);
 }
 
@@ -569,6 +569,22 @@ function formatEntryLine(entry: NewEntry): string {
 export function rangeToken(start: DayKey, end: DayKey): string {
 	if (end === start) return '';
 	return ` ~${yearMonth(end).year === yearMonth(start).year ? end.slice(5) : end}`;
+}
+
+/**
+ * The token `found` in a line, rewritten for an entry from `start` to `end` in the form it was
+ * written in: with its year or without, `-` or `/`, `1` or `01`, and the space before it. A year is
+ * added only where the date would be read as another year's without it. Empty for one day.
+ */
+function keptToken(found: RegExpExecArray, start: DayKey, end: DayKey): string {
+	if (end === start) return '';
+	const [text, year, m, d, shortM, shortD] = found;
+	const bare = [m, d, shortM, shortD].some((part) => part?.length === 1);
+	const [endYear = '', ...monthDay] = end.split('-').map((part, i) => (bare && i > 0 ? String(Number(part)) : part));
+	const lead = text.slice(0, text.indexOf('~') + 1);
+	const short = lead + monthDay.join(text.includes('/') ? '/' : '-');
+	const read = RANGE_RE.exec(short);
+	return year === undefined && read && namedEnd(read, start) === end ? short : `${lead}${endYear}-${monthDay.join('-')}`;
 }
 
 /** A note's lines and the line break after each, `''` after the last one. */

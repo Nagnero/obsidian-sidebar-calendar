@@ -1,10 +1,24 @@
 import { Menu, setIcon, setTooltip } from 'obsidian';
 import { DayKey, todayKey } from '../date/dayKey';
 import type { DayListStrings } from '../i18n';
+import type { MoveTrouble, RowState } from '../data/deletions';
 import { LIST_SORTS, ListSort } from '../data/sortEntries';
 import type { CalendarEvent } from '../types';
 import { formatLongDay, formatRange, formatUntil } from '../date/formatDay';
 import { dialogOpen, KindPaint } from './renderMonth';
+
+/** The row of a deletion or a move (`moved`); `trouble` is where the entry of a half undone move is. */
+export interface UndoRow {
+	id: number;
+	text: string;
+	label: string;
+	undoLabel: string;
+	dismissLabel: string;
+	copyLabel: string;
+	state: RowState;
+	moved: boolean;
+	trouble: MoveTrouble | null;
+}
 
 export interface DayListModel {
 	day: DayKey;
@@ -18,9 +32,11 @@ export interface DayListModel {
 	overdue: readonly CalendarEvent[];
 	/** How many more overdue to-dos there are than `overdue` lists. */
 	moreOverdue: number;
-	/** The deletions that can be undone, newest first: each is a row under the day's name with its own Undo. */
-	/** Newest first; only the first `foldDeleted` show until `deletedOpen`. */
-	deleted: readonly { id: number; text: string; label: string; undoLabel: string; dismissLabel: string; copyLabel: string; state: 'live' | 'blocked' | 'changed' | 'missing' | 'back' }[];
+	/**
+	 * The deletions and moves that can be undone, newest first: each is a row under the day's name with
+	 * its own Undo. Only the first `foldDeleted` show until `deletedOpen`, and any whose entry is in neither note.
+	 */
+	deleted: readonly UndoRow[];
 	/** Why no entry can be added, shown instead of how to; null when one can. */
 	cannotAdd: string | null;
 	/** Whether entries are added by a long press, rather than by a double-click or a drag. */
@@ -101,14 +117,14 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 
 	// Rows in the list rather than a notice, which on a phone would cover the calendar's header. Each
 	// names its deletion and undoes only that one; the view announces a new one (`CalendarView.say`).
-	const foldable = model.deleted.length > model.foldDeleted;
-	for (const [index, deleted] of (foldable && !model.deletedOpen ? model.deleted.slice(0, model.foldDeleted) : model.deleted).entries()) {
+	const unfolded = model.deleted.filter((deleted, i) => i < model.foldDeleted || deleted.trouble === 'neither');
+	const foldable = model.deleted.length > unfolded.length;
+	for (const [index, deleted] of (model.deletedOpen ? model.deleted : unfolded).entries()) {
 		const row = list.createDiv({ cls: 'sidebar-calendar__day-list-undo', attr: { role: 'group', 'aria-label': deleted.label } });
 		// The words and, when the row cannot be undone now, the reason, one above the other, so the buttons keep their line.
 		const body = row.createDiv({ cls: 'sidebar-calendar__day-list-undo-body' });
 		body.createSpan({ cls: 'sidebar-calendar__day-list-undo-text', text: deleted.text, attr: { title: deleted.label } });
-		const why = { blocked: model.strings.undoNewerFirst, changed: model.strings.notPutBack, missing: model.strings.noteMissing, live: '', back: '' }[deleted.state];
-		const long = { blocked: model.strings.whyNewerFirst, changed: model.strings.whyChanged, missing: model.strings.whyMissing, live: '', back: '' }[deleted.state];
+		const [why, long] = undoNote(deleted, model.strings);
 		if (why !== '') body.createDiv({ cls: 'sidebar-calendar__day-list-undo-note', text: why, attr: { title: long, role: 'note', 'aria-description': long } });
 		// Only a deletion that can be undone now has an Undo: in one note the newest goes first.
 		if (deleted.state === 'live') {
@@ -132,10 +148,10 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 		}
 		// The button for the rows behind the newest sits in the newest row, so it takes no line of its own in a small list.
 		if (foldable && index === 0) {
-			const label = model.deletedOpen ? model.strings.hideEarlierDeletions : model.strings.earlierDeletions(model.deleted.length - model.foldDeleted);
+			const label = model.deletedOpen ? model.strings.hideEarlierDeletions : model.strings.earlierDeletions(model.deleted.length - unfolded.length);
 			const toggle = row.createEl('button', {
 				cls: 'clickable-icon sidebar-calendar__day-list-undo-more',
-				text: model.deletedOpen ? '−' : `+${model.deleted.length - model.foldDeleted}`,
+				text: model.deletedOpen ? '−' : `+${model.deleted.length - unfolded.length}`,
 				attr: { 'aria-label': label, title: label, 'aria-expanded': String(model.deletedOpen), 'data-focus': 'list:deleted-more' },
 			});
 			toggle.addEventListener('click', () => handlers.onToggleDeleted(!model.deletedOpen));
@@ -163,6 +179,24 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 	}
 	list.addEventListener('keydown', (evt) => stepRows(list, evt));
 	return list;
+}
+
+/** What the row of a deletion or move says under its words, short and in full; empty when its Undo works and nothing is amiss. */
+function undoNote({ state, moved, trouble }: UndoRow, t: DayListStrings): [string, string] {
+	if (trouble === 'neither') {
+		if (state === 'live') return [t.inNeither, t.whyNeither];
+		return state === 'blocked' ? [t.inNeitherWaits, t.whyNewerFirst] : [t.inNeitherOff, t.whyNeitherOff];
+	}
+	switch (state) {
+		case 'blocked':
+			return [t.undoNewerFirst, t.whyNewerFirst];
+		case 'changed':
+			return moved ? [t.moveChanged, t.whyMoveChanged] : [t.notPutBack, t.whyChanged];
+		case 'missing':
+			return [t.noteMissing, t.whyMissing];
+		default:
+			return trouble === 'both' ? [t.inBoth, t.whyBoth] : ['', ''];
+	}
 }
 
 /** Where a menu opened from the keyboard goes: under the start of `el`. */

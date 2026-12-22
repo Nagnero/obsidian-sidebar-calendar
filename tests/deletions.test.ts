@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DELETIONS_MAX, DeletionLog, hashText, lineBreaks, restoredLine, undoText } from '../src/data/deletions';
+import { DELETIONS_MAX, DeletionLog, hashText, lineBreaks, undoText } from '../src/data/deletions';
 import { deleteEntry } from '../src/data/parseSchedule';
 import { DAY_LIST_STRINGS, MESSAGE_STRINGS } from '../src/i18n';
 
@@ -339,7 +339,7 @@ test('the line an entry is back on, for the focus: a first, a middle and a last 
 			const { record } = new DeletionLog().add({ path: 'a.md', title, day: DAY, before: text, after: out.text, offset: out.offset, removed: out.removed });
 			const back = undoText(record, out.text);
 			assert.equal(back, text);
-			assert.equal(restoredLine(record, text), line, `${title} in ${JSON.stringify(text)}`);
+			assert.equal(record.line, line, `${title} in ${JSON.stringify(text)}`);
 		}
 	}
 });

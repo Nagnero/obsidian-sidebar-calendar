@@ -35,7 +35,7 @@ import { BarTitles } from './barTitles';
 import { createDayDrag, DayDrag } from './dayDrag';
 import { EntryLinks, linkEntries } from './entryLinks';
 import { LIST_HOLD_MS } from './longPress';
-import { renderDayList } from './renderDayList';
+import { renderDayList, UndoRow } from './renderDayList';
 import { formatRange } from '../date/formatDay';
 import { inSight } from '../notices';
 import { setMenuLang } from './openDialog';
@@ -398,12 +398,7 @@ export class CalendarView extends ItemView {
 				showDone: settings.showDone,
 				overdue: overdue.shown,
 				moreOverdue: overdue.more,
-				deleted: this.plugin.deletions.list().map((d) => {
-					const words = DAY_LIST_STRINGS[settings.settingsLanguage];
-					const full = words.deleted(d.title, formatRange(d.day, d.day, locale));
-					// Under its own day the row is shorter, to leave room for the day's entries; the day stays in its name for a screen reader.
-					return { id: d.id, text: d.day === this.selectedDay ? words.deletedHere(d.title) : full, label: full, undoLabel: words.undoLabel(d.title), dismissLabel: words.dismissLabel(d.title), copyLabel: words.copyLinesLabel(d.title), state: this.plugin.deletions.state(d.id) };
-				}),
+				deleted: this.undoRows(),
 				cannotAdd: this.plugin.cannotAdd(),
 				touch: Platform.isMobile,
 				foldDeleted: folded,
@@ -715,6 +710,35 @@ export class CalendarView extends ItemView {
 			if (!isTransparent(color)) return color;
 		}
 		return null;
+	}
+
+	/**
+	 * The rows of the deletions and moves kept, newest first. Under one of its own days a row is
+	 * shorter, to leave room for the day's entries; that day stays in its name for a screen reader.
+	 */
+	private undoRows(): UndoRow[] {
+		const { deletions, settings } = this.plugin;
+		const words = DAY_LIST_STRINGS[settings.settingsLanguage];
+		const states = deletions.states();
+		return deletions.list().map(({ id, title, day, target }) => {
+			const label = this.plugin.undoRowLabel(title, day, target);
+			const from = this.plugin.shortDays(day, day);
+			let text = label;
+			if (!target) text = day === this.selectedDay ? words.deletedHere(title) : label;
+			else if (day === this.selectedDay) text = words.movedRowTo(title, this.plugin.shortDays(target.start, target.end));
+			else if (target.start === this.selectedDay) text = words.movedRowFrom(title, from);
+			return {
+				id,
+				text,
+				label,
+				undoLabel: target ? words.undoMoveLabel(title) : words.undoLabel(title),
+				dismissLabel: words.dismissLabel(title),
+				copyLabel: words.copyLinesLabel(title),
+				state: states.get(id) ?? 'changed',
+				moved: target !== null,
+				trouble: deletions.trouble(id),
+			};
+		});
 	}
 
 	/**

@@ -13,6 +13,15 @@ const { default: SidebarCalendarPlugin } = await import('../../src/main');
 const globals = globalThis as unknown as { sleep: (ms: number) => Promise<void>; window: unknown };
 globals.sleep = (ms) => new Promise((resolve) => setTimeout(resolve, Math.min(ms, 1)));
 globals.window = { setInterval: () => 0 };
+// A notice with a button: its words are what the tests look at.
+Object.assign(globalThis, {
+	createFragment: (fill: (frag: unknown) => void) => {
+		const words: string[] = [];
+		const createEl = (opts?: { text?: string }) => (words.push(opts?.text ?? ''), { addEventListener: () => {} });
+		fill({ createSpan: createEl, createEl: (_tag: string, opts?: { text?: string }) => createEl(opts) });
+		return words.join(' | ');
+	},
+});
 
 export const DIR = '.obsidian/plugins/sidebar-calendar';
 export const DATA = `${DIR}/data.json`;
@@ -41,6 +50,8 @@ export class Tab {
 	data: string | null = '';
 	/** Makes the next saves fail, as a locked file does. */
 	failSaves = false;
+	/** The editor's texts before each change of it, for Ctrl+Z. */
+	private history: string[] = [];
 	private texts: Record<Mode, string>;
 	private savedText: string;
 	editor = {
@@ -74,6 +85,16 @@ export class Tab {
 	}
 	/** Typing in the editor, or a write into it; saved only by `save`, which Obsidian calls about two seconds later. */
 	edit(text: string): void {
+		this.history.push(this.texts.source);
+		this.setSource(text);
+	}
+	/** Ctrl+Z in the editor; returns whether there was something to undo. */
+	undo(): boolean {
+		const text = this.history.pop();
+		if (text !== undefined) this.setSource(text);
+		return text !== undefined;
+	}
+	private setSource(text: string): void {
 		this.texts.source = text;
 		this.env.workspace.trigger('editor-change', this.editor, this);
 		if (this.mode === 'source') this.share();
@@ -194,7 +215,7 @@ export async function startPlugin(files: Record<string, string>, settings?: stri
 		disk: (path: string) => env.contents.get(path),
 		saved: () => JSON.parse(env.data.get(DATA) ?? 'null') as Record<string, unknown>,
 		open: (path: string, mode: Mode) => {
-			const tab = new Tab(env, { path }, mode);
+			const tab = new Tab(env, env.app.vault.getFileByPath(path) ?? new TFile(path), mode);
 			env.tabs.push(tab);
 			return tab;
 		},

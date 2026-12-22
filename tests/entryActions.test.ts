@@ -128,7 +128,7 @@ test('a range keeps its length across a month and a year, and ~02-30 stays title
 	assert.equal(month?.block.lines[0], '- [ ] 출장 ~11-01');
 	assert.equal(month?.end, '2026-11-01');
 	const year = copyEntry(range, DAY, RULES, 1, '2026-12-31');
-	assert.equal(year?.block.lines[0], '- [ ] 출장 ~2027-01-02');
+	assert.equal(year?.block.lines[0], '- [ ] 출장 ~01-02', 'read from the end of December it is the next January');
 	assert.deepEqual(read('# 업무\n' + (year?.block.lines[0] ?? '') + '\n', '2026-12-31'), [['출장', '업무', '2027-01-02', true, 'open']]);
 	assert.equal(copyEntry('# 업무\n- [x] 송년회 ~02-30\n', DAY, RULES, 1, '2026-10-21')?.block.lines[0], '- [ ] 송년회 ~02-30');
 	// A to-do with a ~ end keeps it, with its length.
