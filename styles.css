@@ -193,9 +193,11 @@
 	-webkit-touch-callout: none;
 }
 
-body.sidebar-calendar-is-moving,
-body.sidebar-calendar-is-moving * {
-	cursor: grabbing !important;
+/* `:not(#_)` matches everything and weighs as much as an id, so this wins over the cursors the app
+   and themes give buttons, links and the editor. */
+body.sidebar-calendar-is-moving:not(#_),
+body.sidebar-calendar-is-moving:not(#_) * {
+	cursor: grabbing;
 }
 
 /* As wide as its text, up to 240 px. Left to the room right of the pointer instead, a card opened

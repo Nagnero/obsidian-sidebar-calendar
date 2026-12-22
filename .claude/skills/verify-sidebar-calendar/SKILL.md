@@ -18,7 +18,7 @@ Read [features/README.md](features/README.md) before driving, then follow the fe
 
 ## Requirements
 
-- Linux with `xvfb-run`, `unsquashfs` (`squashfs-tools`), `curl`, Node 20+.
+- Linux with `xvfb-run`, `unsquashfs` (`squashfs-tools`), `curl`, Node 22+.
 - `playwright` or `playwright-core` resolvable by `require`. Cloud sessions have it preinstalled. Elsewhere run `npm i --no-save playwright-core`. No browser download is needed; Obsidian is the browser.
 - Network access to `api.snapcraft.io` and `*.snapcraftcontent.com` for the first launch. The helper downloads Obsidian's official snap, checks the SHA3-384 the store publishes, unpacks it into `~/.cache/verify-sidebar-calendar/obsidian-<version>/`, and reuses it afterwards. On another OS, or to use an installed Obsidian, set `OBSIDIAN_BIN` to its executable (only verified on Linux).
 - If `DISPLAY` is set, Obsidian opens on that display instead of Xvfb.

@@ -164,6 +164,8 @@ export const SETTINGS_STRINGS: Record<SettingsLanguage, SettingsStrings> = { en,
 /** Warnings about the core Daily notes settings, shown on the calendar and in the settings tab. */
 export interface WarningStrings {
 	heading: string;
+	/** The heading when the only warnings are about notes that could not be read, which no setting fixes. */
+	notesHeading: string;
 	folderMissing: (folder: string) => string;
 	folderCaseVariant: (folder: string, actual: string) => string;
 	notesElsewhere: (folder: string) => string;
@@ -175,6 +177,8 @@ export interface WarningStrings {
 	templateNone: string;
 	localeFormat: (format: string) => string;
 	unrecognizedNotes: (count: number, folder: string, format: string, example: string) => string;
+	/** Daily notes whose file could not be read: the paths to name, and how many `more` there are. */
+	unreadableNotes: (paths: readonly string[], more: number) => string;
 	coreOff: string;
 }
 
@@ -190,6 +194,7 @@ const shownKo = (folders: readonly string[]) => folders.map(shown).join(', ');
 export const WARNING_STRINGS: Record<SettingsLanguage, WarningStrings> = {
 	en: {
 		heading: 'Daily notes settings',
+		notesHeading: 'Daily notes',
 		folderMissing: (folder) =>
 			`The daily notes folder ${shown(folder)} does not exist, so no notes are shown. Fix it in Settings → Daily notes.`,
 		folderCaseVariant: (folder, actual) =>
@@ -206,10 +211,13 @@ export const WARNING_STRINGS: Record<SettingsLanguage, WarningStrings> = {
 			`The date format "${format}" uses month or weekday names, so notes named in another language are not shown. Use numbers only if you switch Obsidian's language.`,
 		unrecognizedNotes: (count, folder, format, example) =>
 			`${count === 1 ? '1 note' : `${count} notes`} in ${shown(folder)} (such as "${example}") ${count === 1 ? 'does' : 'do'} not match the date format "${format}", so ${count === 1 ? 'it is' : 'they are'} not shown and no entries are added to ${count === 1 ? 'its day' : 'their days'}. Set the format back in Settings → Daily notes, or rename the notes.`,
+		unreadableNotes: (paths, more) =>
+			`${paths.length + more === 1 ? 'This note' : 'These notes'} could not be read, so ${paths.length + more === 1 ? 'its' : 'their'} entries are not shown: ${paths.map(shown).join(', ')}${more > 0 ? ` and ${more} more` : ''}. The file may not be downloaded to this device yet, or another app may be blocking it. The calendar keeps trying, and shows the entries once it can read them.`,
 		coreOff: 'The core Daily notes plugin is turned off, so nothing can be shown. Turn it on in Settings → Core plugins.',
 	},
 	ko: {
 		heading: '일일 노트 설정',
+		notesHeading: '일일 노트',
 		folderMissing: (folder) =>
 			`일일 노트 폴더로 지정된 ${shown(folder)} 폴더가 없어 노트를 표시하지 못합니다. 설정 → 일일 노트에서 폴더를 고치세요.`,
 		folderCaseVariant: (folder, actual) =>
@@ -226,6 +234,8 @@ export const WARNING_STRINGS: Record<SettingsLanguage, WarningStrings> = {
 			`날짜 형식 "${format}"에 월이나 요일 이름이 들어 있어, 다른 언어로 만든 노트는 표시되지 않습니다. Obsidian 언어를 바꿔 가며 쓴다면 숫자로만 된 형식을 고르세요.`,
 		unrecognizedNotes: (count, folder, format, example) =>
 			`${shown(folder)} 폴더에 날짜 형식 "${format}"에 맞지 않는 노트가 ${count}개 있습니다(예: "${example}"). 이 노트는 표시하지 않고, 그 날짜에는 일정도 추가하지 않습니다. 설정 → 일일 노트에서 형식을 되돌리거나 노트 이름을 바꾸세요.`,
+		unreadableNotes: (paths, more) =>
+			`읽을 수 없어 항목을 표시하지 못한 노트가 있습니다: ${shownKo(paths)}${more > 0 ? ` 외 ${more}개` : ''}. 파일이 아직 이 기기에 다운로드되지 않았거나 다른 앱이 막고 있을 수 있습니다. 캘린더가 계속 다시 시도하며, 읽을 수 있게 되면 항목을 표시합니다.`,
 		coreOff: "코어 플러그인 '일일 노트'가 꺼져 있어 아무것도 표시하지 못합니다. 설정 → 코어 플러그인에서 켜세요.",
 	},
 };
@@ -379,6 +389,16 @@ export function dailyNotesWarnings(
 	// Every add fails until a template is set, and a new vault starts this way.
 	if (show.template && template.status === 'no-template') warnings.push(t.templateNone);
 	return warnings;
+}
+
+/** How many of the notes that could not be read the warning names. */
+const UNREADABLE_NAMED = 3;
+
+/** The warning about the daily notes at `paths`, which could not be read; null when there are none. */
+export function unreadableWarning(paths: readonly string[], t: WarningStrings): string | null {
+	if (paths.length === 0) return null;
+	const named = paths.slice(0, UNREADABLE_NAMED);
+	return t.unreadableNotes(named, paths.length - named.length);
 }
 
 /** The header buttons' labels for one way of stepping through the calendar. */
@@ -660,8 +680,16 @@ export interface MessageStrings {
 	templateNotEditable: (path: string, mark: string, day: string) => string;
 	noteNotFound: (path: string) => string;
 	noteChanged: (path: string) => string;
+	/** A note whose own save has not finished after a while, so an edit of it was not made. */
+	noteBusy: (path: string) => string;
 	unclosedCodeBlock: (path: string) => string;
 	unclosedFrontmatter: (path: string) => string;
+	/** data.json was damaged when the plugin started; `copy` is where the damaged file was kept. */
+	settingsDamaged: (copy: string) => string;
+	/** data.json was found damaged while the plugin ran, just before saving over it. */
+	settingsDamagedLater: (copy: string) => string;
+	/** The damaged data.json at `path` could not be copied (`reason`), so nothing is saved over it. */
+	settingsNotKept: (path: string, reason: string) => string;
 }
 
 export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
@@ -722,8 +750,15 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 			`the daily notes template "${path}" could not be read (${error}), so no daily note was made for ${day}. Fix the template in Settings → Daily notes.`,
 		templateNotEditable: (path, mark, day) =>
 			`the daily notes template "${path}" leaves a ${mark === '---' ? 'frontmatter' : 'code block'} (${mark}) unclosed, so no daily note was made for ${day}: entries could not be added to it. Close it in the template and try again.`,
+		settingsDamaged: (copy) =>
+			`Sidebar Calendar's settings file was damaged and could not be read, so it started with the default settings; set your category colors and other settings again. A copy of the damaged file is at ${copy}.`,
+		settingsDamagedLater: (copy) =>
+			`Sidebar Calendar's settings file was damaged by a sync or another app, so the settings in use were saved again. A copy of the damaged file is at ${copy}.`,
+		settingsNotKept: (path, reason) =>
+			`Sidebar Calendar's settings file ${path} could not be read, and no copy of it could be made (${reason}). So as not to overwrite it, changes to the settings are not saved until you repair or delete the file.`,
 		noteNotFound: (path) => `${path} was not found`,
 		noteChanged: (path) => `${path} changed since the calendar showed it. Try again.`,
+		noteBusy: (path) => `${path} is still being saved; try again`,
 		unclosedCodeBlock: (path) => `${path} has an unclosed code block (\`\`\`); close it and try again`,
 		unclosedFrontmatter: (path) => `${path} has unclosed frontmatter (---); close it and try again`,
 	},
@@ -784,8 +819,15 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 			`일일 노트 템플릿 "${path}" 파일을 읽지 못해(${error}) ${day} 일일 노트를 만들지 않았습니다. 설정 → 일일 노트에서 템플릿을 고치세요.`,
 		templateNotEditable: (path, mark, day) =>
 			`일일 노트 템플릿 "${path}"에 닫히지 않은 ${mark === '---' ? '프런트매터' : '코드 블록'}(${mark}) 부분이 있어, 일정을 넣을 수 없으므로 ${day} 일일 노트를 만들지 않았습니다. 템플릿에서 닫은 뒤 다시 시도하세요.`,
+		settingsDamaged: (copy) =>
+			`Sidebar Calendar 설정 파일이 손상되어 읽을 수 없어 기본 설정으로 시작했습니다. 분류 색상을 비롯한 설정을 다시 지정해야 합니다. 손상된 파일의 사본은 ${copy}에 있습니다.`,
+		settingsDamagedLater: (copy) =>
+			`Sidebar Calendar 설정 파일이 동기화나 다른 앱 때문에 손상되어, 지금 쓰는 설정으로 다시 저장했습니다. 손상된 파일의 사본은 ${copy}에 있습니다.`,
+		settingsNotKept: (path, reason) =>
+			`Sidebar Calendar 설정 파일(${path})을 읽을 수 없고 사본도 만들지 못했습니다(${reason}). 파일을 덮어쓰지 않도록, 파일을 고치거나 지울 때까지 설정 변경은 저장되지 않습니다.`,
 		noteNotFound: (path) => `${path} 파일을 찾을 수 없습니다`,
 		noteChanged: (path) => `캘린더에 표시된 뒤 ${path} 노트가 바뀌었습니다. 다시 시도하세요.`,
+		noteBusy: (path) => `${path} 노트를 아직 저장하는 중입니다. 다시 시도하세요`,
 		unclosedCodeBlock: (path) => `${path}에 닫히지 않은 코드 블록(\`\`\`)이 있습니다. 닫은 뒤 다시 시도하세요`,
 		unclosedFrontmatter: (path) => `${path}에 닫히지 않은 프런트매터(---)가 있습니다. 닫은 뒤 다시 시도하세요`,
 	},

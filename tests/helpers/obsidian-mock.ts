@@ -48,6 +48,53 @@ export class TFolder extends TAbstractFile {
 
 export class App {}
 
+/** A plugin with its data.json in the vault's adapter, read and written as Obsidian's `loadData` and `saveData` do. */
+export class Plugin {
+	constructor(public app: { vault: { adapter: { read(path: string): Promise<string>; write(path: string, text: string): Promise<void> } } }, public manifest: { id: string; dir: string }) {}
+	async loadData(): Promise<unknown> {
+		try {
+			return JSON.parse(await this.app.vault.adapter.read(`${this.manifest.dir}/data.json`));
+		} catch (err) {
+			return (err as { code?: string }).code === 'ENOENT' ? null : undefined;
+		}
+	}
+	async saveData(data: unknown): Promise<void> {
+		await this.app.vault.adapter.write(`${this.manifest.dir}/data.json`, JSON.stringify(data, null, 2));
+	}
+	addCommand(): void {}
+	removeCommand(): void {}
+	addRibbonIcon(): FakeElement {
+		return new FakeElement('DIV', new FakeDocument());
+	}
+	addSettingTab(): void {}
+	register(): void {}
+	registerView(): void {}
+	registerEvent(): void {}
+	registerInterval(): void {}
+	registerEditorExtension(): void {}
+}
+
+/** Only there to be extended or compared with; no test draws them. */
+export class ItemView {}
+export class Menu {}
+export class Setting {}
+export class SuggestModal {}
+export class WorkspaceLeaf {}
+export class WorkspaceWindow {}
+export class PluginSettingTab {
+	containerEl = { isShown: () => false };
+}
+export const Keymap = { isModEvent: () => false };
+export const setIcon = (): void => {};
+export const setTooltip = (): void => {};
+/** False, so the first run does not open the calendar. */
+export const requireApiVersion = (): boolean => false;
+
+/** Runs `fn` at once: what is tested is what happens, not how long it is held back. */
+export function debounce<A extends unknown[]>(fn: (...args: A) => unknown) {
+	return Object.assign((...args: A) => void fn(...args), { cancel: () => {}, run: () => {} });
+}
+
 /**
  * The device the code under test runs on; a test sets what it needs and puts it back. Not in
  * Obsidian's typings, `hasPhysicalKeyboard` decides what its `Modal.open` focuses (see `Modal`).

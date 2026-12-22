@@ -2,14 +2,14 @@ import { EditorView } from '@codemirror/view';
 import { debounce, Menu, moment, Notice, PaneType, Platform, Plugin, requireApiVersion, TAbstractFile, TFile, TFolder, WorkspaceLeaf, WorkspaceWindow } from 'obsidian';
 import { VIEW_TYPE_SIDEBAR_CALENDAR } from './constants';
 import { sanitizeSettings, SidebarCalendarSettings, SidebarCalendarSettingTab } from './settings';
-import { activeKinds, confirmFormat, Kind, kindsTemplate, previousFormat, reconcileKinds } from './settingsData';
+import { activeKinds, confirmFormat, isSettingsData, Kind, kindsTemplate, mergeSettings, previousFormat, reconcileKinds } from './settingsData';
 import { addDays, DayKey, diffDays, todayKey } from './date/dayKey';
 import { CALENDAR_STRINGS, CalendarStrings, DAY_LIST_STRINGS, dateLocale, defaultSettingsLanguage, errorText, MESSAGE_STRINGS, MessageStrings } from './i18n';
 import { DailyNotes, TemplateHeadings } from './data/DailyNotes';
 import { assertEditable, createEditQueue } from './data/editQueue';
 import { DeletionLog, DeletionRecord, hashText, RowState, undoText } from './data/deletions';
 import { EventStore } from './data/EventStore';
-import { noteText, openEditor, rewriteLine, rewriteNote } from './data/noteWrites';
+import { inReadingView, noteText, openEditor, rewriteLine, rewriteNote } from './data/noteWrites';
 import { appendScheduleLine, changeEntryKind, convertEntry, copyEntry, countSubheadings, deleteEntry, lineTitle, NewEntry, parseSchedule, putEntry, rangeToken, retitleEntry, retitleLine, ScheduleRules, setEntryEnd, setEntryTask, takeEntry, templateSubheadingLevel } from './data/parseSchedule';
 import type { CalendarEvent } from './types';
 import { AddEntryModal, refuseTitle } from './ui/AddEntryModal';
@@ -45,6 +45,15 @@ export default class SidebarCalendarPlugin extends Plugin {
 	/** `reconcileDeletions` a moment after the last change of a note, so a burst of keystrokes redraws once. */
 	private readonly reconcileSoon = debounce(() => this.reconcileDeletions(), 200);
 	settings!: SidebarCalendarSettings;
+	/** The settings as data.json had them when last read or written, to tell what changed here from what changed there. */
+	private settingsOnFile!: SidebarCalendarSettings;
+	/** Reads and writes of data.json, one after another. */
+	private settingsQueue: Promise<unknown> = Promise.resolve();
+	/** The text of the damaged data.json a copy was last kept of, so it is copied and told of once. */
+	private keptDamaged: string | null = null;
+	/** Whether it was said that a damaged data.json could not be copied. */
+	private toldNotKept = false;
+	private calendarTab: SidebarCalendarSettingTab | null = null;
 	eventStore!: EventStore;
 	dailyNotes!: DailyNotes;
 	/** Runs entry edits one at a time; a failed one shows a notice. See `createEditQueue`. */
@@ -66,7 +75,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 	private refreshedFor: string | null = null;
 
 	async onload() {
-		await this.loadSettings();
+		const damaged = await this.loadSettings();
 		this.dailyNotes = new DailyNotes(
 			this.app,
 			(format) => previousFormat(this.settings, format),
@@ -83,7 +92,8 @@ export default class SidebarCalendarPlugin extends Plugin {
 		});
 		this.registerCommands();
 
-		this.addSettingTab(new SidebarCalendarSettingTab(this.app, this));
+		this.calendarTab = new SidebarCalendarSettingTab(this.app, this);
+		this.addSettingTab(this.calendarTab);
 
 		// A right-click outside the selection moves the cursor only after `editor-menu` has run, so
 		// the menu would describe the line the cursor was on before. Move it first.
@@ -104,6 +114,8 @@ export default class SidebarCalendarPlugin extends Plugin {
 			if (entry) this.addEntryItems(menu, { ...entry, path: file.path, start: day });
 		}));
 		this.registerAutoRefresh();
+		// Its copy is kept; a sound file in its place stops the next start from finding it damaged again.
+		if (damaged) void this.persistSettings();
 
 		this.app.workspace.onLayoutReady(() => {
 			void this.refresh();
@@ -160,7 +172,10 @@ export default class SidebarCalendarPlugin extends Plugin {
 			renderEdit.cancel();
 			this.reconcileSoon.cancel();
 		});
-		this.registerEvent(this.app.workspace.on('editor-change', (editor, { file }) => {
+		this.registerEvent(this.app.workspace.on('editor-change', (editor, info) => {
+			// A reading view's hidden editor is not the note; its file tells what changes there.
+			if (inReadingView(info)) return;
+			const { file } = info;
 			if (file && this.deletions.has(file.path)) void this.deletionNoteChanged(file.path, editor.getValue());
 			const day = file ? this.dailyNotes.dayOf(file) : null;
 			if (file && day !== null && this.eventStore.updateNote(file.path, day, editor.getValue())) renderEdit();
@@ -212,6 +227,10 @@ export default class SidebarCalendarPlugin extends Plugin {
 			this.dailyNotes.invalidate();
 			refresh();
 		}, 2_000));
+
+		this.registerInterval(window.setInterval(() => {
+			void this.eventStore.retryUnreadable().then((recovered) => recovered && this.refreshViews());
+		}, 5_000));
 
 		// Move "today" forward when the date changes while Obsidian stays open.
 		let today = todayKey();
@@ -322,11 +341,119 @@ export default class SidebarCalendarPlugin extends Plugin {
 		if (reveal) await workspace.revealLeaf(leaf);
 	}
 
-	async loadSettings() {
-		const data: unknown = await this.loadData();
+	/**
+	 * Loads the settings from data.json, or the defaults when there is none or it is damaged; a
+	 * damaged one is copied first, and a notice says so. Returns whether it was damaged.
+	 */
+	async loadSettings(): Promise<boolean> {
+		const data = await this.readSettings();
 		this.settings = sanitizeSettings(data);
 		// A first run speaks the language Obsidian is set to; a saved choice is kept.
 		if (data === null || data === undefined) this.settings.settingsLanguage = defaultSettingsLanguage(moment.locale());
+		this.settingsOnFile = sanitizeSettings(this.settings);
+		if (data === undefined) await this.keepDamaged((m) => m.settingsDamaged);
+		return data === undefined;
+	}
+
+	/**
+	 * What data.json holds: null when there is none, undefined when it is damaged or cannot be read.
+	 * A sync may be writing it right now, so it is damaged only if it still is a moment later.
+	 */
+	private async readSettings(): Promise<unknown> {
+		for (let tries = 0; tries < 3; tries++) {
+			if (tries > 0) await sleep(300);
+			const data: unknown = await this.loadData();
+			if (data === null || isSettingsData(data)) return data;
+		}
+		return undefined;
+	}
+
+	/**
+	 * Copies the damaged data.json beside itself and says where, in the words of `say`. Returns
+	 * whether a copy is kept, so that data.json may be written over; when none could be made, that
+	 * is said once, and the file is left as it is.
+	 */
+	private async keepDamaged(say: (m: MessageStrings) => (copy: string) => string): Promise<boolean> {
+		const { adapter, configDir } = this.app.vault;
+		const dir = this.manifest.dir ?? `${configDir}/plugins/${this.manifest.id}`;
+		const path = `${dir}/data.json`;
+		try {
+			// Gone since: nothing to keep.
+			if (!(await adapter.exists(path))) return true;
+			const text = await adapter.read(path);
+			if (text === this.keptDamaged) return true;
+			const name = `${dir}/data-damaged-${moment().format('YYYYMMDD-HHmmss')}`;
+			let copy = `${name}.json`;
+			for (let n = 2; await adapter.exists(copy); n++) copy = `${name}-${n}.json`;
+			await adapter.copy(path, copy);
+			this.keptDamaged = text;
+			this.toldNotKept = false;
+			new Notice(say(this.messages())(copy), 0);
+			return true;
+		} catch (err) {
+			console.error(err);
+			const m = this.messages();
+			if (!this.toldNotKept) new Notice(m.settingsNotKept(path, errorText(err, m)), 0);
+			this.toldNotKept = true;
+			return false;
+		}
+	}
+
+	/**
+	 * Takes up what data.json has now (`data`), except for changes made here that are not saved yet
+	 * (see `mergeSettings`). The settings stay the same object, which open views and the settings
+	 * tab hold on to. Returns whether anything changed, and whether the language did.
+	 */
+	private takeSettings(data: unknown): { changed: boolean; language: boolean } {
+		const before = JSON.stringify(this.settings);
+		const { settingsLanguage } = this.settings;
+		const onFile = sanitizeSettings(data);
+		Object.assign(this.settings, mergeSettings(this.settingsOnFile, this.settings, onFile));
+		this.settingsOnFile = sanitizeSettings(data);
+		return { changed: JSON.stringify(this.settings) !== before, language: this.settings.settingsLanguage !== settingsLanguage };
+	}
+
+	/**
+	 * Writes the settings to data.json. The file is read first: what another device changed in it
+	 * since is taken up instead of being written over with the values from before, and a damaged one
+	 * is copied before it is replaced, or left alone if it cannot be.
+	 */
+	async persistSettings(): Promise<void> {
+		const written = this.settingsQueue.then(async () => {
+			const data = await this.readSettings();
+			if (data === undefined && !(await this.keepDamaged((m) => m.settingsDamagedLater))) return null;
+			const taken = data === null || data === undefined ? null : this.takeSettings(data);
+			this.settingsOnFile = sanitizeSettings(this.settings);
+			await this.saveData(this.settings);
+			return taken;
+		});
+		this.settingsQueue = written.catch(() => null);
+		const taken = await written;
+		if (taken?.changed) await this.showTakenSettings(taken.language);
+	}
+
+	/**
+	 * Obsidian calls this when data.json changed underneath the running plugin, as a sync does. A
+	 * damaged file is left for the next save, which keeps a copy of it: the settings in use are sound.
+	 */
+	async onExternalSettingsChange(): Promise<void> {
+		const read = this.settingsQueue.then(async () => {
+			const data = await this.readSettings();
+			return data === null || data === undefined ? null : this.takeSettings(data);
+		});
+		this.settingsQueue = read.catch(() => null);
+		const taken = await read;
+		if (taken?.changed) await this.showTakenSettings(taken.language);
+	}
+
+	/**
+	 * Shows settings taken up from data.json everywhere they are used. Nothing is saved: two devices
+	 * whose templates differ for now would otherwise answer each other's kinds with their own for ever.
+	 */
+	private async showTakenSettings(language: boolean): Promise<void> {
+		if (language) this.applyLanguage();
+		await this.refresh(false);
+		this.calendarTab?.refreshIfShown();
 	}
 
 	/**
@@ -334,7 +461,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 	 * changed (the categories, the to-do sub-heading, plain items); anything else only redraws.
 	 */
 	async saveSettings() {
-		await this.saveData(this.settings);
+		await this.persistSettings();
 		if (this.eventStore.isStale()) await this.reloadEvents();
 		else this.refreshViews();
 	}
@@ -396,7 +523,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 		const t = this.strings();
 		new AddEntryModal(this.app, t, range, hint, kinds, settings.lastKind, start !== end, refuseTitle(t, start, end), (title, kind, onCalendar) => {
 			settings.lastKind = kind;
-			void this.saveData(settings);
+			void this.persistSettings();
 			view?.showDay(start);
 			void this.addEntry({ title, start, end }, kind, onCalendar);
 		}).open();
@@ -856,10 +983,11 @@ export default class SidebarCalendarPlugin extends Plugin {
 	}
 
 	/**
-	 * Re-reads the template's H1s and matches the stored kinds to them, saving only on a change.
+	 * Re-reads the template's H1s and matches the stored kinds to them, saving only on a change (and
+	 * not at all without `write`; see `showTakenSettings`).
 	 * Returns whether the kinds or the template changed.
 	 */
-	async syncKinds(): Promise<boolean> {
+	async syncKinds(write = true): Promise<boolean> {
 		const generation = ++this.syncGeneration;
 		const before = this.template;
 		const read = await this.dailyNotes.templateHeadings();
@@ -879,15 +1007,15 @@ export default class SidebarCalendarPlugin extends Plugin {
 		const kinds = reconcileKinds(settings.kinds, this.template.h1s);
 		const kindsChanged = kinds.length !== settings.kinds.length || kinds.some((k, i) => k !== settings.kinds[i]);
 		if (kindsChanged) settings.kinds = kinds;
-		if (save || kindsChanged) await this.saveData(settings);
+		if (write && (save || kindsChanged)) await this.persistSettings();
 		return kindsChanged || before.status !== this.template.status || before.h1s.join('\n') !== this.template.h1s.join('\n');
 	}
 
 	/** Syncs the kinds with the template, then re-reads the daily notes. */
-	async refresh(): Promise<void> {
+	async refresh(write = true): Promise<void> {
 		this.refreshedFor = this.dailyNotes.signature();
-		await this.rememberFormat();
-		await this.syncKinds();
+		await this.rememberFormat(write);
+		await this.syncKinds(write);
 		await this.reloadEvents();
 	}
 
@@ -896,10 +1024,10 @@ export default class SidebarCalendarPlugin extends Plugin {
 	 * notes still named in the old format are warned about and never get a second note for their
 	 * day (see `confirmFormat`). Also rebuilds the daily note index here, off the render path.
 	 */
-	private async rememberFormat(): Promise<void> {
+	private async rememberFormat(write: boolean): Promise<void> {
 		const format = this.dailyNotes.format();
 		if (format === null || !confirmFormat(this.settings, format, this.dailyNotes.noteCount())) return;
-		await this.saveData(this.settings);
+		if (write) await this.persistSettings();
 	}
 
 	/**

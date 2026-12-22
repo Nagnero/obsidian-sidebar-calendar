@@ -28,6 +28,7 @@ const ARGS: Record<string, unknown[]> = {
 	weeksCount: [4],
 	unrecognizedNotes: [47, '⟦1⟧', '⟦2⟧', '⟦3⟧'],
 	movedNotes: [47, ['⟦1⟧']],
+	unreadableNotes: [['⟦1⟧'], 47],
 	notesOutside: [47, ['⟦1⟧'], '⟦2⟧'],
 	subheadingRenamed: [47, '⟦1⟧', '⟦2⟧'],
 	presetDays: [47],

@@ -21,7 +21,7 @@ import {
 	windowWeeks,
 } from '../date/weekWindow';
 import { eventsOnDay } from '../layout/weekLayout';
-import { DAY_LIST_STRINGS, dailyNotesWarnings, SETTINGS_STRINGS, WARNING_STRINGS } from '../i18n';
+import { DAY_LIST_STRINGS, dailyNotesWarnings, SETTINGS_STRINGS, unreadableWarning, WARNING_STRINGS } from '../i18n';
 import { barTextColor, isTransparent, kindColorCss, Rgb } from '../kindColor';
 import { canOpenSettingsTab, showSettingsTab } from '../settingsNav';
 import { sortEntries } from '../data/sortEntries';
@@ -458,12 +458,12 @@ export class CalendarView extends ItemView {
 				},
 				onSort: (sort) => {
 					settings.listSort = sort;
-					void this.plugin.saveData(settings);
+					void this.plugin.persistSettings();
 					this.plugin.refreshViews();
 				},
 				onShowDone: (showDone) => {
 					settings.showDone = showDone;
-					void this.plugin.saveData(settings);
+					void this.plugin.persistSettings();
 					this.plugin.refreshViews();
 				},
 			},
@@ -643,18 +643,21 @@ export class CalendarView extends ItemView {
 	/**
 	 * Says what in the core Daily notes settings keeps the calendar from reading notes (the plugin
 	 * off, a folder or template that is not where the settings say, notes named in another format),
-	 * since otherwise it would just look empty. It can be folded to its title, and it does not count
+	 * and which notes could not be read, since otherwise it would just look empty. It can be folded to its title, and it does not count
 	 * toward the one-week view: the month stays whole while the user works out the warning.
 	 */
 	private renderWarnings(root: HTMLElement): void {
 		const { plugin } = this;
 		const t = WARNING_STRINGS[plugin.settings.settingsLanguage];
-		const warnings = dailyNotesWarnings(plugin.template, plugin.dailyNotes.issues(), t, { template: true, localeFormat: false });
+		const ofSettings = dailyNotesWarnings(plugin.template, plugin.dailyNotes.issues(), t, { template: true, localeFormat: false });
+		const unreadable = unreadableWarning(plugin.eventStore.unreadableNotes(), t);
+		const warnings = unreadable === null ? ofSettings : [...ofSettings, unreadable];
+		const heading = ofSettings.length > 0 ? t.heading : t.notesHeading;
 		if (warnings.length === 0) return;
 		const callout = root.createEl('details', { cls: 'callout sidebar-calendar__warning', attr: { 'data-callout': 'warning' } });
 		callout.open = this.warningsOpen;
 		const title = callout.createEl('summary', { cls: 'callout-title' });
-		title.createDiv({ cls: 'callout-title-inner', text: warnings.length === 1 ? t.heading : `${t.heading} (${warnings.length})` });
+		title.createDiv({ cls: 'callout-title-inner', text: warnings.length === 1 ? heading : `${heading} (${warnings.length})` });
 		const fold = title.createDiv({ cls: 'callout-fold' });
 		setIcon(fold, 'chevron-down');
 		fold.toggleClass('is-collapsed', !callout.open);
@@ -664,7 +667,8 @@ export class CalendarView extends ItemView {
 		});
 		const content = callout.createDiv({ cls: 'callout-content' });
 		for (const warning of warnings) content.createEl('p', { text: warning });
-		// Each warning is fixed in the core plugin's settings, or by turning it on in Core plugins.
+		// Each of the others is fixed in the core plugin's settings, or by turning it on in Core plugins.
+		if (ofSettings.length === 0) return;
 		const s = SETTINGS_STRINGS[plugin.settings.settingsLanguage];
 		const [tab, label] = plugin.template.status === 'off' ? ['plugins', s.openCorePlugins] : ['daily-notes', s.openDailyNotesSettings];
 		if (canOpenSettingsTab(this.app, tab)) {

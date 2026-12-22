@@ -2,24 +2,68 @@ import type { App, Editor, MarkdownView, TFile } from 'obsidian';
 import { LocalizedError } from '../i18n';
 
 /**
- * Writes to notes the way an edit from the calendar should: a note open in an editor is changed in
- * that editor, so the change can be undone there, is never overwritten by the editor's pending
- * save, and reaches the calendar through `editor-change` at once; a closed note is changed on disk.
+ * Writes to notes the way an edit from the calendar should: a note being edited in a tab (Live
+ * Preview or Source mode) is changed in that editor, so the change can be undone there, is never
+ * overwritten by the editor's pending save, and reaches the calendar through `editor-change` at
+ * once; a note that is closed, or open only in reading view, is changed on disk.
  */
 
-/** The editor of a view that has the note at `path` open, if any. */
-export function openEditor(app: App, path: string): Editor | null {
-	for (const leaf of app.workspace.getLeavesOfType('markdown')) {
-		// A leaf not shown since startup holds a placeholder view without an editor.
-		const { file, editor } = leaf.view as Partial<MarkdownView>;
-		if (file?.path === path && editor) return editor;
-	}
-	return null;
+/** `saving` is not in the API's types, but every `TextFileView` has it: whether a save is under way. */
+type NoteView = Partial<Omit<MarkdownView, 'data'>> & { saving?: boolean; data?: string | null };
+
+/** How long an edit waits for a save of its note that is under way. */
+const SAVE_WAIT_MS = 5_000;
+const SAVE_POLL_MS = 10;
+
+/**
+ * Whether `view` shows its note in reading view. Such a view still has an `editor`, but a hidden
+ * one: it may hold an older text than the file, and what is written into it is never saved.
+ */
+export function inReadingView(view: object): boolean {
+	return (view as NoteView).getMode?.() === 'preview';
 }
 
-/** The note's current text, from its editor when it is open; null when there is no such note. */
+/**
+ * Every note being edited in a tab, with its editor, by path. A tab still loading its note (`data`
+ * is null) does not count: its editor is empty, and the text to come replaces what is written there.
+ */
+export function openEditors(app: App): Map<string, Editor> {
+	const editors = new Map<string, Editor>();
+	for (const leaf of app.workspace.getLeavesOfType('markdown')) {
+		// A leaf not shown since startup holds a placeholder view without an editor.
+		const { file, editor, data } = leaf.view as NoteView;
+		if (file && editor && data !== null && !inReadingView(leaf.view) && !editors.has(file.path)) editors.set(file.path, editor);
+	}
+	return editors;
+}
+
+/** The editor the note at `path` is being edited in, if any; one open only in reading view has none. */
+export function openEditor(app: App, path: string): Editor | null {
+	return openEditors(app).get(path) ?? null;
+}
+
+/**
+ * The editor to read and change the note at `path` in, or null for the file, once the two agree on
+ * which it is. A tab saves before it switches to reading view, and an edit made in its editor during
+ * that save would be dropped by the switch, so a save under way is waited for. A reading view saves
+ * what was changed in it (a box ticked, a property) by itself; one whose save failed is saved again,
+ * or its text would be lost to the write; if that fails too, the edit does.
+ */
+async function settledEditor(app: App, path: string): Promise<Editor | null> {
+	const views = () => app.workspace.getLeavesOfType('markdown').map((leaf) => leaf.view as NoteView).filter((view) => view.file?.path === path);
+	for (let waited = 0; views().some((view) => view.saving === true); waited += SAVE_POLL_MS) {
+		if (waited >= SAVE_WAIT_MS) throw new LocalizedError((m) => m.noteBusy(path));
+		await sleep(SAVE_POLL_MS);
+	}
+	if (openEditor(app, path) === null) {
+		for (const view of views()) await view.save?.();
+	}
+	return openEditor(app, path);
+}
+
+/** The note's current text, from the editor it is being edited in, else from the file; null when there is no such note. */
 export async function noteText(app: App, path: string): Promise<string | null> {
-	const editor = openEditor(app, path);
+	const editor = await settledEditor(app, path);
 	if (editor) return editor.getValue();
 	const file = app.vault.getFileByPath(path);
 	return file ? app.vault.read(file) : null;
@@ -30,7 +74,7 @@ export async function noteText(app: App, path: string): Promise<string | null> {
  * Returns false when `rewrite` gave null, so nothing was written. Throws when the note is gone.
  */
 export async function rewriteNote(app: App, path: string, rewrite: (text: string) => string | null): Promise<boolean> {
-	const editor = openEditor(app, path);
+	const editor = await settledEditor(app, path);
 	if (editor) {
 		const before = editor.getValue();
 		const next = rewrite(before);
@@ -56,7 +100,7 @@ export async function rewriteNote(app: App, path: string, rewrite: (text: string
  */
 export async function rewriteLine(app: App, path: string, line: number, rewrite: (text: string) => string | null): Promise<void> {
 	const changed = new LocalizedError((m) => m.noteChanged(path));
-	const editor = openEditor(app, path);
+	const editor = await settledEditor(app, path);
 	if (editor) {
 		const next = rewrite(editor.getValue());
 		if (next === null) throw changed;

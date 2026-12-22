@@ -9,6 +9,8 @@ The first row of **Settings → Sidebar Calendar** is **Language (언어)** with
 - `j-status` shows the Korean template status for each state (linked, template missing, core Daily notes off) and the Korean stale-category row.
 - `j-back` switches back to English the same way.
 - `j-runtime` switches with the calendar open: its header labels, list, sort menu, entry menu, dialogs, notices, command palette names and ribbon tooltip change without a reload.
+- `j-outside` takes up a `data.json` replaced from outside, as a sync does, while the plugin runs: language, week start and colors change in the open calendar and the open settings tab, nothing is written back, and the next save keeps the new values.
+- `j-damaged` starts with a `data.json` cut short: a copy with the same bytes, `data-damaged-<time>.json`, is beside it, a notice that stays names it, and `data.json` is sound again. A file damaged while the plugin runs is copied by the next save, which keeps the settings in use.
 
 ## How to get to it (user POV)
 

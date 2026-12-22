@@ -224,7 +224,7 @@ A phone has no ribbon: tap **☰** in the toolbar at the bottom and choose **Ope
 
 ### Can I undo a change?
 
-Changes to a note that is open go through its editor, so Ctrl+Z works there. **Delete…** also leaves an **Undo** row in the day list (see above). Moving an entry changes two notes, so undo it in each, or move it back from the day it went to. A daily note created for a move or an add that is then refused is removed again.
+Changes to a note that is open for editing go through its editor, so Ctrl+Z works there. A note that is closed, or open only in reading view, is changed in its file, where Ctrl+Z does not reach. **Delete…** also leaves an **Undo** row in the day list (see above). Moving an entry changes two notes, so undo it in each, or move it back from the day it went to. A daily note created for a move or an add that is then refused is removed again.
 
 ### Does it work on mobile?
 
@@ -264,6 +264,14 @@ The calendar finds your notes and categories through the core **Daily notes** se
 5. Check **Template file location**. If you moved or renamed the template, point this option at it again. While the template cannot be found, the calendar keeps using the categories it last read from it and shows a warning; nothing is deleted. No new daily note is created meanwhile, so adding an entry to a day without a note is refused with a notice.
 6. The calendar picks up changes to these settings within a couple of seconds. If it still looks stale, run the command **Reload entries**.
 
+### A warning says a note could not be read
+
+The file is there but cannot be opened: iCloud or OneDrive may not have downloaded it to this device, or another app may be blocking it. The warning names the note. Its entries are left out, and every other note is shown as usual. The calendar tries again every few seconds and shows the entries once it can read the file.
+
+### My settings changed, or were reset
+
+The plugin's settings are in `data.json`, in its folder under `.obsidian/plugins/sidebar-calendar/`. When a sync brings settings from another device while Obsidian is open, the calendar takes them up at once, and never saves its older values over them. If the file is damaged and cannot be read when the plugin starts, the plugin starts with the default settings, keeps a copy of the damaged file beside it (`data-damaged-…json`), and says so in a notice with the path. If it is damaged while Obsidian is open, the settings in use are kept, and the next save makes the copy first. If no copy can be made, the file is left alone and changes to the settings are not saved until you repair or delete it; a notice says that too.
+
 ### An entry I added or changed did not appear, or a note was not written
 
 Every edit that cannot be made shows a notice saying why. The plugin refuses to edit a note whose structure it cannot read safely, such as one with an unclosed code block (` ``` ` or `~~~`) or unclosed front matter (`---`). A line like ` ```npm test``` failed ` is inline code, not a code block, and does not count. If the note changed since the calendar drew the entry (a sync arrived, or you edited the line), the edit is refused; try again. If a move finds its source changed before it can remove the entry, the entry ends up in both notes and a notice tells you to remove one. If a note for that day already exists in a sub-folder of the daily notes folder, the entry is written there rather than into a new note.
@@ -271,7 +279,7 @@ Every edit that cannot be made shows a notice saying why. The plugin refuses to 
 ## Development
 
 ```bash
-npm install      # Node 20 or later
+npm install      # Node 22 or later
 npm run dev      # rebuild main.js on every change
 npm run build    # production build
 npm test && npm run lint

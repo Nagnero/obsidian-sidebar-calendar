@@ -11,6 +11,7 @@ With the core Daily notes plugin on, the calendar marks days that have a daily n
 - `g-note-button` **Open note** opens the selected day's note; **Create note** on a day without one creates it from the template and opens it.
 - `g-popout` a calendar moved to a new window opens notes (bars, rows, the button) in the main window and stays shown.
 - `g-moved-notes` folder option empty, notes moved into `Daily notes/`: the warning names the folder, and adding to one of their days shows a notice naming the note and creates nothing.
+- `g-unreadable` one daily note that cannot be read: the others show, the callout (titled `Daily notes`, without a settings button when it is the only warning) names the note, and its entries come back within about five seconds once it can be read. On Windows `icacls <note> /deny <user>:(RD)` and `/remove:d <user>` do it, on Linux `chmod 000` and `644`; then run **Reload entries**.
 
 ## How to get to it (user POV)
 

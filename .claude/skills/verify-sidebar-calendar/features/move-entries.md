@@ -32,6 +32,7 @@ Preconditions: baseline fixtures.
 ## Gotchas
 
 - A note open in an editor is changed in the editor; read it from the editor, since the file lags by Obsidian's autosave.
+- A note open only in reading view is changed in its file, for every edit and for Undo; its view has an `editor` too, but a hidden one that is never saved. Compare the file, `view.getViewData()` and the calendar. With one tab editing and one reading, the editor is changed and the reading tab follows.
 - `drag` presses at the source's center. A press on a bar's start or end handle changes that day instead of moving; on a one-day bar the middle between them still moves it.
 - In the one-week view the wheel moves a week, so other weeks are reachable while dragging too.
 - The release point decides the day, so a screenshot taken mid-drag (which can make the browser report a stray move) does not change the drop.

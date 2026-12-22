@@ -45,6 +45,11 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 		});
 	}
 
+	/** Draws the tab again if it is on screen, as when the settings changed on another device. */
+	refreshIfShown(): void {
+		if (this.containerEl.isShown()) this.render();
+	}
+
 	private render(): void {
 		const { containerEl, plugin } = this;
 		const { settings, template } = plugin;

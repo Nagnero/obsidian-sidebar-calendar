@@ -161,6 +161,47 @@ export function sanitizeSettings(raw: unknown): SidebarCalendarSettings {
 }
 
 /**
+ * The settings when data.json changed underneath the running plugin, as a sync from another device
+ * does: what the file has now (`theirs`), except for what was changed here (`mine`) since the file
+ * was last read or written (`base`) and is still to be saved. Kinds are matched by name and merged
+ * field by field, in this device's order; the kinds of `mine` keep their object identity, which the
+ * open settings tab's rows hold on to.
+ */
+export function mergeSettings(base: SidebarCalendarSettings, mine: SidebarCalendarSettings, theirs: SidebarCalendarSettings): SidebarCalendarSettings {
+	const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+	const merged = { ...theirs };
+	const keep = <K extends keyof SidebarCalendarSettings>(key: K) => {
+		if (!same(mine[key], base[key])) merged[key] = mine[key];
+	};
+	for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof SidebarCalendarSettings)[]) keep(key);
+
+	const named = (kinds: readonly Kind[], name: string) => kinds.find((k) => k.name === name);
+	const kinds: Kind[] = [];
+	for (const kind of mine.kinds) {
+		const was = named(base.kinds, kind.name);
+		const now = named(theirs.kinds, kind.name);
+		// Deleted on the other device; one that is only here is new here.
+		if (!now && was) continue;
+		if (now) {
+			if (!was || kind.enabled === was.enabled) kind.enabled = now.enabled;
+			if (!was || same(kind.color, was.color)) kind.color = now.color;
+		}
+		kinds.push(kind);
+	}
+	// Those not here are new on the other device, unless they were deleted here.
+	for (const kind of theirs.kinds) {
+		if (!named(mine.kinds, kind.name) && !named(base.kinds, kind.name)) kinds.push(kind);
+	}
+	merged.kinds = kinds;
+	return merged;
+}
+
+/** Whether what data.json holds can be settings at all: valid JSON may still be a list or a word. */
+export function isSettingsData(data: unknown): boolean {
+	return isRecord(data);
+}
+
+/**
  * The stored kinds matched to the template's H1s: one per H1 in template order (a new H1 gets
  * enabled with the next unused color of `NEW_KIND_COLORS`), then the stored kinds the template no longer has,
  * kept so their settings survive a template edit. Existing kinds keep their object identity.
