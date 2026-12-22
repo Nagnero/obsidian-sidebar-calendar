@@ -1,0 +1,113 @@
+name: Bug report
+description: Something in Sidebar Calendar does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or Korean is fine. 한국어로 적어도 됩니다.
+        This is public: leave out private notes, and use made-up text that shows the same problem.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+      description: If a notice or warning appeared, copy its text.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Select December 22
+        2. Drag the bar "Report" to December 24
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: sample-note
+    attributes:
+      label: A sample note
+      description: The daily note's text before the problem, with its file name. A few lines are enough.
+      placeholder: |
+        2026-12-22.md
+
+        # Work
+        - [ ] Report ~12-23
+      render: markdown
+    validations:
+      required: true
+  - type: dropdown
+    id: note-view
+    attributes:
+      label: How was the note open?
+      options:
+        - Editing view (Live Preview or Source mode)
+        - Reading view
+        - Not open
+        - Open in more than one tab
+        - I don't know
+    validations:
+      required: true
+  - type: input
+    id: obsidian-version
+    attributes:
+      label: Obsidian version
+      description: Settings → General. Please give the app version, and the installer version if it is shown.
+      placeholder: 1.15.1 (installer 1.12.7)
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Android phone
+        - Android tablet
+        - iPhone
+        - iPad
+    validations:
+      required: true
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Sidebar Calendar version
+      description: Settings → Community plugins, under the plugin's name.
+      placeholder: 0.5.0
+    validations:
+      required: true
+  - type: input
+    id: folder
+    attributes:
+      label: "Daily notes: new file location"
+      description: Settings → Daily notes. Write "empty" if it is empty.
+      placeholder: Daily
+    validations:
+      required: true
+  - type: input
+    id: date-format
+    attributes:
+      label: "Daily notes: date format"
+      placeholder: YYYY-MM-DD
+    validations:
+      required: true
+  - type: textarea
+    id: template
+    attributes:
+      label: "Daily notes: template"
+      description: The text of the template note. At least its headings.
+      placeholder: |
+        # Work
+
+        # Personal
+      render: markdown
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Screenshots, other plugins that change daily notes, a sync service, or errors from the developer console (Ctrl+Shift+I, or Cmd+Option+I on macOS).

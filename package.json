@@ -1,7 +1,7 @@
 {
 	"name": "obsidian-sidebar-calendar",
 	"version": "0.4.0",
-	"description": "Monthly calendar in the sidebar for the schedule in your daily notes, with multi-day bars, to-dos, and dragging to add or move entries.",
+	"description": "Show the schedule in your daily notes on a monthly sidebar calendar, with multi-day bars, to-dos, and dragging to add or move entries.",
 	"main": "main.js",
 	"type": "module",
 	"scripts": {
