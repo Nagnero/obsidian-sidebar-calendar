@@ -87,3 +87,13 @@ test('overdue: a to-do just ticked stays in its place, also when its line moved,
 	const few = overdueEntries(many, today, false, [{ path: '2026-09-12.md', title: 't12', line: 1 }]);
 	assert.deepEqual([few.shown.length, few.shown[0]?.title, few.more], [OVERDUE_SHOWN, 't12', 2], 'no row moves up into its place');
 });
+
+test('overdue: a to-do counts from the day after its last one, the latest to end first', () => {
+	const todo = (title: string, start: string, end: string): CalendarEvent => ({ id: `${start}.md:1`, path: `${start}.md`, line: 1, title, start, end, kind: '업무', task: 'open', onCalendar: false });
+	const events = [todo('long', '2026-09-01', '2026-09-24'), todo('short', '2026-09-20', '2026-09-20'), todo('running', '2026-09-20', '2026-09-26'), todo('last day', '2026-09-20', '2026-09-25')];
+	const titlesOn = (today: string) => overdueEntries(events, today, false).shown.map((e) => e.title);
+	assert.deepEqual(titlesOn('2026-09-25'), ['long', 'short']);
+	assert.deepEqual(titlesOn('2026-09-26'), ['last day', 'long', 'short']);
+	const many = Array.from({ length: OVERDUE_SHOWN }, (_, i) => todo(`t${i}`, '2026-09-10', '2026-09-10'));
+	assert.equal(overdueEntries([...many, ...events.slice(2)], '2026-09-25', false).more, 0, 'one still running is not counted');
+});

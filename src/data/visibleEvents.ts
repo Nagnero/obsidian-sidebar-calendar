@@ -16,7 +16,7 @@ export function sameTodo<T extends TodoRef>(todos: readonly T[], ref: TodoRef): 
 }
 
 /**
- * The open to-dos of days before `today`, most recent first, with those just `ticked` here in their
+ * The open to-dos whose last day is before `today`, the latest to end first, with those just `ticked` here in their
  * places: the first `OVERDUE_SHOWN` unless `all`, and how many more there are. Years of unchecked to-dos would be thousands of rows, slow to draw on
  * every keystroke in a daily note and too many to read.
  */
@@ -26,9 +26,9 @@ export function overdueEntries(
 	all: boolean,
 	ticked: readonly TodoRef[] = [],
 ): { shown: CalendarEvent[]; more: number } {
-	const late = events.filter((e) => !e.onCalendar && e.task !== null && e.start < today);
+	const late = events.filter((e) => !e.onCalendar && e.task !== null && e.end < today);
 	const kept = new Set(ticked.map((ref) => sameTodo(late.filter((e) => e.task === 'done'), ref)));
-	const overdue = late.filter((e) => e.task === 'open' || kept.has(e)).sort((a, b) => compareByStart(b, a));
+	const overdue = late.filter((e) => e.task === 'open' || kept.has(e)).sort((a, b) => (a.end === b.end ? compareByStart(b, a) : a.end < b.end ? 1 : -1));
 	const shown = all ? overdue : overdue.slice(0, OVERDUE_SHOWN);
 	return { shown, more: overdue.length - shown.length };
 }

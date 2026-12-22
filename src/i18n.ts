@@ -80,7 +80,7 @@ const en = {
 	maxLanesDesc: 'Entries that do not fit show as +N under the day.',
 	todos: 'Entries and to-dos',
 	showOverdue: 'Show overdue to-dos',
-	showOverdueDesc: 'When today is selected, also list unfinished to-dos from earlier days.',
+	showOverdueDesc: 'When today is selected, also list unfinished to-dos whose last day has passed.',
 	hiddenSubheading: 'To-do sub-heading',
 	hiddenSubheadingDesc: 'Tasks under a sub-heading with this name are to-dos: listed for their day, not drawn on the calendar. Renaming it here does not rename the sub-headings already in your notes.',
 	subheadingRenamed: (count: number, old: string, name: string) =>
@@ -150,7 +150,7 @@ const ko: SettingsStrings = {
 	maxLanesDesc: '다 들어가지 않는 일정은 날짜 아래에 +N으로 표시됩니다.',
 	todos: '일정과 할 일',
 	showOverdue: '지난 할 일 표시',
-	showOverdueDesc: '오늘을 선택하면 이전 날짜에 끝내지 못한 할 일도 함께 보여줍니다.',
+	showOverdueDesc: '오늘을 선택하면 마지막 날이 지나도록 끝내지 못한 할 일도 함께 보여줍니다.',
 	hiddenSubheading: '할 일 소제목',
 	hiddenSubheadingDesc: '이 이름의 소제목 아래 적은 체크박스 항목은 할 일이 되어, 막대 없이 그날 목록에만 나옵니다. 여기서 이름을 바꿔도 노트에 이미 있는 소제목은 바뀌지 않습니다.',
 	subheadingRenamed: (count, old, name) =>
@@ -307,6 +307,8 @@ export interface DayListStrings {
 	whyChanged: string;
 	whyNewerFirst: string;
 	whyMissing: string;
+	/** The same for a move, whose lines are in the other note or were never lost. */
+	whyMoveMissing: string;
 	/** The same for a move, one of whose notes changed. */
 	moveChanged: string;
 	whyMoveChanged: string;
@@ -366,6 +368,7 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		whyChanged: 'The note changed since the delete, so Undo would not be safe and is off. Copy the lines, or dismiss this row. Undo returns if the note is exactly as the delete left it.',
 		whyNewerFirst: 'In one note the newest deletion or move is undone first. Undo the newer one, then this one. Dismissing a newer deletion turns this one off for good.',
 		whyMissing: 'The note was not found: it was renamed or deleted outside Obsidian. Copy the lines, or dismiss this row.',
+		whyMoveMissing: 'One of the two notes was not found: it was renamed or deleted outside Obsidian. Undo needs both. You can dismiss this row.',
 		moveChanged: 'A note changed since the move.',
 		whyMoveChanged: 'One of the two notes changed since the move, so Undo would not be safe and is off. Move the entry back yourself, or dismiss this row. Undo returns if the note is exactly as the move left it.',
 		inNeither: 'Now in neither note.',
@@ -420,6 +423,7 @@ export const DAY_LIST_STRINGS: Record<SettingsLanguage, DayListStrings> = {
 		whyChanged: '지운 뒤에 노트가 바뀌어 되돌리기를 끕니다. 줄을 복사하거나 이 줄을 닫으세요. 노트가 지운 직후 모습과 똑같아지면 되돌리기가 다시 켜집니다.',
 		whyNewerFirst: '한 노트에서는 더 나중에 지우거나 옮긴 것부터 되돌립니다. 더 나중 것을 먼저 되돌린 뒤 이 항목을 되돌리세요. 더 나중에 지운 것의 줄을 닫으면 이 항목은 되돌릴 수 없게 됩니다.',
 		whyMissing: '노트를 찾을 수 없습니다. Obsidian 밖에서 이름이 바뀌었거나 지워졌습니다. 줄을 복사하거나 이 줄을 닫으세요.',
+		whyMoveMissing: '두 노트 중 하나를 찾을 수 없습니다. Obsidian 밖에서 이름이 바뀌었거나 지워졌습니다. 되돌리려면 두 노트가 모두 있어야 합니다. 이 줄은 닫아도 됩니다.',
 		moveChanged: '옮긴 뒤 노트가 바뀌었습니다.',
 		whyMoveChanged: '옮긴 뒤에 두 노트 중 하나가 바뀌어 되돌리기를 끕니다. 항목을 직접 다시 옮기거나 이 줄을 닫으세요. 노트가 옮긴 직후 모습과 똑같아지면 되돌리기가 다시 켜집니다.',
 		inNeither: '지금 두 노트 어디에도 없습니다.',
@@ -754,7 +758,8 @@ export interface MessageStrings {
 	cannotUndo: (title: string) => string;
 	/** The same three for a move: its Undo failed, a note is no longer as it was, or both are back already. */
 	couldNotUndoMove: (title: string) => string;
-	cannotUndoMove: (title: string) => string;
+	/** `way` is what is left: to copy the lines from the row, to remove one of two, or nothing amiss. */
+	cannotUndoMove: (title: string, way: 'copy' | 'both' | 'none') => string;
 	moveAlreadyBack: (title: string) => string;
 	/** Said once when a moved entry turns out to be in neither note, with its Undo or without, or in both. */
 	nowInNeither: (title: string) => string;
@@ -852,10 +857,11 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		movedBack: (title, day) => `Moved "${title}" back to ${day}.`,
 		alreadyBack: (title) => `"${title}" is already back in the note (as after Ctrl+Z). Nothing was written.`,
 		couldNotUndoMove: (title) => `Could not undo the move of "${title}"`,
-		cannotUndoMove: (title) => `The move of "${title}" was not undone: a note changed since, so nothing was written. Its row stays, with a button to copy the lines.`,
+		cannotUndoMove: (title, way) =>
+			`The move of "${title}" was not undone: a note changed since, so nothing was written.${{ copy: ' It is in neither note; its row has a button to copy the lines.', both: ' It is in both notes; remove the one you do not want.', none: ' To take it back, move it yourself.' }[way]}`,
 		moveAlreadyBack: (title) => `The move of "${title}" is already undone in both notes. Nothing was written.`,
-		nowInNeither: (title) => `"${title}" is in neither note now. Undo in the calendar's list puts it back where it came from.`,
-		nowInNeitherOff: (title) => `"${title}" is in neither note now, and Undo is off because a note changed since the move. Its row in the calendar's list still has its lines to copy.`,
+		nowInNeither: (title) => `"${title}" is in neither note now. Undo in the calendar's list puts it back where it came from. If you removed it yourself, dismiss its row there.`,
+		nowInNeitherOff: (title) => `"${title}" is in neither note now, and Undo is off because a note changed since the move. Its row in the calendar's list still has its lines to copy. If you removed it yourself, dismiss that row.`,
 		nowInBoth: (title) => `"${title}" is in both notes now. Undo in the calendar's list takes it out of the one it was moved to.`,
 		nowInBothOff: (title) => `"${title}" is in both notes now, and Undo is off because a note changed since the move. Remove the one you do not want.`,
 		undoOff: (title) => `Undo for "${title}" is off: the note changed.`,
@@ -935,10 +941,11 @@ export const MESSAGE_STRINGS: Record<SettingsLanguage, MessageStrings> = {
 		movedBack: (title, day) => `"${title}" 항목을 ${day}로 다시 옮겼습니다.`,
 		alreadyBack: (title) => `"${title}" 항목은 이미 노트에 돌아와 있습니다(Ctrl+Z로 되돌린 경우 등). 아무것도 쓰지 않았습니다.`,
 		couldNotUndoMove: (title) => `"${title}" 항목의 이동을 되돌리지 못했습니다`,
-		cannotUndoMove: (title) => `"${title}" 항목의 이동을 되돌리지 않았습니다. 옮긴 뒤에 노트가 바뀌었습니다. 아무것도 쓰지 않았고, 그 줄은 남아 있으며 줄을 복사할 수 있습니다.`,
+		cannotUndoMove: (title, way) =>
+			`"${title}" 항목의 이동을 되돌리지 않았습니다. 옮긴 뒤에 노트가 바뀌어 아무것도 쓰지 않았습니다.${{ copy: ' 항목이 두 노트 어디에도 없습니다. 캘린더 목록의 그 줄에서 줄을 복사할 수 있습니다.', both: ' 항목이 두 노트에 모두 있습니다. 필요 없는 쪽을 지우세요.', none: ' 원래 날짜로 돌리려면 직접 옮기세요.' }[way]}`,
 		moveAlreadyBack: (title) => `"${title}" 항목의 이동은 두 노트에서 이미 되돌려져 있습니다. 아무것도 쓰지 않았습니다.`,
-		nowInNeither: (title) => `"${title}" 항목이 지금 두 노트 어디에도 없습니다. 캘린더 목록에서 되돌리기를 누르면 원래 노트에 다시 넣습니다.`,
-		nowInNeitherOff: (title) => `"${title}" 항목이 지금 두 노트 어디에도 없고, 옮긴 뒤에 노트가 바뀌어 되돌릴 수 없습니다. 캘린더 목록의 그 줄에서 항목의 줄을 복사할 수 있습니다.`,
+		nowInNeither: (title) => `"${title}" 항목이 지금 두 노트 어디에도 없습니다. 캘린더 목록에서 되돌리기를 누르면 원래 노트에 다시 넣습니다. 직접 지웠다면 목록의 그 줄을 닫으세요.`,
+		nowInNeitherOff: (title) => `"${title}" 항목이 지금 두 노트 어디에도 없고, 옮긴 뒤에 노트가 바뀌어 되돌릴 수 없습니다. 캘린더 목록의 그 줄에서 항목의 줄을 복사할 수 있습니다. 직접 지웠다면 그 줄을 닫으세요.`,
 		nowInBoth: (title) => `"${title}" 항목이 지금 두 노트에 모두 있습니다. 캘린더 목록에서 되돌리기를 누르면 옮겨 간 노트에서 뺍니다.`,
 		nowInBothOff: (title) => `"${title}" 항목이 지금 두 노트에 모두 있고, 옮긴 뒤에 노트가 바뀌어 되돌릴 수 없습니다. 필요 없는 쪽을 지우세요.`,
 		undoOff: (title) => `"${title}" 항목의 되돌리기가 꺼졌습니다. 노트가 바뀌었습니다.`,

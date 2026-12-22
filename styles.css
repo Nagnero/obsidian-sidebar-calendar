@@ -695,6 +695,11 @@ body.sidebar-calendar-is-moving:not(#_) * {
 	word-break: break-all;
 }
 
+/* The days of a move are what its row is about: never cut, however many lines they take. */
+.sidebar-calendar__day-list-undo-days {
+	overflow-wrap: anywhere;
+}
+
 /* On one line whatever the width: with no room beside the words they all go below them. */
 .sidebar-calendar__day-list-undo-buttons {
 	display: flex;

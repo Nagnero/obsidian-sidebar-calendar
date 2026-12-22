@@ -10,7 +10,7 @@ When the day has nothing to show and its note has list items the calendar does n
 - `n-dates` shows a date or range only under an entry that spans several days, or an overdue one.
 - `n-circle` toggles a task (event or to-do) from its circle with one click; a double-click on the circle toggles once.
 - `n-dblclick` checks nothing on a double-click on a row: it opens the note.
-- `n-overdue` lists earlier days' open to-dos on today, most recent first and at most 10 before `Show N more`, and moves one to today from its button.
+- `n-overdue` lists on today the open to-dos whose last day has passed (one still running is only under To-dos), the latest to end first and at most 10 before `Show N more`, and moves one to today from its button.
 - `n-ticked` keeps a checked overdue to-do in its place until another day is selected.
 - `n-unread` says under the empty-day hint why the note's items are not shown.
 - `n-plain` reads plain items only with `plainItems` on; plain items under `## To do` are never entries.

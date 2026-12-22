@@ -129,13 +129,13 @@ Click the box of an event (square) or a to-do (round) in the list, or choose **M
 
 ## Overdue to-dos
 
-When today is selected, **Overdue** lists the unchecked to-dos of earlier days, the most recent first, with the year of those from another year.
+When today is selected, **Overdue** lists the unchecked to-dos whose last day has passed, the latest to end first, with the year of those from another year.
 
-- The arrow next to one moves it to today.
+- The arrow next to one moves it to today. One that ran for several days then starts today and runs for as many.
 - The first 10 are shown. **Show N more** lists the rest.
 - One you check stays in place, struck through, until you select another day, so you can take back a slip.
 - Moving one with **Move to date…** or **Change category…** keeps today selected, so you can go on down the list. The row leaves **Overdue**, or shows its new date or category, and a notice says where it went.
-- What counts is the day a to-do starts. One that started earlier and has not reached its `~` end is listed under **To-dos** and under **Overdue**.
+- What counts is the last day of a to-do. One with a `~` end is listed under **To-dos** through that day, and under **Overdue** from the day after.
 
 To hide the group, turn off **Show overdue to-dos** in the [settings](settings.md#entries-and-to-dos).
 

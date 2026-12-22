@@ -96,6 +96,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 			this.speaker.say(text, topic, urgent);
 		} });
 		this.speaker.prepare();
+		this.registerEvent(this.app.workspace.on('window-close', (win) => this.speaker.leave(win.doc)));
 		this.register(() => {
 			setNoticeVoice(null);
 			this.speaker.stop();
@@ -330,7 +331,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 			checkCallback: (checking) => {
 				const live = this.deletions.newestLive();
 				if (!live) return false;
-				if (!checking) void this.undoDelete(live.id);
+				if (!checking) void this.undoDelete(live.id, true);
 				return true;
 			},
 		});
@@ -816,7 +817,7 @@ export default class SidebarCalendarPlugin extends Plugin {
 	 * leaves with a notice. In one note the newest record goes first. A note renamed since is followed
 	 * (`DeletionLog.rename`).
 	 */
-	async undoDelete(id?: number): Promise<void> {
+	async undoDelete(id?: number, command = false): Promise<void> {
 		const record = id === undefined ? this.deletions.newestLive() : this.deletions.find(id);
 		if (!record || this.undoing.has(record.id)) return;
 		const first = this.deletions.undoFirst().get(record.id);
@@ -825,7 +826,8 @@ export default class SidebarCalendarPlugin extends Plugin {
 			return;
 		}
 		this.undoing.add(record.id);
-		// Without a row to leave, a notice shows what the command undid.
+		// Without a row to leave, a notice shows what was undone. The command always does: it names no entry,
+		// and the row may be folded, or its calendar closed. One for a move from longer ago stays.
 		const unseen = !this.deletions.list().includes(record);
 		try {
 			await this.queue((m) => record.target ? m.couldNotUndoMove(record.title) : m.couldNotRestore(record.title), () => this.whileTakingEntry(async () => {
@@ -842,13 +844,17 @@ export default class SidebarCalendarPlugin extends Plugin {
 					// A notice is read out by itself.
 					const topic = placeTopic(record.path, record.title);
 					this.forgetUndone(record);
-					if (unseen) this.confirm(said, topic);
+					if (command && unseen && record.target) new LastingNotice(said, topic);
+					else if (command || unseen) this.confirm(said, topic);
 					else this.speaker.say(said, topic);
 				} else if (state === 'back') {
 					this.forgetUndone(record);
 					this.confirm(record.target ? m.moveAlreadyBack(record.title) : m.alreadyBack(record.title), placeTopic(record.path, record.title));
 				} else {
-					new LastingNotice(record.target ? m.cannotUndoMove(record.title) : m.cannotUndo(record.title));
+					// What is left to do, as its row now offers it, if it has one.
+					const trouble = this.deletions.trouble(record.id);
+					const way = trouble === 'neither' && this.deletions.state(record.id) !== 'live' ? 'copy' : trouble === 'both' ? 'both' : 'none';
+					new LastingNotice(record.target ? m.cannotUndoMove(record.title, way) : m.cannotUndo(record.title));
 					return;
 				}
 				this.deletions.close(record.id);

@@ -130,7 +130,7 @@ export function renderDayList(parent: HTMLElement, model: DayListModel, handlers
 		// The words and, when the row cannot be undone now, the reason, one above the other, so the buttons keep their line.
 		const body = row.createDiv({ cls: 'sidebar-calendar__day-list-undo-body' });
 		body.createSpan({ cls: `sidebar-calendar__day-list-undo-text${deleted.days === null ? '' : ' is-title'}`, text: deleted.text, attr: { title: deleted.label } });
-		if (deleted.days !== null) body.createSpan({ cls: 'sidebar-calendar__day-list-undo-text', text: deleted.days, attr: { title: deleted.label } });
+		if (deleted.days !== null) body.createSpan({ cls: 'sidebar-calendar__day-list-undo-days', text: deleted.days, attr: { title: deleted.label } });
 		const [why, long] = undoNote(deleted, model.strings);
 		if (why !== '') body.createDiv({ cls: 'sidebar-calendar__day-list-undo-note', text: why, attr: { title: `${why} ${long}`, role: 'note', 'aria-description': long } });
 		// One group, so in a narrow pane the buttons go under the words together and never part.
@@ -205,7 +205,7 @@ function undoNote({ state, moved, trouble, first }: UndoRow, t: DayListStrings):
 			if (trouble === 'both') return [t.inBothOff, t.whyBothOff];
 			return moved ? [t.moveChanged, t.whyMoveChanged] : [t.notPutBack, t.whyChanged];
 		case 'missing':
-			return [t.noteMissing, t.whyMissing];
+			return [t.noteMissing, moved ? t.whyMoveMissing : t.whyMissing];
 		default:
 			return trouble === 'both' ? [t.inBoth, t.whyBoth] : ['', ''];
 	}

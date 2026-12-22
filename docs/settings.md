@@ -46,7 +46,7 @@ Each top-level heading of the template is a category.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| **Show overdue to-dos** | On | Lists unfinished to-dos of earlier days when today is selected |
+| **Show overdue to-dos** | On | Lists unfinished to-dos whose last day has passed when today is selected |
 | **To-do sub-heading** | `To do` | Items with a checkbox under a sub-heading of this name are to-dos |
 | **To-do sub-heading level** | `######` | The level used when the calendar has to create the sub-heading |
 | **Show items without a checkbox** | Off | Reads plain items (`- …`) outside the to-do sub-heading as events |

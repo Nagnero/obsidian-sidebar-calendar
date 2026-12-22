@@ -114,14 +114,18 @@ export class Speaker {
 		this.timers = [];
 	}
 
+	/** Lets go of the window of `doc`, which is closing: its region would keep the whole document in memory. */
+	leave(doc: Document): void {
+		this.regions = this.regions.filter((region) => region.doc !== doc);
+	}
+
 	private region(): HTMLElement | null {
 		const doc = window.activeDocument as Document | undefined;
 		if (!doc) return null;
 		const known = this.regions.find((region) => region.doc === doc);
 		if (known) return known;
 		const region = doc.body.createDiv({ cls: 'sidebar-calendar__sr-only sidebar-calendar__live', attr: { 'aria-live': 'polite', 'aria-atomic': 'true' } });
-		// Those of windows closed since are gone with them.
-		this.regions = [...this.regions.filter((other) => other.isConnected), region];
+		this.regions.push(region);
 		return region;
 	}
 }

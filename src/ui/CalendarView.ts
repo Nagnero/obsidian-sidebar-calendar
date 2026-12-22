@@ -389,7 +389,6 @@ export class CalendarView extends ItemView {
 				onNext: () => this.step(1),
 				onToday: () => {
 					this.goToToday(false);
-					this.sayShown();
 				},
 				// A click only selects: the editor stays on the note being read or written while days are
 				// looked through, and the second click of a double-click is free to add an entry.
@@ -520,6 +519,7 @@ export class CalendarView extends ItemView {
 		this.revealFocus = focus;
 		this.render();
 		if (focus) this.tabStop()?.focus();
+		this.sayShown();
 	}
 
 	/**

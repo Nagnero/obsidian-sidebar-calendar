@@ -162,3 +162,23 @@ test('a refusal is read before what only confirms, and loses none of it that was
 		speaker.say('Could not move c', null, true);
 	}), ['Could not move c', 'Moved a']);
 });
+
+test('a window that closes is let go of, and one opened later gets a region of its own', () => {
+	mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+	const speaker = new Speaker(() => 'en');
+	const regions = () => (speaker as unknown as { regions: { doc: unknown }[] }).regions;
+	const main = openWindow();
+	speaker.say('one');
+	const popout = openWindow();
+	speaker.say('two');
+	for (let i = 0; i < 200; i++) mock.timers.tick(50);
+	assert.equal(regions().length, 2);
+	const closing = popout.body.doc as unknown as Document;
+	speaker.leave(closing);
+	assert.deepEqual(regions().map((region) => region.doc === closing), [false]);
+	speaker.stop();
+	assert.equal(main.body.children.length, 0);
+	main.close();
+	popout.close();
+	mock.timers.reset();
+});

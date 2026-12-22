@@ -7,7 +7,7 @@ import type { EditOrigin } from '../src/main';
 
 // `obsidian` exists only inside the app; map it to the test double before loading the code under test.
 register('./helpers/obsidian-hooks.ts', import.meta.url);
-const { notices } = (await import('obsidian')) as unknown as typeof Mock;
+const { durations, notices } = (await import('obsidian')) as unknown as typeof Mock;
 const { startPlugin } = await import('./helpers/pluginApp');
 
 const DAYS = ['2026-12-21', '2026-12-22', '2026-12-23'] as const;
@@ -537,6 +537,39 @@ test('an entry moved away and back to a day, then lost there: one row and one no
 	app.plugin.dismissDeleted(deletions.list()[0]?.id ?? 0);
 	assert.equal(deletions.list().length, 0);
 	assert.equal(notices.length, 1);
+});
+
+test('the command always says what it undid, and of a move whose row had left in a notice that stays', async () => {
+	const { app, record } = await moved();
+	await app.plugin.removeEntry(app.entry('Budget'), from);
+	await app.plugin.moveEntry(app.entry('There'), WED, from);
+	const press = () => app.plugin.undoDelete(app.plugin.deletions.newestLive()?.id, true);
+	const says = async (what: RegExp, lasting: boolean) => {
+		notices.length = durations.length = 0;
+		await press();
+		assert.equal(notices.length, 1);
+		assert.match(notices[0] ?? '', what);
+		assert.equal(durations[0] === 0, lasting, String(what));
+	};
+	await says(/^Moved "There" back to/, false);
+	await says(/^Restored "Budget"/, false);
+	assert.equal(app.plugin.deletions.newestLive()?.id, record.id);
+	await says(/^Moved "Report" back to/, true);
+	assertBack(app);
+});
+
+test('a refused Undo of a move says what is left to do in each state', async () => {
+	const refusal = async (change: (tabs: Awaited<ReturnType<typeof moved>>['tabs']) => void) => {
+		const { app, tabs, record } = await moved({ [A]: 'source', [B]: 'source' });
+		change(tabs);
+		await app.settle();
+		await app.plugin.undoDelete(record.id);
+		return notices.at(-1) ?? '';
+	};
+	const type = (tab?: { getViewData(): string; edit(text: string): void }) => tab?.edit(`${tab.getViewData()}typed\n`);
+	assert.match(await refusal((tabs) => type(tabs[B])), /nothing was written\. To take it back, move it yourself\.$/);
+	assert.match(await refusal((tabs) => (type(tabs[B]), tabs[A]?.undo())), /in both notes; remove the one/);
+	assert.match(await refusal((tabs) => (tabs[B]?.undo(), type(tabs[B]))), /in neither note; its row has a button to copy the lines/);
 });
 
 /** A small repeatable generator of random numbers. */
