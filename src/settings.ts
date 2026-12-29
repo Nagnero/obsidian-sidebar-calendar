@@ -1,4 +1,4 @@
-import { App, debounce, Notice, Platform, PluginSettingTab, Setting } from 'obsidian';
+import { App, debounce, Platform, PluginSettingTab, Setting, ToggleComponent } from 'obsidian';
 import { sameSubheading } from './data/parseSchedule';
 import type { TemplateHeadings } from './data/DailyNotes';
 import { Around, dailyNotesWarnings, isSettingsLanguage, LANGUAGE_NAMES, SETTINGS_LANGUAGES, SETTINGS_STRINGS, SettingsStrings, WARNING_STRINGS } from './i18n';
@@ -18,6 +18,7 @@ import {
 import type SidebarCalendarPlugin from './main';
 import { canOpenSettingsTab, closeSettings, openSettingsTab } from './settingsNav';
 import { renderKindColorControl } from './ui/kindColorControl';
+import { LastingNotice } from './ui/Notice';
 
 export { DEFAULT_SETTINGS, sanitizeSettings } from './settingsData';
 export type { SidebarCalendarSettings } from './settingsData';
@@ -29,6 +30,8 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 	 * it is renamed; see `hide`. Kept on the tab, so a render for another language keeps the warning.
 	 */
 	private rename: SubheadingRename | null = null;
+	/** Closes the color popover that is open, if any; it must not outlive the row it is in. */
+	private closeColors: (() => void)[] = [];
 
 	constructor(app: App, plugin: SidebarCalendarPlugin) {
 		super(app, plugin);
@@ -45,11 +48,19 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 		});
 	}
 
+	/** Draws the tab again if it is on screen, as when the settings changed on another device. */
+	refreshIfShown(): void {
+		if (this.containerEl.isShown()) this.render();
+	}
+
 	private render(): void {
 		const { containerEl, plugin } = this;
 		const { settings, template } = plugin;
 		const t = SETTINGS_STRINGS[settings.settingsLanguage];
+		this.dropColors();
 		containerEl.empty();
+		containerEl.addClass('sidebar-calendar-settings');
+		containerEl.setAttr('lang', settings.settingsLanguage);
 
 		new Setting(containerEl)
 			.setName(t.language)
@@ -88,7 +99,7 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 			const inTemplate = settings.kinds.filter((k) => template.h1s.includes(k.name));
 			const stale = settings.kinds.filter((k) => !template.h1s.includes(k.name));
 			for (const kind of inTemplate) this.kindRow(kind, t);
-			if (inTemplate.length === 0 && canDelete) note(t.noKinds);
+			if (inTemplate.length === 0 && canDelete) note(template.status === 'ok' && template.variableH1 ? t.noKindsVariable : t.noKinds);
 			for (const kind of stale) {
 				new Setting(containerEl)
 					.setName(kind.name)
@@ -186,10 +197,10 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 			.setName(t.showOverdue)
 			.setDesc(t.showOverdueDesc)
 			.addToggle((toggle) =>
-				toggle.setValue(settings.showOverdue).onChange(async (value) => {
+				reportState(toggle.setValue(settings.showOverdue).onChange(async (value) => {
 					settings.showOverdue = value;
 					await plugin.saveSettings();
-				}),
+				})),
 			);
 
 		// The level options show the sub-heading as it would be written, so they follow its name.
@@ -251,11 +262,12 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 			.setName(t.plainItems)
 			.setDesc(t.plainItemsDesc)
 			.addToggle((toggle) =>
-				toggle.setValue(settings.plainItems).onChange(async (value) => {
+				reportState(toggle.setValue(settings.plainItems).onChange(async (value) => {
 					settings.plainItems = value;
 					await plugin.saveSettings();
-				}),
+				})),
 			);
+		nameControls(containerEl);
 	}
 
 	/**
@@ -263,10 +275,16 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 	 * once more, as a notice, in case the warning under the field went unread.
 	 */
 	hide(): void {
+		this.dropColors();
 		const { settings } = this.plugin;
 		const warning = renameWarning(SETTINGS_STRINGS[settings.settingsLanguage], this.rename, settings.hiddenSubheading);
-		if (warning !== null) new Notice(warning, 10_000);
+		if (warning !== null) new LastingNotice(warning);
 		this.rename = null;
+	}
+
+	private dropColors(): void {
+		for (const close of this.closeColors) close();
+		this.closeColors = [];
 	}
 
 	/**
@@ -309,22 +327,72 @@ export class SidebarCalendarSettingTab extends PluginSettingTab {
 			.then((setting) => setting.settingEl.setAttr('data-kind', kind.name))
 			.then((setting) => setting.setDesc(kind.enabled ? '' : t.kindOff))
 			.then((setting) => setting.addToggle((toggle) =>
-				toggle
+				reportState(toggle
 					.setTooltip(t.useAsKind)
 					.setValue(kind.enabled)
 					.onChange(async (value) => {
 						kind.enabled = value;
 						setting.setDesc(value ? '' : t.kindOff);
 						await plugin.saveSettings();
-					}),
+					})),
 			))
 			.then((setting) =>
-				renderKindColorControl(setting.controlEl, kind.color, t, async (color) => {
+				this.closeColors.push(renderKindColorControl(plugin.app, setting.controlEl, idOf(setting.nameEl), kind.color, t, async (color) => {
 					kind.color = color;
 					await plugin.saveSettings();
-				}),
+				})),
 			);
 	}
+}
+
+/** Tells the elements that name others apart. */
+let ids = 0;
+
+function idOf(el: HTMLElement): string {
+	el.id ||= `sidebar-calendar-setting-${++ids}`;
+	return el.id;
+}
+
+/**
+ * Names each dropdown, slider, field, switch and icon button after its row, which Obsidian leaves to
+ * the eye. One with a tooltip, such as a category's switch, is named by both: "Work Use this
+ * category". Not `aria-label`, which Obsidian shows as a tooltip on hover. The color controls name
+ * their own (see `renderKindColorControl`).
+ */
+function nameControls(tab: HTMLElement): void {
+	for (const row of Array.from(tab.querySelectorAll<HTMLElement>('.setting-item'))) {
+		const name = row.querySelector<HTMLElement>('.setting-item-name');
+		if (!name) continue;
+		for (const control of Array.from(row.querySelectorAll<HTMLElement>('select, input, .checkbox-container, .clickable-icon'))) {
+			if (control.closest('.sidebar-calendar-color')) continue;
+			// A switch is a box with the tooltip around the input that has the focus.
+			const tip = control.closest<HTMLElement>('[aria-label]');
+			control.setAttr('aria-labelledby', tip && row.contains(tip) ? `${idOf(name)} ${idOf(tip)}` : idOf(name));
+		}
+	}
+}
+
+/**
+ * Has a switch report whether it is on. Obsidian draws that by a class and leaves the checkbox inside
+ * unchecked, which is what a screen reader hears. Newer versions put the focus on the box around the
+ * checkbox instead, so there the box is the switch. Only what is reported changes: Obsidian's own
+ * listeners, set before these, still do the switching.
+ */
+function reportState(toggle: ToggleComponent): void {
+	const box = toggle.toggleEl;
+	const input = box.querySelector('input');
+	const show = () => {
+		const on = toggle.getValue();
+		if (input) input.checked = on;
+		if (input && input.tabIndex >= 0) return;
+		// Else it would be read as a second control of the same name.
+		input?.setAttr('aria-hidden', 'true');
+		box.setAttr('role', 'switch');
+		box.setAttr('aria-checked', String(on));
+	};
+	show();
+	box.addEventListener('change', show);
+	box.addEventListener('keydown', show);
 }
 
 /** A note's path as Obsidian names it in links and its own settings: without `.md`. */

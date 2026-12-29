@@ -20,6 +20,10 @@ export class KindModal extends SuggestModal<Kind> {
 	) {
 		super(app);
 		this.setPlaceholder(prompt);
+		// A list of suggestions shows no title; its dialog is still named by one (see `openDialog`).
+		this.setTitle(prompt);
+		this.titleEl.addClass('sidebar-calendar__sr-only');
+		this.modalEl.prepend(this.titleEl);
 	}
 
 	async onOpen(): Promise<void> {

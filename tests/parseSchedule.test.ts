@@ -100,7 +100,7 @@ test('task box sets the task state; a plain item is not a task', () => {
 	assert.equal(one('- [ ] 보고서').task, 'open');
 	assert.equal(one('- [ ] 보고서').title, '보고서');
 	assert.equal(one('- [x] 보고서').task, 'done');
-	assert.equal(one('- [/] 보고서').task, 'done');
+	assert.equal(one('- [/] 보고서').task, 'open');
 	assert.equal(one('- [X] 보고서').title, '보고서');
 });
 
@@ -343,8 +343,23 @@ test('setEntryEnd turns a one-day entry into a 3-day entry', () => {
 
 test('setEntryEnd replaces an existing range, in either written form', () => {
 	assert.equal(setEntryEnd('# 업무\n- 출장 ~10-23\n', DAY, RULES, 1, '2026-10-25'), '# 업무\n- 출장 ~10-25\n');
-	assert.equal(setEntryEnd('# 업무\n- 출장 ~10/23\n', DAY, RULES, 1, '2026-10-21'), '# 업무\n- 출장 ~10-21\n');
-	assert.equal(setEntryEnd('# 업무\n- 출장 ~2026-10-23\n', DAY, RULES, 1, '2026-10-21'), '# 업무\n- 출장 ~10-21\n');
+	assert.equal(setEntryEnd('# 업무\n- 출장 ~10/23\n', DAY, RULES, 1, '2026-10-21'), '# 업무\n- 출장 ~10/21\n');
+	assert.equal(setEntryEnd('# 업무\n- 출장 ~2026-10-23\n', DAY, RULES, 1, '2026-10-21'), '# 업무\n- 출장 ~2026-10-21\n');
+});
+
+test('setEntryEnd keeps the form the end date was written in, and adds a year only where the date would be another year\'s', () => {
+	const ended = (token: string, end: string, day = '2026-12-21') => setEntryEnd(`# 업무\n- [ ] 출장${token}\n`, day, RULES, 1, end)?.split('\n')[1]?.slice('- [ ] 출장'.length);
+	assert.equal(ended(' ~2026-12-24', '2026-12-26'), ' ~2026-12-26', 'a full date stays full');
+	assert.equal(ended(' ~2026-12-24', '2027-01-02'), ' ~2027-01-02');
+	assert.equal(ended(' ~2027-01-02', '2026-12-26'), ' ~2026-12-26');
+	assert.equal(ended(' ~12-24', '2026-12-26'), ' ~12-26', 'a short one stays short');
+	assert.equal(ended(' ~12-24', '2027-01-02'), ' ~01-02', 'into the next year too, as it is read so');
+	assert.equal(ended(' ~12/24', '2026-12-26'), ' ~12/26');
+	assert.equal(ended(' ~1-2', '2027-01-03'), ' ~1-3', 'unpadded');
+	assert.equal(ended('~12-24', '2026-12-26'), '~12-26', 'and without the space');
+	assert.equal(ended(' ~12-24', '2027-12-22'), ' ~2027-12-22', 'a year on, the short form would be this December');
+	assert.equal(ended(' ~12-24', '2026-12-21'), '');
+	assert.equal(ended('', '2026-12-26'), ' ~12-26', 'a new end is written short');
 });
 
 test('setEntryEnd removes the range when the entry becomes one day', () => {
@@ -430,7 +445,7 @@ test('takeEntry given an end rewrites the range to run from the new start to tha
 	assert.equal(take('2026-10-24', '2026-10-23'), undefined, 'an end before the start takes nothing');
 	assert.deepEqual(takeEntry('# 업무\n- 회의\n', DAY, RULES, 1, '2026-10-19', [], 6, DAY)?.block.lines, ['- 회의 ~10-20'], 'a one-day entry on the 20th now covers the 19th too');
 	// Into the year before: the end is written with its year.
-	assert.deepEqual(takeEntry('# 업무\n- 휴가 ~01-03\n', '2027-01-02', RULES, 1, '2026-12-30', [], 6, '2027-01-03')?.block.lines, ['- 휴가 ~2027-01-03']);
+	assert.deepEqual(takeEntry('# 업무\n- 휴가 ~01-03\n', '2027-01-02', RULES, 1, '2026-12-30', [], 6, '2027-01-03')?.block.lines, ['- 휴가 ~01-03'], 'read from Dec 30 it is the next January, so no year is needed');
 	// On its own day, a new end is written as `setEntryEnd` writes it.
 	assert.equal(takeEntry(text, DAY, RULES, 1, DAY, [], 6, '2026-10-21')?.block.lines[0], '- [ ] 출장 ~10-21 (부산)');
 });
@@ -531,4 +546,25 @@ test('notes dated outside 1970 to 2099, which the dialogs refuse to type, read a
 		assert.deepEqual(takeEntry(text, day, RULES, 1, to)?.block.lines, ['- [ ] 행사 ~03-07'], `${day}: a drag`);
 		assert.equal(setEntryEnd(text, day, RULES, 1, `${day.slice(0, 4)}-03-04`), '# 업무\n- [ ] 행사 ~03-04\n# 개인\n', `${day}: an end handle`);
 	}
+});
+
+test('x and X are done, and so is - (cancelled); every other mark is open', () => {
+	for (const mark of ['x', 'X', '-']) assert.equal(one(`- [${mark}] 과제`).task, 'done', mark);
+	for (const mark of [' ', '/', '>', '<', '!', '?', '*', '~', 'a']) assert.equal(one(`- [${mark}] 과제`).task, 'open', JSON.stringify(mark));
+});
+
+test('Mark done writes x and Mark not done writes a space, whatever mark the line had', () => {
+	for (const mark of [' ', '/', '>']) assert.equal(setEntryTask(`# 업무\n- [${mark}] 과제\n`, DAY, RULES, 1, true), '# 업무\n- [x] 과제\n', mark);
+	for (const mark of ['x', 'X', '-']) assert.equal(setEntryTask(`# 업무\n- [${mark}] 과제\n`, DAY, RULES, 1, false), '# 업무\n- [ ] 과제\n', mark);
+});
+
+test('a line nobody acts on keeps its mark through a check-off, a move, new dates and a new category', () => {
+	const text = '# 업무\n- [/] 진행 중 ~10-22\n- [-] 취소\n- [ ] 열림\n# 개인\n';
+	assert.equal(setEntryTask(text, DAY, RULES, 3, true), '# 업무\n- [/] 진행 중 ~10-22\n- [-] 취소\n- [x] 열림\n# 개인\n');
+	assert.equal(setEntryEnd(text, DAY, RULES, 1, '2026-10-24'), '# 업무\n- [/] 진행 중 ~10-24\n- [-] 취소\n- [ ] 열림\n# 개인\n');
+	const moved = takeEntry(text, DAY, RULES, 1, '2026-10-21');
+	assert.ok(moved);
+	assert.equal(moved.block.lines[0], '- [/] 진행 중 ~10-23');
+	assert.equal(putEntry(moved.text, moved.block, HIDDEN).includes('- [/] 진행 중 ~10-23'), true);
+	assert.equal(changeEntryKind(text, DAY, RULES, 2, '개인', [], 6, 2), '# 업무\n- [/] 진행 중 ~10-22\n- [ ] 열림\n# 개인\n- [-] 취소\n');
 });

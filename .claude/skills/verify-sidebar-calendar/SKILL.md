@@ -18,7 +18,7 @@ Read [features/README.md](features/README.md) before driving, then follow the fe
 
 ## Requirements
 
-- Linux with `xvfb-run`, `unsquashfs` (`squashfs-tools`), `curl`, Node 20+.
+- Linux with `xvfb-run`, `unsquashfs` (`squashfs-tools`), `curl`, Node 22+.
 - `playwright` or `playwright-core` resolvable by `require`. Cloud sessions have it preinstalled. Elsewhere run `npm i --no-save playwright-core`. No browser download is needed; Obsidian is the browser.
 - Network access to `api.snapcraft.io` and `*.snapcraftcontent.com` for the first launch. The helper downloads Obsidian's official snap, checks the SHA3-384 the store publishes, unpacks it into `~/.cache/verify-sidebar-calendar/obsidian-<version>/`, and reuses it afterwards. On another OS, or to use an installed Obsidian, set `OBSIDIAN_BIN` to its executable (only verified on Linux).
 - If `DISPLAY` is set, Obsidian opens on that display instead of Xvfb.
@@ -97,6 +97,18 @@ node $V stop
 ```
 
 Kills only the process group this run started (from its PID file, never by name), waits for it to exit, and deletes this run's vault and config. Artifacts stay in `.verify-artifacts/<run>/`. Run it after every attempt, failed ones included. The Obsidian download stays cached in `~/.cache/verify-sidebar-calendar/`.
+
+## README pictures
+
+`scripts/readme-shots.cjs` makes the 20 pictures in `docs/images`, 10 in English and 10 in Korean, from its own throwaway vaults of made-up notes. It does not use `verify.cjs` or its fixtures.
+
+```bash
+npm i --no-save playwright-core
+node .claude/skills/verify-sidebar-calendar/scripts/readme-shots.cjs            # makes and compares them; docs/images stays as it is
+node .claude/skills/verify-sidebar-calendar/scripts/readme-shots.cjs --update   # also replaces the ones in docs/images
+```
+
+It has been run only on Windows 11 (Korean system) with Obsidian 1.15.1, never on Linux or macOS. Set `OBSIDIAN_BIN` there. The top of the script lists the settings it takes.
 
 ## Maintenance
 

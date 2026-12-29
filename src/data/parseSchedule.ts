@@ -62,6 +62,8 @@ const RANGE_RE = /\s*~(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})[-/](\d{1,2}))$/;
 const PAREN_RE = /\s*\([^()]*\)$/;
 const TEMPLATE_VARIABLE_RE = /{{[^}]*}}/;
 const BOM = '\uFEFF';
+/** The marks that make a task done: x, X and - (cancelled). */
+const DONE_MARKS = 'xX-';
 
 /** Why a note must not be written to: part of it is a block whose end the parser can only guess. */
 export type EditBlocker = 'unclosed-code-block' | 'unclosed-frontmatter';
@@ -102,6 +104,52 @@ export function parseSchedule(text: string, day: DayKey, rules: ScheduleRules): 
 		}
 	}
 	return entries;
+}
+
+/**
+ * Why a note's list items are not entries, when there are any: `plain`, items without a checkbox in a
+ * category while those are not read; `outside`, items above every top-level heading; or items under
+ * the top-level `heading` that is the category `kind` but for letter case or spaces.
+ */
+export type UnreadItems = 'plain' | 'outside' | { heading: string; kind: string };
+
+/**
+ * Whether `text` has top-level list items that `parseSchedule` leaves out for a reason the person may
+ * not know, `plain` first, since a setting alone shows those, and `outside` last. Not counted: what is left out
+ * on purpose (items under any other top-level heading that is no category or a category turned off, plain ones
+ * under the to-do sub-heading), items without words, and what is no top-level item: the lines indented
+ * under one, quotes, numbered lists, code blocks and frontmatter.
+ */
+export function unreadItems(text: string, rules: ScheduleRules): UnreadItems | null {
+	const { lines } = splitLines(text);
+	if (opensFrontmatter(lines) && frontmatterEnd(lines) < 0) return null;
+	const { classes } = classify(lines);
+	const sections = h1Sections(classes);
+	// The day only turns a `~` end into a date, which does not matter here.
+	const item = (i: number) => {
+		const match = classes[i]?.kind === 'text' ? ITEM_RE.exec(withoutBom(lines[i] ?? '', i)) : null;
+		return match ? parseItem(match[1] ?? '', '2000-01-01') : null;
+	};
+	for (const section of sections) {
+		if (rules.plainItems || !rules.kinds.some((kind) => sameName(kind, section.h1))) continue;
+		const hidden = hiddenLines(classes, section, rules.hiddenSubheading);
+		for (let i = section.from; i < section.to; i++) if (!hidden[i - section.from] && item(i)?.task === null) return 'plain';
+	}
+	const loose = (name: string) => name.normalize('NFC').replace(/\s+/g, '').toLowerCase();
+	for (const section of sections) {
+		if (rules.kinds.some((kind) => sameName(kind, section.h1))) continue;
+		const kind = rules.kinds.find((name) => loose(name) === loose(section.h1));
+		if (kind === undefined) continue;
+		for (let i = section.from; i < section.to; i++) if (item(i)) return { heading: section.h1, kind };
+	}
+	const first = sections[0] ? sections[0].from - 1 : lines.length;
+	for (let i = 0; i < first; i++) if (item(i)) return 'outside';
+	return null;
+}
+
+/** Whether a top-level heading of the template is made of a template variable, which `templateH1s` leaves out. */
+export function hasVariableH1(text: string): boolean {
+	return h1Sections(classify(splitLines(text).lines).classes).some((section) => TEMPLATE_VARIABLE_RE.test(section.h1));
 }
 
 /**
@@ -168,10 +216,12 @@ export function appendScheduleLine(
  * without that H1 gets a new `# kind` section at the end. A BOM and each line's own line break are
  * kept, and added lines take the break of the line before them. Check `editBlocker` first.
  */
-export function putEntry(text: string, block: EntryBlock, hiddenSubheading: string, subheadingLevel = 2): string {
+export function putEntry(text: string, block: EntryBlock, hiddenSubheading: string, subheadingLevel = 2, inLine = -1): string {
 	const { lines, breaks } = splitLines(text);
 	const { classes } = classify(lines);
-	const section = h1Sections(classes).find((s) => sameName(s.h1, block.kind));
+	const sections = h1Sections(classes).filter((s) => sameName(s.h1, block.kind));
+	// With several sections of one kind, `inLine` (a line of the note) picks the one that holds it.
+	const section = sections.find((s) => s.from <= inLine && inLine <= s.to) ?? sections[0];
 	const subheading = `${'#'.repeat(Math.min(6, Math.max(2, subheadingLevel)))} ${hiddenSubheading.trim()}`;
 	const lastBreak = [...breaks].reverse().find((b) => b !== '') ?? '\n';
 
@@ -292,6 +342,164 @@ export function changeEntryKind(
 	return taken && putEntry(taken.text, { ...taken.block, kind }, rules.hiddenSubheading, level);
 }
 
+/**
+ * `text` with the entry on 0-based `line` of the note dated `day` made a to-do (`toDo`) or an
+ * event, in the same note and the same `# kind` section, with its indented lines. A to-do goes
+ * where `putEntry` puts one, under that section's hidden sub-heading, made at `level` when it
+ * has none. An event goes where `appendScheduleLine` puts one. The line stays as written, `~` end
+ * included, except that a plain item gets a task box when it becomes a to-do, since only task
+ * items are read under the sub-heading. An empty sub-heading is left. Null when the line is not
+ * an entry, or already is what is asked.
+ */
+export function convertEntry(text: string, day: DayKey, rules: ScheduleRules, line: number, toDo: boolean, level: number): string | null {
+	const entry = parseSchedule(text, day, rules).find((e) => e.line === line);
+	if (!entry || entry.onCalendar !== toDo) return null;
+	const { lines, breaks } = splitLines(text);
+	const { classes } = classify(lines);
+	let after = line + 1;
+	while (after < lines.length && classes[after]?.kind === 'text' && CONTINUATION_RE.test(lines[after] ?? '')) after++;
+	const taken = lines.splice(line, after - line);
+	breaks.splice(line, after - line);
+	// Taking the note's last lines leaves the line before them last, without a break.
+	if (line === lines.length) breaks[line - 1] = '';
+	if (toDo && entry.task === null) taken[0] = (taken[0] ?? '').replace(/^([-*+][ \t]+)/, '$1[ ] ');
+	return putEntry(joinLines(lines, breaks), { lines: taken, kind: entry.kind, onCalendar: !toDo }, rules.hiddenSubheading, level, line);
+}
+
+/**
+ * `text` without the entry on 0-based `line` of the note dated `day` and its indented lines, and
+ * the lines taken out and where they were (`offset`, in `text`). Nothing else changes: no heading goes, not even
+ * a to-do sub-heading the entry was the last of, and the note stays even when it is left with nothing
+ * but its template. Only what `takeEntry` calls the entry's lines goes (the item and the lines
+ * indented under it): a child set apart by a blank line stays, as it stays when the entry is moved.
+ * An entry on the note's last line, which has no line break, takes the one before it along, so the
+ * note does not end with a stray empty line. Null when the line is not an entry. Check
+ * `editBlocker` first. Undoing is not done from these lines: the caller keeps `text` and the result,
+ * and writes the first back only while the note is exactly the second (see `DeletionLog`).
+ */
+export function deleteEntry(text: string, day: DayKey, rules: ScheduleRules, line: number): { text: string; removed: string; offset: number } | null {
+	if (!parseSchedule(text, day, rules).some((e) => e.line === line)) return null;
+	const { lines, breaks } = splitLines(text);
+	const { classes } = classify(lines);
+	let after = line + 1;
+	while (after < lines.length && classes[after]?.kind === 'text' && CONTINUATION_RE.test(lines[after] ?? '')) after++;
+	const offset = (n: number) => lines.slice(0, n).reduce((sum, l, i) => sum + l.length + (breaks[i] ?? '').length, 0);
+	let from = offset(line);
+	const to = offset(after);
+	// The note's last line has no break of its own, so the break before it goes with it.
+	if (to === text.length && breaks[after - 1] === '' && line > 0) from -= (breaks[line - 1] ?? '').length;
+	return { text: text.slice(0, from) + text.slice(to), removed: text.slice(from, to), offset: from };
+}
+
+/** An item line cut into the parts `retitleLine` keeps and the one it replaces. */
+interface LineParts {
+	/** The marker and task box, with the spaces after them. */
+	lead: string;
+	/** What the entry's title is made of, as the calendar shows it: its text before the `~` end, then any trailing parentheses. */
+	head: string;
+	/** The `~` end that gives the entry its days, with the space before it, or ''. */
+	token: string;
+	/** Parentheses after the token, which the parser reads as part of the title. */
+	tail: string;
+	/** Spaces at the end of the line. */
+	trailing: string;
+}
+
+/**
+ * Cuts an item `line` of the note dated `day` as `parseItem` reads it. The title is everything
+ * after the marker and box except the `~` end, so a time, links, tags and markup in it are the
+ * title; a `~` date that names no day stays in the title, and so do parentheses after the end.
+ */
+function lineParts(line: string, day: DayKey): LineParts | null {
+	const lead = /^[-*+][ \t]+(?:\[[^\]]\](?:[ \t]+|$))?/.exec(line)?.[0];
+	if (lead === undefined) return null;
+	const body = line.slice(lead.length);
+	const rest = body.trimEnd();
+	const trailing = body.slice(rest.length);
+	const range = RANGE_RE.exec(rest);
+	if (range) {
+		if (namedEnd(range, day) !== null) return { lead, head: rest.slice(0, range.index), token: range[0], tail: '', trailing };
+		return { lead, head: rest, token: '', tail: '', trailing };
+	}
+	const paren = PAREN_RE.exec(rest);
+	const before = paren ? RANGE_RE.exec(rest.slice(0, paren.index)) : null;
+	if (paren && before && namedEnd(before, day) !== null) {
+		return { lead, head: rest.slice(0, before.index), token: before[0], tail: paren[0], trailing };
+	}
+	return { lead, head: rest, token: '', tail: '', trailing };
+}
+
+/** The title of an item `line` as written in the note, the text `retitleLine` replaces. Null when it is no item. */
+export function lineTitle(line: string, day: DayKey): string | null {
+	const parts = lineParts(line, day);
+	return parts && (parts.head + parts.tail).trim();
+}
+
+const NO_HEADING = '\u0000';
+
+/**
+ * An item `line` of the note dated `day` with its title replaced by `title` (trimmed), and the
+ * marker, task box, `~` end, trailing parentheses and trailing spaces as they were. Null when
+ * `title` is empty or has a line break, or when the new line would not be read back as that title,
+ * with the same days and task state: a title ending in `~12-24` where the entry has no `~` end
+ * would become a range, and one starting with `[x] ` on a plain item a checked task.
+ */
+export function retitleLine(line: string, day: DayKey, title: string): string | null {
+	const parts = lineParts(line, day);
+	const typed = title.trim();
+	if (!parts || typed === '' || /[\r\n]/.test(title)) return null;
+	let head = typed;
+	let tail = '';
+	// Parentheses stay after the end only where the line already had them there; else they are the title's.
+	if (parts.tail !== '') {
+		const paren = PAREN_RE.exec(typed);
+		if (paren) {
+			head = typed.slice(0, paren.index);
+			tail = paren[0];
+		}
+	}
+	const next = parts.lead + head + parts.token + tail + parts.trailing;
+	const read = (item: string) => parseSchedule(`# k\n${item}\n`, day, { kinds: ['k'], hiddenSubheading: NO_HEADING, plainItems: true })[0];
+	const before = read(line);
+	const after = read(next);
+	return before && after && after.title === typed && after.end === before.end && after.task === before.task ? next : null;
+}
+
+/**
+ * `text` with the title of the entry on 0-based `line` of the note dated `day` replaced (see
+ * `retitleLine`); only that line changes. Null when the line is not an entry or the title cannot be written.
+ */
+export function retitleEntry(text: string, day: DayKey, rules: ScheduleRules, line: number, title: string): string | null {
+	if (!parseSchedule(text, day, rules).some((entry) => entry.line === line)) return null;
+	const parts = text.split(/(\r?\n)/);
+	const next = retitleLine(parts[2 * line] ?? '', day, title);
+	if (next === null) return null;
+	parts[2 * line] = next;
+	return parts.join('');
+}
+
+/**
+ * The lines of the entry on 0-based `line` of the note dated `day`, ready to be put into the note
+ * of `to` as a new entry of its own kind and category: the item and its indented lines as written,
+ * except that a task box starts open and the `~` end is rewritten for the days from `to` on, of
+ * the same length (as `takeEntry` does for a move). The note is not changed. Null when the line is
+ * not an entry.
+ */
+export function copyEntry(text: string, day: DayKey, rules: ScheduleRules, line: number, to: DayKey): { block: EntryBlock; end: DayKey } | null {
+	const entry = parseSchedule(text, day, rules).find((e) => e.line === line);
+	if (!entry) return null;
+	const { lines } = splitLines(text);
+	const { classes } = classify(lines);
+	let after = line + 1;
+	while (after < lines.length && classes[after]?.kind === 'text' && CONTINUATION_RE.test(lines[after] ?? '')) after++;
+	const copied = lines.slice(line, after);
+	const end = addDays(to, diffDays(day, entry.end));
+	let first = (copied[0] ?? '').replace(BOX_RE, '$1[ ]');
+	if (to !== day || end !== entry.end) first = withRange(first, day, to, end);
+	copied[0] = first;
+	return { block: { lines: copied, kind: entry.kind, onCalendar: entry.onCalendar }, end };
+}
+
 /** How many of a note's `headings` (from the metadata cache) below H1 are named `name`, in any case. */
 export function countSubheadings(headings: readonly { level: number; heading: string }[], name: string): number {
 	return headings.filter((h) => h.level > 1 && sameSubheading(h.heading, name)).length;
@@ -336,7 +544,7 @@ export function setEntryEnd(text: string, day: DayKey, rules: ScheduleRules, lin
  * An entry's `line`, read on `day`, with its range token rewritten for an entry from `start` to
  * `end`. A token just before trailing parentheses is rewritten in place. A `~` date that names no
  * day, such as `~02-30` or `~30-40`, is part of the title (see `parseItem`) and stays: the new
- * token, if any, goes after it.
+ * token, if any, goes after it. A token there is keeps its form (see `keptToken`).
  */
 function withRange(line: string, day: DayKey, start: DayKey, end: DayKey): string {
 	const body = line.trimEnd();
@@ -351,13 +559,13 @@ function withRange(line: string, day: DayKey, start: DayKey, end: DayKey): strin
 	const head = found ? rest.slice(0, found.index) : rest;
 	// `~02-29` names no day from a start with no Feb 29 in the year ahead, but may from a new start:
 	// a one-day end written after it keeps it title text there.
-	const range = rangeToken(start, end) || (titleEnd(head + tail, start)?.end ? ` ~${end.slice(5)}` : '');
+	const range = (found ? keptToken(found, start, end) : rangeToken(start, end)) || (titleEnd(head + tail, start)?.end ? ` ~${end.slice(5)}` : '');
 	return head + range + tail + line.slice(body.length);
 }
 
 /**
- * `text` with the task box of the entry on 0-based `line` set to `[x]` when `done`, else `[ ]`.
- * Only that line changes. Null when the line is not a task entry.
+ * `text` with the task box of the entry on 0-based `line` set to `[x]` when `done`, else `[ ]`,
+ * whatever mark it had. Only that line changes. Null when the line is not a task entry.
  */
 export function setEntryTask(text: string, day: DayKey, rules: ScheduleRules, line: number, done: boolean): string | null {
 	if (!parseSchedule(text, day, rules).some((entry) => entry.line === line && entry.task !== null)) return null;
@@ -374,6 +582,22 @@ function formatEntryLine(entry: NewEntry): string {
 export function rangeToken(start: DayKey, end: DayKey): string {
 	if (end === start) return '';
 	return ` ~${yearMonth(end).year === yearMonth(start).year ? end.slice(5) : end}`;
+}
+
+/**
+ * The token `found` in a line, rewritten for an entry from `start` to `end` in the form it was
+ * written in: with its year or without, `-` or `/`, `1` or `01`, and the space before it. A year is
+ * added only where the date would be read as another year's without it. Empty for one day.
+ */
+function keptToken(found: RegExpExecArray, start: DayKey, end: DayKey): string {
+	if (end === start) return '';
+	const [text, year, m, d, shortM, shortD] = found;
+	const bare = [m, d, shortM, shortD].some((part) => part?.length === 1);
+	const [endYear = '', ...monthDay] = end.split('-').map((part, i) => (bare && i > 0 ? String(Number(part)) : part));
+	const lead = text.slice(0, text.indexOf('~') + 1);
+	const short = lead + monthDay.join(text.includes('/') ? '/' : '-');
+	const read = RANGE_RE.exec(short);
+	return year === undefined && read && namedEnd(read, start) === end ? short : `${lead}${endYear}-${monthDay.join('-')}`;
 }
 
 /** A note's lines and the line break after each, `''` after the last one. */
@@ -488,7 +712,8 @@ function parseItem(content: string, day: DayKey): Omit<ParsedEntry, 'line' | 'ki
 	let task: TaskState = null;
 	const box = TASK_RE.exec(rest);
 	if (box) {
-		task = box[1] === ' ' ? 'open' : 'done';
+		// `x`, `X` and `-` (cancelled) are done; every other mark, such as `/` or `>`, is still open.
+		task = box[1] !== undefined && DONE_MARKS.includes(box[1]) ? 'done' : 'open';
 		rest = (box[2] ?? '').trim();
 	}
 
