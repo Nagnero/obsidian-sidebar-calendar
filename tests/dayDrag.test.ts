@@ -137,7 +137,7 @@ function setup() {
 			timeout.fn();
 		}
 	};
-	return { grid, gridListeners, fire, tick, hold, intervals, offGrid, classes, buzzes, cards, entry, winListeners, timeouts };
+	return { doc, grid, gridListeners, fire, tick, hold, intervals, offGrid, classes, buzzes, cards, entry, winListeners, timeouts };
 }
 
 function handlers(log: string[], extra: Partial<DayDragHandlers> = {}): DayDragHandlers {
@@ -686,4 +686,33 @@ test('a pen on a handle waits for the hold too, as a pen on a bar does', () => {
 	fire('pointermove', { ...touch(60, 175, 50), pointerType: 'pen' });
 	fire('pointerup', { ...touch(20, 175, 900), pointerType: 'pen' });
 	assert.ok(!log.some((l) => l.startsWith('resize')), log.join(', '));
+});
+
+test('a view moved to another window without being drawn again drags there, and a drag left in the old one ends', () => {
+	const old = setup();
+	const log: string[] = [];
+	const drag = createDayDrag(handlers(log));
+	const weeks = old.grid(1, 6);
+	drag.attach(weeks);
+	drag.startMove(event, press(100, 120));
+	const now = setup();
+	now.grid(1, 6);
+	Object.assign(weeks, { ownerDocument: now.doc, contains: () => true });
+
+	drag.startMove(event, press(100, 120));
+	assert.deepEqual(log, ['begin', 'end false null', 'begin'], 'the first ended before the next began');
+	assert.equal([...old.winListeners.values()].reduce((sum, set) => sum + set.size, 0), 0, 'nothing listens in the old window');
+	now.fire('pointermove', { clientX: 180, clientY: 120 });
+	now.fire('pointerup', { clientX: 180, clientY: 120 });
+	assert.deepEqual(log.slice(3), ['spread', 'end true 2026-12-10', 'move to 2026-12-10']);
+	assert.equal(drag.active(), false);
+
+	drag.startResize(event, press(100, 120), 'end');
+	now.fire('pointermove', { clientX: 180, clientY: 120 });
+	now.fire('pointerup', { clientX: 180, clientY: 120 });
+	assert.ok(log.includes('resize 2026-12-08..2026-12-10'));
+	old.gridListeners.get('pointerdown')?.(press(20, 120));
+	now.fire('pointermove', { clientX: 180, clientY: 120 });
+	now.fire('pointerup', { clientX: 180, clientY: 120 });
+	assert.ok(log.includes('select 2026-12-06..2026-12-10'));
 });

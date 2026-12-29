@@ -1,4 +1,4 @@
-import { ItemView, Keymap, Menu, moment, Platform, setIcon, WorkspaceLeaf } from 'obsidian';
+import { ItemView, Keymap, Menu, moment, Platform, Scope, setIcon, TFile, WorkspaceLeaf } from 'obsidian';
 import { VIEW_TYPE_SIDEBAR_CALENDAR } from '../constants';
 import { DayKey, makeDayKey, todayKey } from '../date/dayKey';
 import {
@@ -21,27 +21,27 @@ import {
 	windowWeeks,
 } from '../date/weekWindow';
 import { eventsOnDay } from '../layout/weekLayout';
-import { DAY_LIST_STRINGS, dailyNotesWarnings, SETTINGS_STRINGS, WARNING_STRINGS } from '../i18n';
+import { DAY_LIST_STRINGS, dailyNotesWarnings, lacksHeadings, SETTINGS_STRINGS, unreadableWarning, WARNING_STRINGS } from '../i18n';
 import { barTextColor, isTransparent, kindColorCss, Rgb } from '../kindColor';
 import { canOpenSettingsTab, showSettingsTab } from '../settingsNav';
 import { sortEntries } from '../data/sortEntries';
-import { overdueEntries, visibleEvents } from '../data/visibleEvents';
+import { overdueEntries, sameTodo, visibleEvents } from '../data/visibleEvents';
+import type { UnreadItems } from '../data/parseSchedule';
 import type SidebarCalendarPlugin from '../main';
+import type { EntryRef } from '../main';
 import type { SidebarCalendarSettings } from '../settingsData';
 import type { CalendarEvent } from '../types';
 import { BarTitles } from './barTitles';
 import { createDayDrag, DayDrag } from './dayDrag';
 import { EntryLinks, linkEntries } from './entryLinks';
 import { LIST_HOLD_MS } from './longPress';
-import { renderDayList } from './renderDayList';
+import { renderDayList, UndoRow } from './renderDayList';
 import { formatRange } from '../date/formatDay';
 import { inSight } from '../notices';
-import { KindPaint, NoteMark, renderMonth } from './renderMonth';
+import { setMenuLang } from './openDialog';
+import { formatMonthLong, KindPaint, NoteMark, renderMonth } from './renderMonth';
+import { createWheelSteps } from './wheelSteps';
 
-/** Wheel distance in pixels that slides the calendar one week. A mouse wheel notch is about 100. */
-const WHEEL_STEP_PX = 50;
-/** A pause this long between wheel events drops distance left over from the last scroll. */
-const WHEEL_IDLE_MS = 300;
 /** Below this width the header drops the year and the weekdays are a letter long. */
 const NARROW_PX = 240;
 /** CSS for each choice of `barTextColor`. */
@@ -61,10 +61,19 @@ export class CalendarView extends ItemView {
 	 * for the Tab key while it is shown, so the focus ring and the selection are never two days.
 	 */
 	private selectedDay: DayKey;
+	/** The day the Undo rows were last drawn under; another one ends the time of a move's row. */
+	private rowsDay: DayKey;
+	/** The Undo row that had the focus as the view was last drawn; it is not folded away. */
+	private focusedOn: number | null = null;
 	/** The keyboard moved the selection, so the day it moved to is scrolled into sight; see `restoreFocus`. */
 	private revealFocus = false;
-	/** What gets the focus after the next render instead of what has it now; see `restoreFocus`. */
-	private nextFocus: string | null = null;
+	/**
+	 * What gets the focus after the next render instead of what has it now, the first of these that is
+	 * there: a `data-focus` key, or a kind of them such as `entry:` for the first one; see `restoreFocus`.
+	 */
+	private nextFocus: string[] = [];
+	/** The row an edit just gave another key, for a menu or dialog that closes after it; see `focusMoved`. */
+	private movedRow: { from: string; to: string } | null = null;
 	/** Bar text colors by bar color, for the theme shown now; see `barText`. */
 	private barTexts = new Map<string, string>();
 	private canvas: CanvasRenderingContext2D | null = null;
@@ -85,8 +94,14 @@ export class CalendarView extends ItemView {
 	private stale = false;
 	/** The user asked to see every overdue to-do, not only the most recent ones. */
 	private allOverdue = false;
-	private wheelDistance = 0;
-	private lastWheel = -Infinity;
+	/** The to-dos ticked in the Overdue group since `tickedOn` was selected: they stay listed until another day is. */
+	private ticked: EntryRef[] = [];
+	private tickedOn: DayKey | null = null;
+	/** The note of a selected day with nothing to show, and which of its items are not read, once known; see `checkUnread`. */
+	private unread: { file: TFile; items: UnreadItems | null } | null = null;
+	/** On a phone, whether the Undo rows past the newest are shown; see `DayListModel.foldDeleted`. */
+	private deletedOpen = false;
+	private wheelSteps = createWheelSteps();
 	/** The window when the current drag began, shown again if the drag ends without doing anything. */
 	private windowAtDragStart: WeekWindow | null = null;
 	private resizeObserver: ResizeObserver | null = null;
@@ -140,7 +155,7 @@ export class CalendarView extends ItemView {
 			},
 		});
 		this.links = linkEntries(this.contentEl);
-		this.selectedDay = todayKey();
+		this.selectedDay = this.rowsDay = todayKey();
 		this.lanes = plugin.settings.maxLanes;
 		this.fixedRows = fixedRows(plugin.settings);
 		this.window = this.windowOf(this.selectedDay);
@@ -175,14 +190,65 @@ export class CalendarView extends ItemView {
 			this.render();
 		}));
 		// A font the theme names finished loading after the titles were measured in a fallback.
-		const fonts = this.contentEl.doc.fonts;
+		let { fonts } = this.contentEl.doc;
 		const refit = () => {
 			this.titles.forget();
 			this.fitTitles();
 		};
 		fonts.addEventListener('loadingdone', refit);
 		this.register(() => fonts.removeEventListener('loadingdone', refit));
+		// The focus left an Undo row, perhaps one that only waited for that to leave. Known once the focus has
+		// arrived; a press of the pointer on something here is let finish first, on what it is drawn on.
+		this.contentEl.addEventListener('focusout', () => {
+			window.setTimeout(() => {
+				const to = this.contentEl.ownerDocument.activeElement;
+				if (this.contentEl.contains(to) && !to?.matches(':focus-visible')) return;
+				this.plugin.rowReleased();
+			}, 0);
+		});
+		// Moved to another window, or back: what was taken from the old one is taken from this one.
+		this.register(this.contentEl.onWindowMigrated(() => {
+			this.drag.cancel();
+			this.canvas = null;
+			this.titles.forget();
+			fonts.removeEventListener('loadingdone', refit);
+			({ fonts } = this.contentEl.doc);
+			fonts.addEventListener('loadingdone', refit);
+			this.render();
+		}));
+		// Escape closes the notices that stay. By the view's scope, not a listener: an open menu or dialog
+		// has its own and comes first. False keeps the app from taking the key too, and moving the focus.
+		this.scope = new Scope(this.app.scope);
+		this.scope.register([], 'Escape', () => (!this.drag.active() && this.plugin.closeNotices() ? false : undefined));
 		this.render();
+	}
+
+	/**
+	 * Escape closes a menu and leaves the focus on the page body, or in the open note's editor on some
+	 * versions of Obsidian; it goes back to the control `key`, where the menu was opened. A click elsewhere
+	 * is left to go where it clicked, and so is a choice that opened something itself (`chose`, a dialog,
+	 * or a note's editor).
+	 */
+	private returnFocus(menu: Menu, key: string, chose: () => boolean = () => false): void {
+		const doc = this.contentEl.doc;
+		// Obsidian takes the Escape key before a listener here sees it, so a press outside the menu is what is noticed.
+		let clickedAway = false;
+		const onPress = (evt: PointerEvent) => {
+			if (!((evt.target as Node | null)?.instanceOf(Element) && (evt.target as Element).closest('.menu'))) clickedAway = true;
+		};
+		doc.win.addEventListener('pointerdown', onPress, true);
+		menu.onHide(() => {
+			doc.win.removeEventListener('pointerdown', onPress, true);
+			// After the menu's own choice has run: a dialog it opened has the focus by then.
+			this.contentEl.win.setTimeout(() => {
+				const active = doc.activeElement;
+				if (chose()) return;
+				if (active && active !== doc.body && (clickedAway || this.contentEl.contains(active))) return;
+				if (doc.querySelector('.modal-container')) return;
+				const now = this.movedRow?.from === key ? this.movedRow.to : key;
+				this.contentEl.querySelector<HTMLElement>(`[data-focus="${CSS.escape(now)}"]`)?.focus({ preventScroll: true });
+			}, 0);
+		});
 	}
 
 	async onClose(): Promise<void> {
@@ -221,6 +287,14 @@ export class CalendarView extends ItemView {
 		const root = this.contentEl;
 		// Read from the view before it goes: what has the focus, and the colors the new one is painted with.
 		const focus = this.focused();
+		this.plugin.holdRows();
+		this.focusedOn = this.focusedRow();
+		// Its Undo may be gone, as when a newer one has to go first: the focus then stays in the row.
+		if (focus && this.focusedOn !== null && this.nextFocus.length === 0) this.nextFocus = [focus.key, `list:dismiss:${this.focusedOn}`];
+		if (this.rowsDay !== this.selectedDay) {
+			this.rowsDay = this.selectedDay;
+			this.plugin.daySelected();
+		}
 		const scroll = this.scrolled();
 		const surface = this.surface();
 		const kinds = this.plugin.activeKinds();
@@ -245,7 +319,15 @@ export class CalendarView extends ItemView {
 			// An overdue to-do moved or recategorized from today's list leaves the calendar on today,
 			// with the list where it was, for the next one: a notice says where it went instead, unless
 			// the calendar shows that day.
-			this.plugin.addEntryItems(menu, event, (evt) => void this.openEvent(event, evt), { view: this, stays: overdue });
+			// Open note puts the focus in the note's editor, where it stays.
+			let opened = false;
+			this.plugin.addEntryItems(menu, event, (evt) => {
+				opened = true;
+				void this.openEvent(event, evt);
+			}, { view: this, stays: overdue });
+			const doc = this.contentEl.doc;
+			const origin = ('preventDefault' in at ? (at.target as HTMLElement | null) : doc.activeElement?.instanceOf(HTMLElement) ? doc.activeElement : null)?.closest<HTMLElement>('[data-focus]');
+			if (origin?.dataset.focus !== undefined) this.returnFocus(menu, origin.dataset.focus, () => opened);
 			if ('preventDefault' in at) {
 				at.preventDefault();
 				menu.showAtMouseEvent(at);
@@ -305,7 +387,9 @@ export class CalendarView extends ItemView {
 			{
 				onPrev: () => this.step(-1),
 				onNext: () => this.step(1),
-				onToday: () => this.goToToday(false),
+				onToday: () => {
+					this.goToToday(false);
+				},
 				// A click only selects: the editor stays on the note being read or written while days are
 				// looked through, and the second click of a double-click is free to add an entry.
 				onSelectDay: (day) => this.select(day),
@@ -326,9 +410,17 @@ export class CalendarView extends ItemView {
 		);
 		this.titles.prefill(this.weeksEl);
 
+		if (this.tickedOn !== this.selectedDay) {
+			this.ticked = [];
+			this.tickedOn = this.selectedDay;
+		}
 		const overdue = settings.showOverdue && this.selectedDay === today
-			? overdueEntries(events, today, this.allOverdue)
+			? overdueEntries(events, today, this.allOverdue, this.ticked)
 			: { shown: [], more: 0 };
+		// With a single row nothing is folded; the next time there are several they start folded again.
+		// Only the newest row shows, on every screen, so the day's own entries stay in sight; the rest are behind a button.
+		const folded = 1;
+		if (this.plugin.deletions.list().length <= folded) this.deletedOpen = false;
 		const list = renderDayList(
 			root,
 			{
@@ -339,7 +431,11 @@ export class CalendarView extends ItemView {
 				showDone: settings.showDone,
 				overdue: overdue.shown,
 				moreOverdue: overdue.more,
+				deleted: this.undoRows(),
+				cannotAdd: this.plugin.cannotAdd(),
 				touch: Platform.isMobile,
+				foldDeleted: folded,
+				deletedOpen: this.deletedOpen,
 				strings: DAY_LIST_STRINGS[settings.settingsLanguage],
 				locale,
 				paint,
@@ -348,29 +444,53 @@ export class CalendarView extends ItemView {
 				onOpenNote: (evt) => this.openNote(evt),
 				onOpenEvent: openEvent,
 				onEventMenu: eventMenu,
-				onToggleTask: (event, done) => void this.plugin.setEntryTask(event, done),
+				onToggleTask: (event, done, late) => void (late ? this.tickOverdue(event, done) : this.plugin.setEntryTask(event, done)),
 				// The list is what a thumb scrolls on a phone, so picking a row up takes a longer hold.
 				onStartMove: (event, evt, onMenu) => this.drag.startMove(event, evt, onMenu, LIST_HOLD_MS),
 				onMoveToToday: (event) => void this.plugin.moveEntry(event, today, { view: this }),
+				onUndoDelete: (id) => void this.plugin.undoDelete(id),
+				onDismissDeleted: (id) => {
+					// On to the row that takes its place, the next older one, or else the one before it.
+					const rows = this.plugin.deletions.list();
+					const at = rows.findIndex((row) => row.id === id);
+					this.focusAfterRow((rows[at + 1] ?? rows[at - 1])?.id);
+					this.plugin.dismissDeleted(id);
+				},
+				onCopyDeleted: (id) => void this.plugin.copyDeleted(id),
+				onSortMenu: (menu) => {
+					setMenuLang(menu, settings.settingsLanguage);
+					this.returnFocus(menu, 'list:sort');
+				},
+				onToggleDeleted: (open) => {
+					this.deletedOpen = open;
+					this.nextFocus = ['list:deleted-more'];
+					this.render();
+				},
 				onShowAllOverdue: () => {
 					this.allOverdue = true;
 					// The focus goes on to the first row it brings.
-					const first = overdueEntries(events, today, true).shown[overdue.shown.length];
-					if (first) this.nextFocus = `entry:${first.id}`;
+					const first = overdueEntries(events, today, true, this.ticked).shown[overdue.shown.length];
+					if (first) this.nextFocus = [`entry:${first.id}`];
 					this.render();
 				},
 				onSort: (sort) => {
 					settings.listSort = sort;
-					void this.plugin.saveData(settings);
+					void this.plugin.persistSettings();
 					this.plugin.refreshViews();
 				},
 				onShowDone: (showDone) => {
 					settings.showDone = showDone;
-					void this.plugin.saveData(settings);
+					void this.plugin.persistSettings();
 					this.plugin.refreshViews();
 				},
 			},
 		);
+
+		// Only for a day the calendar reads nothing on: done entries hidden by the filter are the person's choice.
+		const unreadable = this.plugin.cannotAdd() === null && eventsOnDay(events, this.selectedDay).length === 0 ? dailyNotes?.find(this.selectedDay) : null;
+		this.unread = unreadable ? { file: unreadable, items: this.unread?.file === unreadable ? this.unread.items : null } : null;
+		this.showUnread();
+		void this.checkUnread();
 
 		this.weeksEl.addEventListener('wheel', (evt) => this.onWeeksWheel(evt), { passive: false });
 		// Before the focus, which the arrow keys may have moved to a day it must scroll into sight.
@@ -399,6 +519,15 @@ export class CalendarView extends ItemView {
 		this.revealFocus = focus;
 		this.render();
 		if (focus) this.tabStop()?.focus();
+		this.sayShown();
+	}
+
+	/** Gives the selected day the keyboard focus, in a window of its own too, showing its week if other weeks are shown. */
+	focusSelected(): void {
+		this.window = windowShowing(this.window, this.shownRows(), this.selectedDay, this.byWeek(), this.plugin.settings.weekStart);
+		this.render();
+		this.contentEl.win.focus();
+		this.tabStop()?.focus();
 	}
 
 	/**
@@ -408,6 +537,17 @@ export class CalendarView extends ItemView {
 	step(direction: -1 | 1): void {
 		if (this.byWeek()) this.slideWeeks(direction);
 		else this.stepMonth(direction);
+		this.sayShown();
+	}
+
+	/** Has a screen reader told what a header button brought into view: the month, or the days of the weeks shown. */
+	private sayShown(): void {
+		const locale = this.plugin.dateLocale();
+		const { year, month } = windowMonth(this.window);
+		const days = windowWeeks({ ...this.window, rows: this.shownRows() }).flat();
+		const [first, last] = [days[0], days[days.length - 1]];
+		const shown = this.byWeek() && first !== undefined && last !== undefined ? formatRange(first, last, locale) : formatMonthLong(year, month, locale);
+		this.plugin.speaker.say(shown, 'shown');
 	}
 
 	/** The day selected, which the commands for the selected day act on. */
@@ -438,6 +578,54 @@ export class CalendarView extends ItemView {
 		return !this.isHidden() && windowWeeks({ ...this.window, rows: this.shownRows() }).flat().some((day) => start <= day && day <= end);
 	}
 
+	/**
+	 * Checks or unchecks a to-do of the Overdue group. Done, it stays there, struck through, until
+	 * another day is selected, so a slip can be taken back where it was made; a screen reader is told.
+	 */
+	async tickOverdue(entry: EntryRef, done: boolean): Promise<void> {
+		const before = sameTodo(this.ticked, entry);
+		this.ticked = this.ticked.filter((other) => other !== before);
+		if (done) this.ticked.push(entry);
+		let written = false;
+		await this.plugin.setEntryTask(entry, done, () => {
+			written = true;
+			const m = this.plugin.messages();
+			this.plugin.speaker.say(done ? m.tickedOverdue(entry.title) : m.untickedOverdue(entry.title), `tick:${entry.path}:${entry.line}`);
+		});
+		if (!written) this.ticked = this.ticked.filter((other) => other !== entry);
+	}
+
+	/** The note `path` changed, perhaps without any entry changing, which draws nothing again. */
+	recheckUnread(path: string): void {
+		if (this.unread?.file.path === path) void this.checkUnread();
+	}
+
+	/** Reads which items of the empty day's note are not read, and says so under the hint. */
+	private async checkUnread(): Promise<void> {
+		const { unread } = this;
+		if (!unread) return;
+		const items = await this.plugin.unreadIn(unread.file);
+		// Another day, or a later draw of this one, has its own check.
+		if (this.unread !== unread || JSON.stringify(unread.items) === JSON.stringify(items)) return;
+		unread.items = items;
+		this.showUnread();
+	}
+
+	/** Puts the line about the items not read under the empty day's hint, or takes it away. */
+	private showUnread(): void {
+		this.contentEl.querySelector('.sidebar-calendar__day-list-unread')?.remove();
+		const items = this.unread?.items ?? null;
+		const hint = this.contentEl.querySelector<HTMLElement>('.sidebar-calendar__day-list-empty');
+		if (items === null || !hint) return;
+		const { settingsLanguage, plainItems } = this.plugin.settings;
+		const words = DAY_LIST_STRINGS[settingsLanguage];
+		const text = items === 'plain'
+			? words.unreadPlain(SETTINGS_STRINGS[settingsLanguage].plainItems)
+			: items !== 'outside' ? words.unreadHeading(items.heading, items.kind)
+			: words.unreadOutside(`# ${this.plugin.activeKinds()[0]?.name ?? ''}`, !plainItems);
+		hint.createDiv({ cls: 'sidebar-calendar__day-list-unread', text });
+	}
+
 	/** Makes `day` the one the list is about. */
 	private select(day: DayKey): void {
 		this.selectedDay = day;
@@ -459,11 +647,11 @@ export class CalendarView extends ItemView {
 	 * What has the keyboard focus in the view, as its `data-focus` key and its place among the
 	 * controls of its kind, so a render can give it back.
 	 */
-	private focused(): { key: string; index: number } | null {
+	private focused(): { key: string; index: number; title: string | null } | null {
 		const el = this.contentEl.ownerDocument.activeElement;
 		if (!el?.instanceOf(HTMLElement) || !this.contentEl.contains(el) || el.dataset.focus === undefined) return null;
 		const key = el.dataset.focus;
-		return { key, index: this.focusables(focusKind(key)).indexOf(el) };
+		return { key, index: this.focusables(focusKind(key)).indexOf(el), title: rowTitle(el) };
 	}
 
 	private focusables(kind: string): HTMLElement[] {
@@ -475,22 +663,74 @@ export class CalendarView extends ItemView {
 		return this.contentEl.querySelector<HTMLElement>('.sidebar-calendar__day[tabindex="0"]');
 	}
 
+	/** The Undo row that holds the keyboard focus, by its record; null when none does. */
+	focusedRow(): number | null {
+		const el = this.contentEl.ownerDocument.activeElement;
+		const row = el !== null && this.contentEl.contains(el) ? el.closest<HTMLElement>('.sidebar-calendar__day-list-undo') : null;
+		return row?.dataset.undo === undefined ? null : Number(row.dataset.undo);
+	}
+
 	/**
 	 * Gives the keyboard focus back after a render rebuilt the view: to the same control, or for a
 	 * row that left the list, the row now in its place. The days have one stop, which the arrow keys
 	 * moved to the day they went to; only then is it scrolled into sight.
 	 */
-	private restoreFocus(focus: { key: string; index: number } | null): void {
+	private restoreFocus(focus: { key: string; index: number; title: string | null } | null): void {
 		const reveal = this.revealFocus;
 		const next = this.nextFocus;
 		this.revealFocus = false;
-		this.nextFocus = null;
+		this.nextFocus = [];
 		if (!focus) return;
-		const key = next ?? focus.key;
-		const kind = focusKind(key);
-		const same = this.focusables(kind);
-		const el = kind === 'day:' ? this.tabStop() : (same.find((e) => e.dataset.focus === key) ?? same[Math.min(focus.index, same.length - 1)] ?? this.tabStop());
+		const asked = next.map((key) => this.focusable(key)).find((el) => el !== null);
+		const same = this.focusables(focusKind(focus.key));
+		const el = asked ?? this.sameRow(focus) ?? this.focusable(focus.key) ?? same[Math.min(focus.index, same.length - 1)] ?? this.tabStop();
 		el?.focus({ preventScroll: !reveal });
+	}
+
+	/**
+	 * The row of the entry that had the focus, when a line put in above it gave its key to another: the
+	 * one row of its note with its title. Null when its key still names it, or that is not certain.
+	 */
+	private sameRow({ key, title }: { key: string; title: string | null }): HTMLElement | null {
+		const at = this.focusable(key);
+		if (title === null || (at && rowTitle(at) === title)) return null;
+		const note = key.slice(0, key.lastIndexOf(':') + 1);
+		const rows = this.focusables(note).filter((el) => rowTitle(el) === title);
+		return rows.length === 1 ? (rows[0] ?? null) : null;
+	}
+
+	/**
+	 * An edit gave the entry on the row `from` the id `to`: the focus goes along when it is on a row
+	 * now, or comes back to that one when the menu or dialog the edit was made from has closed.
+	 */
+	focusMoved(from: string, to: string): void {
+		this.movedRow = { from: `entry:${from}`, to: `entry:${to}` };
+		if (this.focused()?.key.startsWith('entry:')) this.nextFocus = [`entry:${to}`];
+	}
+
+	/** The control `key` names, or for a kind such as `entry:` the first of them; for a day the grid's one stop. */
+	private focusable(key: string): HTMLElement | null {
+		if (key.startsWith('day:')) return this.tabStop();
+		return this.focusables(key).find((el) => key.endsWith(':') || el.dataset.focus === key) ?? null;
+	}
+
+	/**
+	 * After an Undo here, the focus goes to the row of the entry that is back, `id`. Its day may not be
+	 * the one selected, which stays: then it goes where it would after a dismiss.
+	 */
+	focusRestored(id: string): void {
+		if (this.focused() === null) return;
+		this.focusAfterRow(this.plugin.deletions.list()[0]?.id);
+		this.nextFocus.unshift(`entry:${id}`);
+	}
+
+	/**
+	 * After an Undo row left, the focus goes to the row `next`, on its first button, so that Enter pressed
+	 * once more never drops a deletion unread; without one, to the first entry, or else the day.
+	 */
+	private focusAfterRow(next: number | undefined): void {
+		this.revealFocus = true;
+		this.nextFocus = [...(next === undefined ? [] : [`list:undo:${next}`, `list:copy:${next}`]), 'entry:', 'day:'];
 	}
 
 	/** The CSS properties a kind's color paints a bar or a row with; null is the theme accent. */
@@ -544,20 +784,55 @@ export class CalendarView extends ItemView {
 	}
 
 	/**
+	 * The rows of the deletions and moves kept, newest first. Under one of its own days a row is
+	 * shorter, to leave room for the day's entries; that day stays in its name for a screen reader.
+	 */
+	private undoRows(): UndoRow[] {
+		const { deletions, settings } = this.plugin;
+		const words = DAY_LIST_STRINGS[settings.settingsLanguage];
+		const states = deletions.states();
+		const first = deletions.undoFirst();
+		const rows = deletions.list();
+		return rows.map(({ id, title, day, target }) => {
+			const next = first.get(id);
+			const label = this.plugin.undoRowLabel(title, day, target);
+			const from = this.plugin.shortDays(day, day);
+			const to = target ? this.plugin.shortDays(target.start, target.end) : '';
+			return {
+				id,
+				text: target ? words.movedTitle(title) : day === this.selectedDay ? words.deletedHere(title) : label,
+				days: !target ? null : day === this.selectedDay ? words.movedTo(to) : target.start === this.selectedDay ? words.movedHere(from) : words.movedDays(from, to),
+				label,
+				undoLabel: target ? words.undoMoveLabel(title) : words.undoLabel(title),
+				dismissLabel: words.dismissLabel(title),
+				copyLabel: words.copyLinesLabel(title),
+				state: states.get(id) ?? 'changed',
+				moved: target !== null,
+				trouble: deletions.trouble(id),
+				first: next ? { title: next.title, seen: rows.includes(next) } : null,
+				held: this.focusedOn === id,
+			};
+		});
+	}
+
+	/**
 	 * Says what in the core Daily notes settings keeps the calendar from reading notes (the plugin
 	 * off, a folder or template that is not where the settings say, notes named in another format),
-	 * since otherwise it would just look empty. It can be folded to its title, and it does not count
+	 * and which notes could not be read, since otherwise it would just look empty. It can be folded to its title, and it does not count
 	 * toward the one-week view: the month stays whole while the user works out the warning.
 	 */
 	private renderWarnings(root: HTMLElement): void {
 		const { plugin } = this;
 		const t = WARNING_STRINGS[plugin.settings.settingsLanguage];
-		const warnings = dailyNotesWarnings(plugin.template, plugin.dailyNotes.issues(), t, { template: true, localeFormat: false });
+		const ofSettings = dailyNotesWarnings(plugin.template, plugin.dailyNotes.issues(), t, { template: true, localeFormat: false });
+		const unreadable = unreadableWarning(plugin.eventStore.unreadableNotes(), t);
+		const warnings = unreadable === null ? ofSettings : [...ofSettings, unreadable];
+		const heading = ofSettings.length > 0 ? t.heading : t.notesHeading;
 		if (warnings.length === 0) return;
 		const callout = root.createEl('details', { cls: 'callout sidebar-calendar__warning', attr: { 'data-callout': 'warning' } });
 		callout.open = this.warningsOpen;
 		const title = callout.createEl('summary', { cls: 'callout-title' });
-		title.createDiv({ cls: 'callout-title-inner', text: warnings.length === 1 ? t.heading : `${t.heading} (${warnings.length})` });
+		title.createDiv({ cls: 'callout-title-inner', text: warnings.length === 1 ? heading : `${heading} (${warnings.length})` });
 		const fold = title.createDiv({ cls: 'callout-fold' });
 		setIcon(fold, 'chevron-down');
 		fold.toggleClass('is-collapsed', !callout.open);
@@ -567,12 +842,18 @@ export class CalendarView extends ItemView {
 		});
 		const content = callout.createDiv({ cls: 'callout-content' });
 		for (const warning of warnings) content.createEl('p', { text: warning });
-		// Each warning is fixed in the core plugin's settings, or by turning it on in Core plugins.
+		// Each of the others is fixed in the core plugin's settings, or by turning it on in Core plugins.
+		if (ofSettings.length === 0) return;
 		const s = SETTINGS_STRINGS[plugin.settings.settingsLanguage];
 		const [tab, label] = plugin.template.status === 'off' ? ['plugins', s.openCorePlugins] : ['daily-notes', s.openDailyNotesSettings];
 		if (canOpenSettingsTab(this.app, tab)) {
 			const button = content.createEl('button', { text: label, attr: { 'data-focus': 'warning:settings' } });
 			button.addEventListener('click', () => showSettingsTab(this.app, tab));
+		}
+		const template = lacksHeadings(plugin.template) ? this.app.vault.getFileByPath(plugin.template.path) : null;
+		if (template) {
+			const button = content.createEl('button', { cls: 'mod-cta', text: s.openTemplate, attr: { 'data-focus': 'warning:template' } });
+			button.addEventListener('click', (evt) => void plugin.openNote(template, Keymap.isModEvent(evt), this.leaf));
 		}
 	}
 
@@ -657,23 +938,14 @@ export class CalendarView extends ItemView {
 	}
 
 	/**
-	 * Wheeling over the calendar slides the window a week per `WHEEL_STEP_PX`, also while an entry
-	 * is being dragged, so the next month's first weeks come in under the current month's last. A
-	 * mouse wheel notch is one week; a trackpad moves a week each time its scroll adds up to a step.
+	 * Wheeling over the calendar slides the window a week at a time (see `createWheelSteps`), also while
+	 * an entry is being dragged, so the next month's first weeks come in under the current month's last.
 	 */
 	private onWeeksWheel(evt: WheelEvent): void {
-		if (evt.deltaY === 0) return;
+		if (evt.deltaY === 0 || evt.ctrlKey) return;
 		evt.preventDefault();
-		const px = evt.deltaY * (evt.deltaMode === WheelEvent.DOM_DELTA_LINE ? 33 : evt.deltaMode === WheelEvent.DOM_DELTA_PAGE ? 300 : 1);
-		if (evt.timeStamp - this.lastWheel > WHEEL_IDLE_MS || Math.sign(px) !== Math.sign(this.wheelDistance)) {
-			this.wheelDistance = 0;
-		}
-		this.lastWheel = evt.timeStamp;
-		this.wheelDistance += px;
-		if (Math.abs(this.wheelDistance) < WHEEL_STEP_PX) return;
-		const weeks = Math.sign(this.wheelDistance);
-		this.wheelDistance = 0;
-		this.slideWeeks(weeks);
+		const weeks = this.wheelSteps(evt);
+		if (weeks !== 0) this.slideWeeks(weeks);
 	}
 
 	private slideWeeks(weeks: number): void {
@@ -699,7 +971,7 @@ export class CalendarView extends ItemView {
 	private async openEvent(event: CalendarEvent, evt: MouseEvent | KeyboardEvent): Promise<void> {
 		const file = this.app.vault.getFileByPath(event.path);
 		if (!file) return;
-		await this.plugin.noteLeaf(Keymap.isModEvent(evt), this.leaf).openFile(file, { eState: { line: event.line } });
+		await this.plugin.openNote(file, Keymap.isModEvent(evt), this.leaf, { eState: { line: event.line } });
 	}
 
 	private stepMonth(months: number): void {
@@ -715,6 +987,11 @@ export class CalendarView extends ItemView {
 function fixedRows(settings: SidebarCalendarSettings): number | null {
 	const weeks = Platform.isPhone ? settings.phoneWeeksShown : settings.weeksShown;
 	return weeks === 'month' ? null : weeks;
+}
+
+/** The title an entry's row shows; null for any other control. */
+function rowTitle(el: HTMLElement): string | null {
+	return el.querySelector('.sidebar-calendar__event-title')?.textContent ?? null;
 }
 
 /** The kind of control a `data-focus` key names: `day:`, `entry:`, `nav:` and so on. */

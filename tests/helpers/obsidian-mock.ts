@@ -19,10 +19,15 @@ export function normalizePath(path: string): string {
 
 export const notices: string[] = [];
 
+/** How long each of `notices` shows: undefined for Obsidian's own time, 0 until it is clicked. */
+export const durations: (number | undefined)[] = [];
+
 export class Notice {
-	constructor(message: string) {
+	constructor(message: string, duration?: number) {
 		notices.push(message);
+		durations.push(duration);
 	}
+	hide(): void {}
 }
 
 export class TAbstractFile {
@@ -47,6 +52,54 @@ export class TFolder extends TAbstractFile {
 }
 
 export class App {}
+
+/** A plugin with its data.json in the vault's adapter, read and written as Obsidian's `loadData` and `saveData` do. */
+export class Plugin {
+	constructor(public app: { vault: { adapter: { read(path: string): Promise<string>; write(path: string, text: string): Promise<void> } } }, public manifest: { id: string; dir: string }) {}
+	async loadData(): Promise<unknown> {
+		try {
+			return JSON.parse(await this.app.vault.adapter.read(`${this.manifest.dir}/data.json`));
+		} catch (err) {
+			return (err as { code?: string }).code === 'ENOENT' ? null : undefined;
+		}
+	}
+	async saveData(data: unknown): Promise<void> {
+		await this.app.vault.adapter.write(`${this.manifest.dir}/data.json`, JSON.stringify(data, null, 2));
+	}
+	addCommand(): void {}
+	removeCommand(): void {}
+	addRibbonIcon(): FakeElement {
+		return new FakeElement('DIV', new FakeDocument());
+	}
+	addSettingTab(): void {}
+	register(): void {}
+	registerView(): void {}
+	registerEvent(): void {}
+	registerInterval(): void {}
+	registerEditorExtension(): void {}
+}
+
+/** Only there to be extended or compared with; no test draws them. */
+export class ItemView {}
+export class Menu {}
+export class Scope {}
+export class Setting {}
+export class SuggestModal {}
+export class WorkspaceLeaf {}
+export class WorkspaceWindow {}
+export class PluginSettingTab {
+	containerEl = { isShown: () => false };
+}
+export const Keymap = { isModEvent: () => false };
+export const setIcon = (): void => {};
+export const setTooltip = (): void => {};
+/** False, so the first run does not open the calendar. */
+export const requireApiVersion = (): boolean => false;
+
+/** Runs `fn` at once: what is tested is what happens, not how long it is held back. */
+export function debounce<A extends unknown[]>(fn: (...args: A) => unknown) {
+	return Object.assign((...args: A) => void fn(...args), { cancel: () => {}, run: () => {} });
+}
 
 /**
  * The device the code under test runs on; a test sets what it needs and puts it back. Not in
@@ -86,6 +139,7 @@ export class FakeElement {
 	cls: string;
 	text: string;
 	type: string;
+	id = '';
 	value = '';
 	min = '';
 	max = '';
@@ -129,6 +183,9 @@ export class FakeElement {
 		this.text += text;
 	}
 	setCssProps(): void {}
+	addClass(cls: string): void {
+		this.cls = `${this.cls} ${cls}`.trim();
+	}
 	setAttr(name: string, value: string | number | boolean): void {
 		this.attrs[name] = String(value);
 	}

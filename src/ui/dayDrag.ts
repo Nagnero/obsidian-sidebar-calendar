@@ -64,6 +64,8 @@ export interface DayDrag {
 	 * never fires (iOS).
 	 */
 	startMove: (event: CalendarEvent, evt: PointerEvent, onMenu?: (evt: MouseEvent) => void, holdMs?: number) => void;
+	/** Whether a drag is under way, which Escape cancels. */
+	active: () => boolean;
 	/** Drops any drag or pending touch hold without acting, and removes its window listeners. */
 	cancel: () => void;
 }
@@ -140,6 +142,7 @@ interface TouchDrag {
  */
 export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 	let weeksEl: HTMLElement | null = null;
+	/** The window of the drag or press under way, and of the next one: set at each press, see `enter`. */
 	let doc = activeDocument;
 	let win = activeWindow;
 	let drag: Drag | null = null;
@@ -166,7 +169,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 
 	// Cells span every row of their week, so the cell is under the pointer even over a bar.
 	const dayAt = (at: { clientX: number; clientY: number }): DayKey | null => {
-		const cell = doc.elementsFromPoint(at.clientX, at.clientY).find((el) => el.matches(DAY_SELECTOR));
+		const cell = (weeksEl?.ownerDocument ?? doc).elementsFromPoint(at.clientX, at.clientY).find((el) => el.matches(DAY_SELECTOR));
 		return cell?.instanceOf(HTMLElement) && weeksEl?.contains(cell) ? (cell.dataset.date ?? null) : null;
 	};
 
@@ -590,8 +593,22 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		};
 	};
 
+	/**
+	 * Takes the window the weeks are in now, where a press on the view is heard. The view may have been
+	 * moved to another since it was drawn. A drag left behind in the old one ends there.
+	 */
+	const enter = () => {
+		const now = weeksEl?.ownerDocument;
+		if (!now || now === doc) return;
+		cancelPress();
+		if (drag) finish(null);
+		doc = now;
+		win = doc.defaultView ?? activeWindow;
+	};
+
 	const listen = (el: HTMLElement) => {
 		el.addEventListener('pointerdown', (evt) => {
+			enter();
 			const day = evt.button === 0 ? dayAt(evt) : null;
 			if (day === null) return;
 			const begin = (): Drag => ({ kind: 'select', anchor: day, current: day });
@@ -617,13 +634,11 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 	};
 
 	return {
+		active: () => drag !== null,
 		attach: (el) => {
 			weeksEl = el;
 			// A drag carried across a re-render keeps its listeners on the window it started in.
-			if (!drag && !press) {
-				doc = el.ownerDocument;
-				win = doc.defaultView ?? activeWindow;
-			}
+			if (!drag && !press) enter();
 			listen(el);
 			highlight();
 			showEdge();
@@ -632,6 +647,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 		},
 		startResize: (event, evt, edge) => {
 			if (evt.button !== 0) return;
+			enter();
 			// The bar the pressed handle is on carries the entry's colors.
 			const style = (evt.currentTarget as HTMLElement).parentElement?.style;
 			const from = { x: evt.clientX, y: evt.clientY };
@@ -664,6 +680,7 @@ export function createDayDrag(handlers: DayDragHandlers): DayDrag {
 			handlePress = null;
 			// The bar or row that was pressed, which carries the entry's colors.
 			const source = evt.currentTarget as HTMLElement;
+			enter();
 			const day = dayAt(evt);
 			const color = source.style.getPropertyValue('--sidebar-calendar-bar-color');
 			const text = source.style.getPropertyValue('--sidebar-calendar-bar-text');

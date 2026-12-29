@@ -8,7 +8,7 @@ Pressing on a day, dragging across other days (across weeks too) and releasing o
 - `h-kind` offers only enabled categories, preselects the last chosen one, and selects by click or arrow keys.
 - `h-dblclick` opens the modal for one day; into a missing note it lands under the chosen H1 of the template's text, into an existing note without that H1 it adds the H1 at the end.
 - `h-cancel` writes nothing on Escape or on Enter with an empty title.
-- `h-no-kinds` shows a notice instead of the modal when no category is enabled.
+- `h-no-kinds` shows a notice instead of the modal when no category is enabled; it suggests turning one on only when the template has one. With a template without a top-level heading it reads `There are no categories yet. Add a top-level heading, such as "# Work", to the daily note template.`, the empty-day hint says the same, and a banner over the calendar has an **Open template** button (`data-focus="warning:template"`).
 - `h-click` keeps a plain click as select-and-open: no modal.
 - `h-dblclick-bar` opens no modal on a double-click on a bar.
 

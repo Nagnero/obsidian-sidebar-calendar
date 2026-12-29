@@ -2,7 +2,7 @@ import { App, moment, normalizePath, TAbstractFile, TFile, TFolder } from 'obsid
 import { DayKey, parseDayKey } from '../date/dayKey';
 import { errorText, LocalizedError } from '../i18n';
 import { basenameDate, dailyNoteDate, dailyNoteName, dailyNotePath, fillDailyTemplate, isLocaleDependent, namesDay, normalizeVaultPath } from './dailyNotePath';
-import { editBlocker, TemplateSubheading, templateH1s, templateSubheadings } from './parseSchedule';
+import { editBlocker, hasVariableH1, TemplateSubheading, templateH1s, templateSubheadings } from './parseSchedule';
 
 /**
  * What the core Daily notes template offers as kinds, and the sub-headings under them. Without
@@ -10,7 +10,8 @@ import { editBlocker, TemplateSubheading, templateH1s, templateSubheadings } fro
  */
 export type TemplateHeadings =
 	| { status: 'off' | 'no-template'; h1s: readonly string[]; subheadings?: readonly TemplateSubheading[] }
-	| { status: 'missing' | 'ok'; path: string; h1s: readonly string[]; subheadings?: readonly TemplateSubheading[] };
+	/** `variableH1`: some top-level heading is made of a template variable, such as `# {{date}}`, and so gives no category. */
+	| { status: 'missing' | 'ok'; path: string; h1s: readonly string[]; subheadings?: readonly TemplateSubheading[]; variableH1?: boolean };
 
 /** A mismatch between the core Daily notes settings and the vault, worth a warning. */
 export type DailyNotesIssue =
@@ -223,7 +224,7 @@ export class DailyNotes {
 		if (!file) return { status: 'missing', path: options.template, h1s: [] };
 		try {
 			const text = await this.app.vault.read(file);
-			return { status: 'ok', path: file.path, h1s: templateH1s(text), subheadings: templateSubheadings(text) };
+			return { status: 'ok', path: file.path, h1s: templateH1s(text), subheadings: templateSubheadings(text), variableH1: hasVariableH1(text) };
 		} catch {
 			// A placeholder a sync service has not downloaded yet; treated like a missing file.
 			return { status: 'missing', path: file.path, h1s: [] };
